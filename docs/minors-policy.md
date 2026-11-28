@@ -117,9 +117,20 @@ or talk to each other. It also points to reporting CSAM (in the UK, to the IWF) 
 
 **For Kith:**
 
-- No photo uploads, and no talking to other users.
+- No talking to other users.
 - "Drawings" on the desk should stay simple SVG made by the model, never photo-real image generation.
-- If image upload or image generation is ever added, add detection first.
+- **Photo upload is built, and gated behind detection.** Photos in chat are refused until a child-safety image detector
+  is set up on the server (an adapter for a licensed service such as Thorn Safer or IWF hash matching; Kith doesn't
+  ship one). Until then the server refuses every photo before decoding it, and the app shows the photo option
+  disabled with the reason. Documents (their text only) can be shared without a detector.
+- With a detector:
+  - Every photo is cleaned first (no EXIF or GPS, at most 1568 px) and checked by the detector before it's kept
+    anywhere or sent anywhere. The check fails closed.
+  - A match is refused and never kept. She's told first, and the parent gets a "now" report. That report is the event
+    log, and it points the parent to reporting to the IWF and to CEOP. Kith doesn't report to the IWF itself.
+  - Only a clear photo reaches Claude: first its safety model, then the companion, for that one turn. It isn't stored.
+  - See [safety](safety.md#images).
+- If image generation is ever added, add detection first.
 
 ## Data retention and training
 

@@ -45,8 +45,15 @@ import { speakable, synthesize, transcribe } from "./voice/wyoming.js";
 import type { Energy } from "./budget/budget.js";
 import type { LLM } from "./llm.js";
 import type { SafetyChecker } from "./safety/check.js";
+import { detectorFromConfig, type ImageDetector } from "./safety/imageDetector.js";
+import { registerUploads } from "./routes-uploads.js";
+import { takeImage } from "./uploads/held.js";
 
-export interface AppDeps { db: DB; llm: LLM; safety: SafetyChecker; reporters: Reporter[]; studio: Studio }
+export interface AppDeps {
+  db: DB; llm: LLM; safety: SafetyChecker; reporters: Reporter[]; studio: Studio;
+  /** The child-safety image detector. Left out: whatever the environment sets up (none: photos refused). */
+  imageDetector?: ImageDetector | null;
+}
 
 /** What the child sees of the budget: energy, never money. */
 export function childEnergy(e: Energy) {
@@ -62,6 +69,9 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
   const turnDeps = (): Deps => ({ ...d, childName: childName(db) });
   registerSessionAdmin(app, db);
   registerConnections(app, db);
+  // Sharing files in chat: documents always, photos only with a child-safety detector set up.
+  const imageDetector = d.imageDetector === undefined ? detectorFromConfig() : d.imageDetector;
+  const uploads = registerUploads(app, { db, reporters: d.reporters, imageDetector });
 
   /**
    * Text typed outside chat: a worry is reported to the grown-up (she's told first, with the
@@ -85,6 +95,8 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
       push: { ready: pushReady(), publicKey: config.push.publicKey },
       apiReady: d.llm.available,
       drawingUploads: false,
+      // Sharing in chat: documents always; photos only once a child-safety image check is set up.
+      uploads: (() => { const s = uploads.status(); return { documents: true, images: s.configured, imagesReason: s.reason }; })(),
       // When the 3D Pip's chat picture last changed (null: none yet, so the 2D avatar is used).
       pipPicture: pipPictureVersion(db),
     };
@@ -166,8 +178,10 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
     mode: z.enum(MODES).default("chat"),
     ctx: z.object({ subjectId: z.number().int().optional(), coursework: z.boolean().optional(), storyId: z.number().int().optional(), lang: LangCode.optional(), topic: z.string().max(120).optional() }).default({}),
     thread: z.number().int().optional(),
-    // A document shared from the Mac app (its text only).
+    // A document shared from the Mac app, or read by POST /api/uploads (its text only).
     file: z.object({ name: z.string().max(200), text: z.string().min(1).max(12_000) }).optional(),
+    // A photo that passed the child-safety detector (POST /api/uploads), by the id it was held under.
+    image: z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/) }).optional(),
     // A voice call: whether "Grown-up?" was opened during it (then the companion won't hang up).
     call: z.object({ helpOpened: z.boolean().optional() }).optional(),
     // Music playing on their Mac (the Mac app): for this turn's prompt only, never stored. The song
@@ -181,7 +195,11 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
     if (body.ctx.lang && !isActive(db, body.ctx.lang)) return reply.code(409).send({ error: "That language is waiting for your grown-up to say yes." });
     // A side chat in Spanish or Japanese: every turn in it is language practice.
     Object.assign(body, inThreadLanguage(db, body));
-    const turn = await takeTurn(turnDeps(), body);
+    // The photo is taken out of memory as it's used: one turn only, and only by the session that sent it.
+    const { image: imageRef, ...rest } = body;
+    const image = imageRef ? takeImage(req.user!.sid, imageRef.id) : null;
+    if (imageRef && !image) return reply.code(410).send({ error: "That photo isn't here any more. Add it again?", code: "image-gone" });
+    const turn = await takeTurn(turnDeps(), { ...rest, image: image ?? undefined });
     // Coursework help is logged so they can show their teacher exactly what help they had.
     const subject = getSubject(db, body.ctx.subjectId);
     if ((body.mode === "study" || body.mode === "art") && (body.ctx.coursework || subject?.subject.coursework)) {
@@ -672,6 +690,8 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
         childPushDevices: deviceCount(db, "child"),
         parentPushDevices: deviceCount(db, "parent"),
         parentMacApp: macAppConnected(db),
+        // Read-only: photos in chat stay off until a detector is set up in the environment.
+        imageSafety: uploads.status(),
         models: { full: config.anthropic.fullModel, low: config.anthropic.lowModel, safety: config.anthropic.safetyModel },
       },
       childName: childName(db),

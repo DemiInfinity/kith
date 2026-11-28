@@ -303,14 +303,57 @@ view › Settings › Browser › "Look things up in chat").
 - **If stress shows up**, the normal safety rules apply: kindness, "Grown-up?", and reports when it's more than a
   bad day.
 
+## Documents shared in chat
+
+- **Any device can share a document** with the composer's + button, by dropping it on the chat, or by pasting it:
+  PDF, Word (.docx), OpenDocument (.odt), RTF, text, Markdown, CSV and web pages (HTML), up to 20 MB.
+  `POST /api/uploads` reads the text on the home server (the Mac app reads it on the Mac).
+- **What a file is comes from its bytes**, never its name or the browser's type. A program called `homework.pdf` is
+  refused. Old `.doc` files, spreadsheets, slideshows, ZIPs, SVGs and videos are refused too.
+- **Only the text, up to 12,000 characters.** Pictures inside a document are never looked at. The text goes through
+  the same safety check and personal-details redaction as her messages, is marked as untrusted outside text, and is
+  used for that turn only. The chat keeps "📄 name". The file itself isn't kept.
+
 ## Images
 
-- **No photo or drawing uploads, and no photo-real image generation.** "Drawings" are simple SVG made by the model,
-  shown as images (scripts can't run in them).
-- **The upload hooks are wired and switched off.** `POST /api/uploads/drawing` and `POST /api/uploads/artwork` always
-  refuse, and the art screen's photo button is shown disabled.
-  It stays off until a child-safety image detector (e.g. Thorn Safer or IWF hash matching) checks every upload before
-  it's stored or sent anywhere.
+- **No photo-real image generation.** "Drawings" are simple SVG made by the model, shown as images (scripts can't
+  run in them).
+- **Photos in chat are off until a child-safety image detector is set up.** That's the rule in the minors policy:
+  detection comes first. With no detector, `POST /api/uploads` refuses every photo before decoding it. Nothing is
+  kept or sent anywhere. She's told why, and the composer's photo option is shown greyed out with the same reason.
+  The parent view shows "Photos in chat: Off (not set up)". It's read-only: a detector can only be set up on the
+  server.
+- **Kith doesn't ship a detector.** The real ones (Thorn Safer, the IWF hash list, PhotoDNA) are licensed to
+  organisations, so Kith has one small HTTP contract that an adapter for any of them can answer. See
+  [setup](setup.md#photos-in-chat-off-until-a-detector-is-set-up). It fails closed: an error, a timeout or an
+  unclear answer counts as "couldn't check", and the photo is refused.
+- **With a detector, every photo goes through these steps in order:**
+  1. Its type is read from its bytes (JPEG, PNG, WebP, GIF, HEIC/HEIF).
+  2. It's decoded. iPhone HEIC goes through libheif, because prebuilt sharp has no HEVC. GIFs give their first frame.
+  3. It's turned the right way up and shrunk to at most 1568 px on the long edge.
+  4. It's re-encoded as a fresh JPEG with no metadata, so EXIF, GPS, camera serials and embedded thumbnails are gone.
+  5. The detector checks it. It gets the cleaned JPEG and hashes (MD5, SHA-1, SHA-256) of the uploaded bytes, for
+     exact-match lists. The uploaded bytes themselves are never kept.
+- **A match is refused and reported straight away.** The photo is dropped (it was only ever in memory), and it isn't
+  shown to the companion or sent to Claude. She's told first in her chat: she's not in trouble, she gets the
+  helplines, and she hears about Childline's Report Remove. Then the grown-up gets a "now" report
+  (`image_safety_match`). It says what happened, not to look for, save or forward the image, and where to get help
+  and report it (CEOP, the NSPCC, the IWF).
+- **Only after a clear check**, the cleaned photo is held in memory, tied to her session, for up to 15 minutes until
+  she sends her message. It's never written to disk or the database. On that turn:
+  - Claude's safety model looks at the photo itself. It can keep it back from the companion (nudity, gore, injuries,
+    anything not suitable), and it can raise a report like a message would. It fails closed: if it can't run, the
+    companion doesn't see the photo.
+  - Only then does the companion get it, as an image for that one turn. Any writing in it is treated as untrusted
+    outside text.
+  - The reply gets the usual output check. The chat keeps "🖼️ name". The photo can't be used again, and later turns
+    never see it.
+  - While Kith is resting at the hard stop, photos aren't looked at.
+- **Retention:** Kith keeps no photos. The chat line "🖼️ name" follows the usual 30-day retention. Anthropic deletes
+  API inputs within 30 days (see the [minors policy](minors-policy.md#data-retention-and-training)), and the detector's
+  own retention is whatever its service promises. Check that before you set one up.
+- **The older hooks stay off.** `POST /api/uploads/drawing` and `POST /api/uploads/artwork` (the OC and art screens)
+  still always refuse, and the art screen's photo button is still disabled. Photos go through chat only.
 
 ## Things to know
 

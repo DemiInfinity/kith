@@ -310,7 +310,7 @@ interface Overview {
   budgets: Budgets;
   spend: { week: { kind: string; bucket: string; usd: number; calls: number }[]; month: { kind: string; bucket: string; usd: number; calls: number }[] };
   settings: Settings;
-  status: { apiReady: boolean; reporters: string[]; push: boolean; childPushDevices: number; parentPushDevices?: number; parentMacApp?: boolean; models: { full: string; low: string; safety: string } };
+  status: { apiReady: boolean; reporters: string[]; push: boolean; childPushDevices: number; parentPushDevices?: number; parentMacApp?: boolean; models: { full: string; low: string; safety: string }; imageSafety?: { configured: boolean; name: string; reason: string } };
   childName: string;
   companion: Profile;
 }
@@ -908,6 +908,10 @@ export function Parent({ me }: { me: Me }) {
       return [mac || web > 0, "Notifications to you", yours ? `${yours}${o.status.push ? ` · ${o.status.childPushDevices} of ${cname}’s` : ""}`
         : !o.status.push ? "Open Kith Parent on your Mac, or set VAPID keys for phones" : "Settings › Notifications to you › Let notifications reach this device"] as [boolean, string, string];
     })(),
+    // Read-only: set up on the home server (KITH_IMAGE_SAFETY_*), never from here. Documents work either way.
+    [!!o.status.imageSafety?.configured, "Photos in chat", o.status.imageSafety?.configured
+      ? `On: each photo is checked by ${o.status.imageSafety.name} first`
+      : `Off (not set up). ${cname} can share documents; photos stay off until a child-safety image check is set up on the server (see docs/safety.md).`],
   ] : [];
   const monthPct = o ? Math.min(100, (o.energy.usd.month / Math.max(0.01, o.budgets.hardStopUsd)) * 100) : 0;
   const projPct = o ? Math.min(100, (o.projection / Math.max(0.01, o.budgets.hardStopUsd)) * 100) : 0;

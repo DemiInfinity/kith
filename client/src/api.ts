@@ -98,6 +98,8 @@ export interface Me {
   role: "child" | "parent"; name: string; parentLabel: string; profile: Profile; helplines: Helpline[];
   quietHours: { start: string; end: string }; voices: string[]; kinds: string[]; looks: Look[];
   push: { ready: boolean; publicKey: string }; apiReady: boolean; drawingUploads: boolean;
+  /** Sharing in chat: documents always; photos only once a child-safety image check is set up. */
+  uploads?: { documents: boolean; images: boolean; imagesReason: string };
   /** When the 3D Pip's chat picture last changed; null when there isn't one. */
   pipPicture?: number | null;
 }
