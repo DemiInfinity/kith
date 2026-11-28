@@ -1,5 +1,5 @@
 import { Icon, type IconName } from "./Icons";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Energy, type Helpline } from "../api";
 import { musicWords, type MusicNow } from "../lib/music";
 
