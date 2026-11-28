@@ -39,6 +39,7 @@ import { logActivity } from "../desk/activity.js";
 import { get as dbGet } from "../db.js";
 import { boardTools } from "./boardTools.js";
 import { homeTools } from "./homeTools.js";
+import { turnBriefing } from "./briefing.js";
 export type { Mode } from "./modes.js";
 export type Mood = "happy" | "thinking" | "sleepy" | "resting" | "concerned";
 
@@ -280,6 +281,8 @@ async function generateReply(
   }
   const commanded = skillForCommand(db, a.clean);
   const toolMap = new Map(tools.map((t) => [t.name, t]));
+  // What it can really do this turn: the stable part rides with the safeguards (cached), what's off now goes last.
+  const brief = turnBriefing(db, { tools, mode: a.mode, coursework, deskCanWork: deps.studio.deskEnergy().canWork, googleLinked: !!deps.studio.storage?.google?.ready(), calendarShared: !!cal });
 
   // Stable first and cached: the rules and personality, then memories and the rolling summary
   // (which change now and then). The time and per-mode notes change every turn, so they come last.
@@ -292,7 +295,7 @@ async function generateReply(
   const now = localParts(Date.now(), config.timezone);
   const system: Anthropic.TextBlockParam[] = [
     // 1. Safeguards: always first, and they win over everything after them.
-    { type: "text", text: safeguards(ctx, settings.safeguards, settings.safeguardsDoc), cache_control: { type: "ephemeral" } },
+    { type: "text", text: `${safeguards(ctx, settings.safeguards, settings.safeguardsDoc)}\n\n${brief.stable}`, cache_control: { type: "ephemeral" } },
     // 2. Who the companion is, in the child's words (soul.md, identity.md) and what it remembers (memory.md).
     {
       type: "text",
@@ -305,6 +308,7 @@ async function generateReply(
         `Now: ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][now.weekday]} ${now.year}-${String(now.month).padStart(2, "0")}-${String(now.day).padStart(2, "0")} ${String(now.hour).padStart(2, "0")}:${String(now.minute).padStart(2, "0")}.`,
         model === config.anthropic.lowModel ? "You're on Low power right now: keep replies simple and short." : "",
         modeNote(db, a.mode, a.ctx),
+        brief.now,
         threadNote(db, a.thread),
         skillsNote(db),
         UNTRUSTED_RULES,

@@ -349,6 +349,20 @@ function HeartbeatLog() {
   );
 }
 
+/** Read-only: what the companion was told it can do on its last turn (built from what's switched on). */
+function BriefingView({ companion }: { companion: string }) {
+  const [b, setB] = useState<{ ts: number; stable: string; now: string; tokens: number } | null | undefined>(undefined);
+  useEffect(() => { api<{ briefing: typeof b }>("/api/briefing").then((r) => setB(r.briefing ?? null)).catch(() => setB(null)); }, []);
+  return (
+    <details className="card"><summary className="small" style={{ cursor: "pointer", fontWeight: 800 }}>What {companion} knows it can do</summary>
+      {b ? <>
+        <span className="small">From its last turn ({when(b.ts)}, about {b.tokens} tokens). It’s built from these settings each turn, so {companion} only offers what’s really on. No chat text is in it.</span>
+        <pre className="small" style={{ whiteSpace: "pre-wrap", margin: 0 }}>{`${b.stable}\n\n${b.now}`}</pre>
+      </> : <span className="small">{b === null ? `Shown after ${companion}’s next chat.` : "Loading…"}</span>}
+    </details>
+  );
+}
+
 interface KeyStatus { set: boolean; source: "parent view" | "environment" | "none"; hint: string; canStore: boolean }
 
 /** The Anthropic API key: typed in here, checked with Anthropic, stored encrypted on the server, never shown again. */
@@ -741,6 +755,7 @@ function SettingsForm({ initial, onSaved, onDirty, section = "settings", compani
             ))}
           </span>
         </div>
+        <BriefingView companion={companion} />
         <div className="pconns">
         {s.connections.map((c, i) => (
           <div key={c.id} className={`card pconn ${c.enabled ? "on" : ""}`}>

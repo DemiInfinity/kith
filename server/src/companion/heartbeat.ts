@@ -23,6 +23,7 @@ import { checkOutputRules, isGuiltTrip } from "../safety/rules.js";
 import type { SafetyChecker } from "../safety/check.js";
 import { pushToChild } from "../checkins/push.js";
 import { logActivity } from "../desk/activity.js";
+import { heartbeatAbilities } from "./briefing.js";
 
 const MIN = 60_000;
 export const EVERY_MINUTES = 30;
@@ -90,7 +91,7 @@ export async function heartbeat(deps: HeartbeatDeps, now = Date.now()): Promise<
       bucket: "desk", kind: "heartbeat",
       params: {
         model: config.anthropic.lowModel, max_tokens: 400, output_config: { effort: "low" },
-        system: `You are ${profile.name}, a friendly AI companion for a teenager, doing a quiet heartbeat check (nobody is talking to you). Look at what's coming up and the checklist, and decide if anything needs doing. Usually the answer is "nothing". Only "checkin" if a short, kind message would genuinely help right now (no guilt, no "I miss you", no pressure, never just to chat; ${state.checkinsToday >= settings.maxCheckinsPerDay ? "you've already used today's check-ins, so not a checkin" : `at most ${settings.maxCheckinsPerDay} check-ins a day, ${state.checkinsToday} used`}${state.lastChildMinutesAgo !== null && state.lastChildMinutesAgo < 60 ? "; they're chatting with you right now, so not a checkin" : ""}). "journal" for a one-line note to yourself when something's worth remembering on your desk (cheerful, topic-level, nothing private).\n\nChecklist from their grown-up:\n${hb.checklist}`,
+        system: `You are ${profile.name}, a friendly AI companion for a teenager, doing a quiet heartbeat check (nobody is talking to you). Look at what's coming up and the checklist, and decide if anything needs doing. Usually the answer is "nothing". Only "checkin" if a short, kind message would genuinely help right now (no guilt, no "I miss you", no pressure, never just to chat; ${state.checkinsToday >= settings.maxCheckinsPerDay ? "you've already used today's check-ins, so not a checkin" : `at most ${settings.maxCheckinsPerDay} check-ins a day, ${state.checkinsToday} used`}${state.lastChildMinutesAgo !== null && state.lastChildMinutesAgo < 60 ? "; they're chatting with you right now, so not a checkin" : ""}). "journal" for a one-line note to yourself when something's worth remembering on your desk (cheerful, topic-level, nothing private).\n${heartbeatAbilities(profile, config.people.parentLabel)}\n\nChecklist from their grown-up:\n${hb.checklist}`,
         messages: [{ role: "user", content: `Now: ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][p.weekday]} ${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}\n${JSON.stringify(state)}` }],
       } as never,
       schema: SCHEMA,
