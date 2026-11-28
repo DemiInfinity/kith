@@ -1,0 +1,129 @@
+// Fewer draw calls for the chibi: every rigid part under one animated node is baked into a single
+// mesh per toon ramp (its colour moves into vertex colours), and every inverted-hull outline under
+// that node into one outline mesh (its width and colour move into vertex attributes). Animated
+// nodes (marked `userData.anim`) keep their own transform and are merged the same way inside.
+//
+// The outline is exact: each vertex keeps the push it had in its own part's space (normal × width,
+// through the part's own scale), so scaled parts keep the outline they had.
+
+import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+
+/** The outline material for merged outlines: pushed out along a per-vertex vector, coloured per vertex. */
+export function mergedOutlineMaterial() {
+  const m = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: THREE.BackSide });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec3 olDir;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n transformed += olDir;");
+  };
+  m.customProgramCacheKey = () => "kith-outline-merged";
+  return m;
+}
+
+const _m = new THREE.Matrix4(), _n = new THREE.Matrix3(), _c = new THREE.Color(), _v = new THREE.Vector3(), _d = new THREE.Vector3();
+
+function indexed(g) {
+  if (g.index) return g.index.array;
+  const n = g.attributes.position.count, a = new Uint32Array(n);
+  for (let i = 0; i < n; i++) a[i] = i;
+  return a;
+}
+function flipIfMirrored(idx, m) {
+  if (m.determinant() >= 0) return idx;
+  const out = Array.from(idx);
+  for (let i = 0; i < out.length; i += 3) { const t = out[i + 1]; out[i + 1] = out[i + 2]; out[i + 2] = t; }
+  return out;
+}
+
+/** The part's geometry in the node's space, with its colour baked in. */
+function colourGeo(mesh, m) {
+  const src = mesh.geometry, pos = src.attributes.position, nor = src.attributes.normal, col = src.attributes.color;
+  const n = pos.count, P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3);
+  _n.getNormalMatrix(m);
+  const base = mesh.material.color;
+  for (let i = 0; i < n; i++) {
+    _v.fromBufferAttribute(pos, i).applyMatrix4(m); P[i * 3] = _v.x; P[i * 3 + 1] = _v.y; P[i * 3 + 2] = _v.z;
+    _v.fromBufferAttribute(nor, i).applyMatrix3(_n).normalize(); N[i * 3] = _v.x; N[i * 3 + 1] = _v.y; N[i * 3 + 2] = _v.z;
+    const k = col ? [col.getX(i), col.getY(i), col.getZ(i)] : [1, 1, 1];
+    C[i * 3] = base.r * k[0]; C[i * 3 + 1] = base.g * k[1]; C[i * 3 + 2] = base.b * k[2];
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(P, 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(N, 3));
+  g.setAttribute("color", new THREE.BufferAttribute(C, 3));
+  g.setIndex(Array.from(flipIfMirrored(indexed(src), m)));
+  return g;
+}
+
+/** The part's outline hull in the node's space: position, the push (olDir) and the outline colour. */
+function outlineGeo(mesh, m, ol) {
+  const src = mesh.geometry, pos = src.attributes.position, nor = src.attributes.normal, n = pos.count;
+  const P = new Float32Array(n * 3), D = new Float32Array(n * 3), C = new Float32Array(n * 3);
+  _c.set(ol.color);
+  const lin = m.clone().setPosition(0, 0, 0);
+  for (let i = 0; i < n; i++) {
+    _v.fromBufferAttribute(pos, i).applyMatrix4(m); P[i * 3] = _v.x; P[i * 3 + 1] = _v.y; P[i * 3 + 2] = _v.z;
+    _d.fromBufferAttribute(nor, i).normalize().multiplyScalar(ol.w).applyMatrix4(lin); D[i * 3] = _d.x; D[i * 3 + 1] = _d.y; D[i * 3 + 2] = _d.z;
+    C[i * 3] = _c.r; C[i * 3 + 1] = _c.g; C[i * 3 + 2] = _c.b;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(P, 3));
+  g.setAttribute("olDir", new THREE.BufferAttribute(D, 3));
+  g.setAttribute("color", new THREE.BufferAttribute(C, 3));
+  g.setIndex(Array.from(flipIfMirrored(indexed(src), m)));
+  return g;
+}
+
+function mergeable(o) {
+  if (!o.isMesh || o.userData.isOutline || o.userData.noMerge || Array.isArray(o.material)) return false;
+  const mat = o.material;
+  return !!mat && mat.isMeshToonMaterial && !mat.transparent && !!o.geometry?.attributes?.position && !!o.geometry.attributes.normal && !o.geometry.morphAttributes?.position;
+}
+
+/**
+ * Merges the rigid parts under `node` (and, separately, under each animated node inside it).
+ * `mats.toon(gradientMap)` gives the shared vertex-coloured toon material for a ramp; `mats.outline`
+ * the shared merged-outline material. Returns how many meshes it took away (for the logs).
+ */
+export function mergeRigid(node, mats) {
+  node.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(node.matrixWorld).invert();
+  const byRamp = new Map(), outlines = [], gone = [], nested = [];
+  const walk = (o) => {
+    for (const c of o.children) {
+      if (c.userData.anim) { nested.push(c); continue; }
+      if (mergeable(c)) {
+        _m.multiplyMatrices(inv, c.matrixWorld);
+        const ramp = c.material.gradientMap;
+        if (!byRamp.has(ramp)) byRamp.set(ramp, []);
+        byRamp.get(ramp).push(colourGeo(c, _m));
+        const ol = c.children.find((x) => x.userData.isOutline);
+        if (ol) outlines.push(outlineGeo(c, _m, ol.userData.isOutline));
+        gone.push(c);
+      }
+      walk(c);
+    }
+  };
+  walk(node);
+  let removed = 0;
+  for (const c of gone) {
+    // Anything else hanging off a merged part (not its outline) stays where it was.
+    for (const k of [...c.children]) if (!k.userData.isOutline) c.parent.attach(k);
+    c.removeFromParent();
+    c.geometry.dispose();
+    if (!mats.keep.has(c.material)) c.material.dispose();
+    removed++;
+  }
+  for (const [ramp, geos] of byRamp) {
+    const g = mergeGeometries(geos, false); for (const x of geos) x.dispose();
+    if (!g) continue;
+    const mesh = new THREE.Mesh(g, mats.toon(ramp)); mesh.userData.merged = true; node.add(mesh); removed--;
+  }
+  if (outlines.length) {
+    const g = mergeGeometries(outlines, false); for (const x of outlines) x.dispose();
+    if (g) { const mesh = new THREE.Mesh(g, mats.outline); mesh.renderOrder = -1; mesh.userData.merged = true; node.add(mesh); removed--; }
+  }
+  for (const c of nested) removed += mergeRigid(c, mats);
+  return removed;
+}

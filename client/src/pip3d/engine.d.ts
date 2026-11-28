@@ -15,7 +15,7 @@ export interface StageOptions {
    * character standing, filling the view (the call screen). Default: the whole stage.
    */
   framing?: Framing;
-  /** Draw at most this many frames a second (small pictures, to save battery). Default: every frame. */
+  /** Draw at most this many frames a second (small pictures, to save battery). The frame budget applies on top. */
   maxFps?: number;
   /** Start with music playing (see setMusic). */
   music?: boolean;
