@@ -53,7 +53,7 @@ component TestChat inherits PCard {
     accessible-label: @tr("Try a chat with {}", ParentStore.pip-name);
     HorizontalLayout {
         PHead { glyph: "💬"; text: @tr("Try a chat with {}", ParentStore.pip-name); horizontal-stretch: 1; }
-        if ParentStore.test-msgs.length > 0: KButton { text: @tr("Clear"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.test-clear(); } }
+        if ParentStore.test-msgs.length > 0: KButton { text: @tr("Clear"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.test-clear(); } }
     }
     PSmall { text: @tr("Check {0} is really working: the same safety check, safeguards and personality your child gets, on the model the current power mode uses. It’s private and isn’t saved: {0} can’t see your child’s chats or memories here, and can’t use tools. Each message costs about a penny.", ParentStore.pip-name); }
     if !ParentStore.api-ready: PWarn {
@@ -133,15 +133,15 @@ component Languages inherits PCard {
     accessible-label: @tr("Languages this week");
     HorizontalLayout {
         PHead { glyph: "🌍"; text: @tr("Languages this week"); horizontal-stretch: 1; }
-        PSmall { text: @tr("{} sees the same summary", ParentStore.child-name == "your child" ? @tr("Your child") : ParentStore.child-name); vertical-alignment: center; horizontal-alignment: right; }
+        PSmall { text: @tr("{} sees the same summary", ParentStore.child-name); vertical-alignment: center; horizontal-alignment: right; }
     }
     for a in ParentStore.lang-asks: PWarn {
         glyph: a.unlisted ? "?" : "🌍";
         text: a.title + a.rest;
         if !a.unlisted: KButton { text: @tr("Approve"); small: true; clicked => { ParentStore.lang-decide(a.code, true); } }
-        if !a.unlisted: KButton { text: @tr("Not now"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.lang-decide(a.code, false); } }
+        if !a.unlisted: KButton { text: @tr("Not now"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.lang-decide(a.code, false); } }
         if a.unlisted: KButton { text: @tr("Add it"); small: true; clicked => { ParentStore.lang-add-unlisted(a.name); } }
-        if a.unlisted: KButton { text: @tr("Dismiss"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.lang-dismiss(a.name); } }
+        if a.unlisted: KButton { text: @tr("Dismiss"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.lang-dismiss(a.name); } }
     }
     if ParentStore.langs.length == 0: PSmall { text: @tr("No languages yet."); }
     for l in ParentStore.langs: PRow {
@@ -163,7 +163,7 @@ component Languages inherits PCard {
             picked(v) => { ParentStore.lang-level(l.code, v); }
         }
         PToggle { label: @tr("On"); checked: l.enabled; width: 110px; toggled(v) => { ParentStore.lang-enable(l.code, v); } }
-        KButton { text: "🗑"; label: @tr("Remove {}", l.name); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.lang-remove(l.code, l.name); } }
+        KButton { text: "🗑"; label: @tr("Remove {}", l.name); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.lang-remove(l.code, l.name); } }
     }
     HorizontalLayout {
         spacing: 8px;
@@ -177,7 +177,7 @@ component Languages inherits PCard {
         VerticalLayout {
             alignment: center;
             KButton {
-                text: @tr("Add"); kind: ButtonKind.ghost; small: true;
+                text: @tr("Add"); kind: ButtonKind.secondary; small: true;
                 enabled: ParentStore.lang-add != "" && (ParentStore.lang-add != "__other" || ParentStore.lang-custom.character-count >= 2);
                 clicked => { ParentStore.lang-add-it(); }
             }
@@ -195,7 +195,7 @@ export component ReportsCard inherits PCard {
         spacing: 8px;
         PHead { glyph: "🔔"; text: @tr("Reports"); horizontal-stretch: 1; }
         PSmall { text: ParentStore.test-report-msg; vertical-alignment: center; horizontal-alignment: right; accessible-live-region: polite; }
-        VerticalLayout { alignment: center; KButton { text: @tr("Send a test"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.send-test-report(); } } }
+        VerticalLayout { alignment: center; KButton { text: @tr("Send a test"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.send-test-report(); } } }
     }
     PSmall { text: @tr("{} is always told first, and sees this same list.", ParentStore.child-name); }
     if ParentStore.transparency-loaded && ParentStore.reports.length == 0: PEmpty { glyph: "✓"; text: @tr("Nothing to report. That’s good."); }
@@ -293,10 +293,10 @@ export component ParentOverview inherits ScrollView {
             text: @tr("No Anthropic API key is set, so {} can’t think yet.", ParentStore.pip-name);
             KButton { text: @tr("Add the key"); small: true; clicked => { ParentStore.add-key(); } }
         }
-        if ParentStore.loaded: HorizontalLayout {
+        if ParentStore.loaded: hero := HorizontalLayout {
             spacing: 16px;
             PCard {
-                horizontal-stretch: 1.6;
+                horizontal-stretch: 1.6; preferred-width: 1px;
                 hero: true; pad: 22px; gap: 12px;
                 accessible-role: AccessibleRole.groupbox;
                 accessible-label: @tr("This month");
@@ -317,7 +317,7 @@ export component ParentOverview inherits ScrollView {
                 Rectangle { vertical-stretch: 1; }
             }
             PCard {
-                horizontal-stretch: 1;
+                horizontal-stretch: 1; preferred-width: 1px;
                 accessible-role: AccessibleRole.groupbox;
                 accessible-label: @tr("Set-up");
                 PHead { glyph: "✓"; text: @tr("Set-up"); }
@@ -327,7 +327,7 @@ export component ParentOverview inherits ScrollView {
         }
         if ParentStore.loaded: HorizontalLayout {
             spacing: 16px;
-            for t in ParentStore.tiles: Tile { horizontal-stretch: 1; glyph: t.glyph; label: t.label; value: t.value; cap: t.cap; pct: t.pct; sub: t.sub; sky: t.sky; }
+            for t in ParentStore.tiles: Tile { horizontal-stretch: 1; preferred-width: 1px; glyph: t.glyph; label: t.label; value: t.value; cap: t.cap; pct: t.pct; sub: t.sub; sky: t.sky; }
         }
         if ParentStore.loaded: TestChat {}
         if ParentStore.langs-loaded: Languages {}
@@ -339,8 +339,8 @@ export component ParentOverview inherits ScrollView {
         }
         if ParentStore.loaded: HorizontalLayout {
             spacing: 16px;
-            VerticalLayout { horizontal-stretch: 1; spacing: 16px; alignment: start; ReportsCard {} SummariesCard {} }
-            VerticalLayout { horizontal-stretch: 1; spacing: 16px; alignment: start; SpendCard {} ToolsCard {} }
+            VerticalLayout { horizontal-stretch: 1; preferred-width: 1px; spacing: 16px; alignment: start; ReportsCard {} SummariesCard {} }
+            VerticalLayout { horizontal-stretch: 1; preferred-width: 1px; spacing: 16px; alignment: start; SpendCard {} ToolsCard {} }
         }
     }
 }
@@ -350,7 +350,7 @@ export component ParentReports inherits ScrollView {
         padding: 40px; padding-top: 24px;
         spacing: 16px;
         alignment: stretch;
-        VerticalLayout { horizontal-stretch: 1; alignment: start; ReportsCard {} }
-        VerticalLayout { horizontal-stretch: 1; alignment: start; SummariesCard {} }
+        VerticalLayout { horizontal-stretch: 1; preferred-width: 1px; alignment: start; ReportsCard {} }
+        VerticalLayout { horizontal-stretch: 1; preferred-width: 1px; alignment: start; SummariesCard {} }
     }
 }

@@ -34,7 +34,7 @@ component Editor inherits PCard {
     HorizontalLayout {
         spacing: 10px; alignment: start;
         KButton { text: @tr("Save skill"); small: true; clicked => { ParentStore.skill-save(); } }
-        KButton { text: @tr("Cancel"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.skill-cancel(); } }
+        KButton { text: @tr("Cancel"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.skill-cancel(); } }
     }
 }
 
@@ -50,15 +50,15 @@ export component ParentSkills inherits ScrollView {
                 spacing: 8px; alignment: start;
                 KButton { text: @tr("+ New skill"); label: @tr("New skill"); small: true; clicked => { ParentStore.skill-new(); } }
                 if ParentStore.examples.length > 0: PSmall { text: @tr("or start from:"); strong: true; vertical-alignment: center; }
-                for e in ParentStore.examples: KButton { text: "💡 " + e; label: e; kind: ButtonKind.ghost; small: true; clicked => { ParentStore.skill-example(e); } }
+                for e in ParentStore.examples: KButton { text: "💡 " + e; label: e; kind: ButtonKind.secondary; small: true; clicked => { ParentStore.skill-example(e); } }
             }
         }
         if ParentStore.editing == 0: Editor {}
         if ParentStore.skills-loaded && ParentStore.skill-count == 0 && ParentStore.editing != 0: PEmpty { glyph: "💡"; text: @tr("No skills yet. Start from an example above, or write your own."); }
-        HorizontalLayout {
+        cols := HorizontalLayout {
             spacing: 14px;
             for col in ParentStore.skill-cols: VerticalLayout {
-                horizontal-stretch: 1; spacing: 14px; alignment: start;
+                horizontal-stretch: 1; preferred-width: 1px; spacing: 14px; alignment: start;
                 for k in col: VerticalLayout {
                     if ParentStore.editing == k.id: Editor {}
                     if ParentStore.editing != k.id: PCard {
@@ -82,8 +82,8 @@ export component ParentSkills inherits ScrollView {
                         PSmall { text: k.description; }
                         HorizontalLayout {
                             spacing: 8px; alignment: start;
-                            KButton { text: @tr("✎ Edit"); label: @tr("Edit {}", k.name); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.skill-edit(k.id); } }
-                            KButton { text: @tr("🗑 Delete"); label: @tr("Delete {}", k.name); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.skill-delete(k.id, k.name); } }
+                            KButton { text: @tr("✎ Edit"); label: @tr("Edit {}", k.name); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.skill-edit(k.id); } }
+                            KButton { text: @tr("🗑 Delete"); label: @tr("Delete {}", k.name); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.skill-delete(k.id, k.name); } }
                         }
                     }
                 }

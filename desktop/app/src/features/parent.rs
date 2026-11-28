@@ -342,7 +342,7 @@ fn render_overview(ui: &AppWindow) {
             let tiles = vec![
                 tile("💬", "Chat this week".into(), o.energy.usd.week, o.split.chat_week, format!("{cname} sees {}, {}%", power_word(mode), p::num(o.energy.percent))),
                 tile("🕐", format!("Last {} hours", p::num(o.budgets.window_hours)), o.energy.usd.window, o.energy.usd.window_allowance, "incl. rollover from quieter windows".into()),
-                tile("🖥", "Desk this week".into(), o.desk.usd.week, o.split.desk_week, format!("{} today · {} a day", p::usd(o.desk.usd.today), p::usd(o.split.desk_daily))),
+                tile("🖥️", "Desk this week".into(), o.desk.usd.week, o.split.desk_week, format!("{} today · {} a day", p::usd(o.desk.usd.today), p::usd(o.split.desk_daily))),
                 PTileItem {
                     glyph: ss("🔋"),
                     label: ss("Low power"),
@@ -613,8 +613,8 @@ fn render_langs(ui: &AppWindow) {
     let ps = ui.global::<ParentStore>();
     st(|s| {
         let v = &s.langs;
-        let cn = s.overview.as_ref().map(|o| o.child_name.clone()).unwrap_or_default();
-        let who = if cn.is_empty() { "Your child".to_string() } else { cn };
+        // The web hands this card "your child" when there's no name, so that's what it says.
+        let who = child(s);
         let comp = pip(s);
         let mut asks: Vec<PLangAsk> = v
             .languages
@@ -1244,9 +1244,12 @@ fn wire_settings_cards(ui: &AppWindow, ctx: &Ctx) {
     });
     // Who's signed in
     let c = ctx.clone();
-    ps.on_sign_out_person(move |person, name, _app| {
+    ps.on_sign_out_person(move |person, name, app| {
         let Some(ui) = c.ui.upgrade() else { return };
         let person = person.to_string();
+        // A grown-up without a name is "this grown-up" here (the row says "Grown-up").
+        let unnamed = app == "Kith Parent" && st(|s| s.overview.is_some()) && name == "Grown-up";
+        let name = if unnamed { "this grown-up".to_string() } else { name.to_string() };
         confirm(&ui, &format!("Sign out {name} on every device? They’ll need to sign in again."), move |ui, ctx| {
             sign_out(ui, ctx, Some(person));
         });

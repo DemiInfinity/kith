@@ -81,7 +81,7 @@ export component ParentScreen inherits Rectangle {
         Body { text: ParentStore.confirm-text; accessible-live-region: assertive; }
         HorizontalLayout {
             alignment: end; spacing: 10px;
-            KButton { text: @tr("Cancel"); kind: ButtonKind.ghost; clicked => { ParentStore.confirm-no(); } }
+            KButton { text: @tr("Cancel"); kind: ButtonKind.secondary; clicked => { ParentStore.confirm-no(); } }
             KButton { text: @tr("OK"); clicked => { ParentStore.confirm-yes(); } }
         }
     }

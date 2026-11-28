@@ -29,6 +29,7 @@ export component Sidebar inherits Rectangle {
             min-height: 120px;
             VerticalLayout {
                 spacing: 2px;
+                alignment: start;
                 accessible-role: list;
                 for n in ShellStore.nav: HorizontalLayout {
                     padding-left: n.sub ? 18px : 0px;
@@ -41,6 +42,8 @@ export component Sidebar inherits Rectangle {
                 }
             }
         }
+        // Kith Parent: what the grown-up sees (Parent.tsx sidebar foot).
+        if ShellStore.role == "parent": Small { text: @tr("You see money, reports, the weekly summary, the desk and the tools {} used. Never everyday chats.", ShellStore.pip-name); }
         if ShellStore.role == "child": KButton {
             text: @tr("Grown-up?");
             label: @tr("Grown-up? Get help from a grown-up or a helpline");

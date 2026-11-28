@@ -32,7 +32,7 @@ component Registry inherits VerticalLayout {
             accessible-label: @tr("Search the MCP Registry");
             accepted => { ParentStore.reg-search(); }
         }
-        VerticalLayout { alignment: center; KButton { text: ParentStore.reg-busy ? @tr("Searching…") : @tr("Search"); kind: ButtonKind.ghost; small: true; enabled: !ParentStore.reg-busy; clicked => { ParentStore.reg-search(); } } }
+        VerticalLayout { alignment: center; KButton { text: ParentStore.reg-busy ? @tr("Searching…") : @tr("Search"); kind: ButtonKind.secondary; small: true; enabled: !ParentStore.reg-busy; clicked => { ParentStore.reg-search(); } } }
     }
     if ParentStore.reg-msg != "": PSmall { text: ParentStore.reg-msg; accessible-live-region: polite; }
     for r in ParentStore.reg-results: PCard {
@@ -58,10 +58,10 @@ component Registry inherits VerticalLayout {
             if r.website != "": LinkText { text: @tr("Website"); url: r.website; }
             if r.repository != "": LinkText { text: @tr("Source code"); url: r.repository; }
         }
-        HorizontalLayout { alignment: start; KButton { text: @tr("Use this server"); label: r.blocked != "" ? r.blocked : @tr("Use this server. Fills in the form; you still check and approve its tools."); kind: ButtonKind.ghost; small: true; enabled: !ParentStore.conns-full && r.blocked == ""; clicked => { ParentStore.reg-use(r.name); } } }
+        HorizontalLayout { alignment: start; KButton { text: @tr("Use this server"); label: r.blocked != "" ? r.blocked : @tr("Use this server. Fills in the form; you still check and approve its tools."); kind: ButtonKind.secondary; small: true; enabled: !ParentStore.conns-full && r.blocked == ""; clicked => { ParentStore.reg-use(r.name); } } }
     }
     if ParentStore.reg-left != "": PSmall { text: ParentStore.reg-left; color: Theme.text-3; }
-    if ParentStore.reg-more: HorizontalLayout { alignment: start; KButton { text: @tr("More results"); kind: ButtonKind.ghost; small: true; enabled: !ParentStore.reg-busy; clicked => { ParentStore.reg-next(); } } }
+    if ParentStore.reg-more: HorizontalLayout { alignment: start; KButton { text: @tr("More results"); kind: ButtonKind.secondary; small: true; enabled: !ParentStore.reg-busy; clicked => { ParentStore.reg-next(); } } }
 }
 
 component CopyVal inherits HorizontalLayout {
@@ -138,8 +138,8 @@ component ConnCard inherits PCard {
         spacing: 8px; alignment: start;
         accessible-role: AccessibleRole.groupbox;
         accessible-label: @tr("What it may do");
-        PChip { h: 32px; radio: true; text: @tr("👁 Look only"); on: root.c.level == "look"; clicked => { ParentStore.conn-bool(root.i, "act", false); } }
-        PChip { h: 32px; radio: true; text: @tr("✦ Can act"); on: root.c.level == "act"; clicked => { ParentStore.conn-bool(root.i, "act", true); } }
+        PChip { h: 32px; radio: true; text: @tr("👁️ Look only"); on: root.c.level == "look"; clicked => { ParentStore.conn-bool(root.i, "act", false); } }
+        PChip { h: 32px; radio: true; text: @tr("✨ Can act"); on: root.c.level == "act"; clicked => { ParentStore.conn-bool(root.i, "act", true); } }
     }
     PDetails { summary: @tr("Settings"); open: root.c.open; toggled(v) => { ParentStore.conn-bool(root.i, "open", v); } }
     if root.c.open: VerticalLayout {
@@ -167,8 +167,8 @@ component ConnCard inherits PCard {
                         accessible-label: @tr("Token for {}", root.c.name);
                         edited(t) => { ParentStore.conn-text(root.i, "token", t); }
                     }
-                    VerticalLayout { alignment: center; KButton { text: @tr("Save token"); kind: ButtonKind.ghost; small: true; enabled: root.c.token-draft != "" && root.c.can-store; clicked => { ParentStore.conn-token-save(root.i); } } }
-                    if root.c.token-stored: VerticalLayout { alignment: center; KButton { text: @tr("Remove"); label: @tr("Remove the token"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.conn-token-remove(root.i); } } }
+                    VerticalLayout { alignment: center; KButton { text: @tr("Save token"); kind: ButtonKind.secondary; small: true; enabled: root.c.token-draft != "" && root.c.can-store; clicked => { ParentStore.conn-token-save(root.i); } } }
+                    if root.c.token-stored: VerticalLayout { alignment: center; KButton { text: @tr("Remove"); label: @tr("Remove the token"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.conn-token-remove(root.i); } } }
                 }
                 if root.c.token-msg != "": PSmall { text: root.c.token-msg; accessible-live-region: polite; }
             }
@@ -236,7 +236,7 @@ component ConnCard inherits PCard {
             GoogleGuide {}
         }
         if root.c.kind == "jellyfin": PInput { label: @tr("Jellyfin user id (for playlists)"); text: root.c.account; edited(t) => { ParentStore.conn-text(root.i, "account", t); } }
-        if root.c.removable: HorizontalLayout { alignment: start; KButton { text: @tr("🗑 Remove this connector"); label: @tr("Remove this connector"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.conn-remove(root.i); } } }
+        if root.c.removable: HorizontalLayout { alignment: start; KButton { text: @tr("🗑 Remove this connector"); label: @tr("Remove this connector"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.conn-remove(root.i); } } }
     }
 }
 
@@ -254,21 +254,21 @@ export component ParentConnectors inherits Rectangle {
                     HorizontalLayout {
                         spacing: 8px; alignment: start;
                         PSmall { text: @tr("Add:"); strong: true; vertical-alignment: center; }
-                        KButton { text: @tr("✦ An MCP server"); label: @tr("An MCP server"); kind: ButtonKind.secondary; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-mcp(); } }
+                        KButton { text: @tr("✨ An MCP server"); label: @tr("An MCP server"); kind: ButtonKind.secondary; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-mcp(); } }
                     }
                     if ParentStore.catalogue.length > 0: HorizontalLayout {
                         spacing: 8px; alignment: start;
                         PSmall { text: @tr("Suggested:"); strong: true; vertical-alignment: center; }
-                        for e in ParentStore.catalogue: KButton { text: e.name; label: e.name + ". " + e.about; kind: ButtonKind.ghost; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-preset(e.preset); } }
+                        for e in ParentStore.catalogue: KButton { text: e.name; label: e.name + ". " + e.about; kind: ButtonKind.secondary; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-preset(e.preset); } }
                     }
                     Registry {}
                     PDetails { summary: @tr("Use a specific API instead (advanced)"); open <=> ParentStore.specific-open; }
                     if ParentStore.specific-open: VerticalLayout {
                         spacing: 10px;
                         PSmall { text: @tr("Connectors are MCP servers unless you choose otherwise. These talk to one product's own API, with Kith's own limits."); }
-                        HorizontalLayout { spacing: 8px; KButton { text: @tr("Home Assistant (REST, listed devices only)"); kind: ButtonKind.ghost; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-kind("home-assistant", self.text); } } PSmall { text: @tr("Talks to Home Assistant's REST API and only ever touches the devices you list. Use it if you can't narrow what's exposed to Assist."); horizontal-stretch: 1; vertical-alignment: center; } }
-                        HorizontalLayout { spacing: 8px; KButton { text: @tr("Jellyfin"); kind: ButtonKind.ghost; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-kind("jellyfin", self.text); } } PSmall { text: @tr("Search the family film and music library; with “Can act”, make playlists."); horizontal-stretch: 1; vertical-alignment: center; } }
-                        HorizontalLayout { spacing: 8px; KButton { text: @tr("Allowed websites"); kind: ButtonKind.ghost; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-kind("web", self.text); } } PSmall { text: @tr("Read pages from a fixed list of sites."); horizontal-stretch: 1; vertical-alignment: center; } }
+                        HorizontalLayout { spacing: 8px; KButton { text: @tr("Home Assistant (REST, listed devices only)"); kind: ButtonKind.secondary; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-kind("home-assistant", self.text); } } PSmall { text: @tr("Talks to Home Assistant's REST API and only ever touches the devices you list. Use it if you can't narrow what's exposed to Assist."); horizontal-stretch: 1; vertical-alignment: center; } }
+                        HorizontalLayout { spacing: 8px; KButton { text: @tr("Jellyfin"); kind: ButtonKind.secondary; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-kind("jellyfin", self.text); } } PSmall { text: @tr("Search the family film and music library; with “Can act”, make playlists."); horizontal-stretch: 1; vertical-alignment: center; } }
+                        HorizontalLayout { spacing: 8px; KButton { text: @tr("Allowed websites"); kind: ButtonKind.secondary; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-kind("web", self.text); } } PSmall { text: @tr("Read pages from a fixed list of sites."); horizontal-stretch: 1; vertical-alignment: center; } }
                     }
                 }
                 PCard {
@@ -277,11 +277,11 @@ export component ParentConnectors inherits Rectangle {
                     if ParentStore.briefing-open: PSmall { text: ParentStore.briefing-sub; }
                     if ParentStore.briefing-open && ParentStore.briefing-text != "": PMono { text: ParentStore.briefing-text; }
                 }
-                HorizontalLayout {
+                cols := HorizontalLayout {
                     spacing: 14px;
                     alignment: stretch;
                     for col in ParentStore.conn-cols: VerticalLayout {
-                        horizontal-stretch: 1; spacing: 14px; alignment: start;
+                        horizontal-stretch: 1; preferred-width: 1px; spacing: 14px; alignment: start;
                         for c in col: ConnCard { c: c; i: c.idx; }
                     }
                 }
