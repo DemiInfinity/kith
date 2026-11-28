@@ -6,7 +6,8 @@ import { api, type Described } from "../api";
 import { Icon } from "../components/Icons";
 import type { PipStage } from "./engine";
 import {
-  BEANIES, describeLook, EARS, HAIR, HAIR_STYLES, IRIS, OUTFIT, OUTFIT_STYLES, PALETTES, PATTERNS, SKIN, STYLES, surpriseLook,
+  BEANIES, describeLook, EARS, HAIR, HAIR_STYLES, IRIS, MOOD_NAMES, OUTFIT, OUTFIT_STYLES, PALETTES, PATTERNS, SKIN, STYLES, surpriseLook,
+
   type Activity, type Look, type Mood3D,
 } from "./look";
 import { Pip3D, prefersStill } from "./Stage";
@@ -21,7 +22,7 @@ const LABEL = {
   wear: { beanie: "Beanie", scarf: "Scarf", glasses: "Glasses", headphones: "Headphones" },
   hairStyle: { short: "Short", long: "Long", twin: "Twin tails", bob: "Bob", ponytail: "Ponytail", buns: "Buns", curly: "Curly puff", braids: "Braids" },
   outfitStyle: { hoodie: "Hoodie", dress: "Dress", dungarees: "Dungarees", tracksuit: "Tracksuit", pyjamas: "Pyjamas" },
-  mood: { listening: "Listening", happy: "Happy", excited: "Excited", thinking: "Thinking", surprised: "Surprised", shy: "Shy", proud: "Proud", loving: "Loving", cheeky: "Cheeky", sad: "Sad", sleepy: "Sleepy" },
+  mood: MOOD_NAMES,
   activity: { none: "Nothing", study: "Studying", art: "Drawing", writing: "Writing", cocoa: "Cocoa break", sleepy: "Bedtime" },
   beanie: { "#E3A91C": "Yellow", "#E25C6E": "Red", "#6C8FE6": "Blue", "#7FD0C9": "Mint" },
 } as const;
@@ -41,6 +42,10 @@ export function useStill() {
 export async function savePng(canvas: HTMLCanvasElement, filename: string) {
   const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
   if (!blob) throw new Error("no picture");
+  saveBlob(blob, filename);
+}
+/** Saves a file made here as a download (it stays on this device). */
+export function saveBlob(blob: Blob, filename: string) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = filename;
@@ -49,8 +54,8 @@ export async function savePng(canvas: HTMLCanvasElement, filename: string) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
-export const fileName = (name: string, fallback: string, suffix: string) =>
-  `${(name || fallback).replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").toLowerCase() || fallback}-${suffix}.png`;
+export const fileName = (name: string, fallback: string, suffix: string, ext = "png") =>
+  `${(name || fallback).replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").toLowerCase() || fallback}-${suffix}.${ext}`;
 
 /** A little speech bubble over the stage for a few seconds. */
 export function useSay(): [string, (t: string) => void] {
@@ -77,13 +82,17 @@ export function MakerStage({ look, still, onStage, title, say, fallback, menu, m
   );
 }
 
-/** "Take a picture": profile, full body, a character card (characters only) and a see-through option. */
+/**
+ * "Take a picture": profile, full body, a character card (characters only), an expression sheet, a
+ * turnaround and a turntable GIF, and a see-through option. Everything is made and saved here.
+ */
 export function SnapMenu({ stage, name, fallbackName, card }: {
   stage: PipStage | null; name: string; fallbackName: string; card?: () => Promise<HTMLCanvasElement>;
 }) {
   const [open, setOpen] = useState(false);
   const [clear, setClear] = useState(false);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState("");
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -104,6 +113,21 @@ export function SnapMenu({ stage, name, fallbackName, card }: {
       setErr("Couldn’t save the picture here.");
     }
   };
+  const sheet = async (what: "expressions" | "turnaround" | "turntable") => {
+    if (!stage || busy) return;
+    const look = stage.getLook();
+    setErr(""); setBusy(what);
+    try {
+      const x = await import("./exports");
+      if (what === "turntable") saveBlob(await x.turntableGif(stage), fileName(name, fallbackName, "turntable", "gif"));
+      else await savePng(what === "expressions" ? await x.expressionSheet(stage, look, name) : await x.turnaroundSheet(stage, look, name), fileName(name, fallbackName, what === "expressions" ? "expression-sheet" : "turnaround"));
+      setOpen(false);
+    } catch {
+      setErr("Couldn’t make that here.");
+    } finally {
+      setBusy("");
+    }
+  };
   return (
     <div className="mk-snap" ref={wrap}>
       <button className="mk-snapbtn" aria-expanded={open} aria-haspopup="menu" disabled={!stage} onClick={() => setOpen(!open)}>
@@ -114,6 +138,10 @@ export function SnapMenu({ stage, name, fallbackName, card }: {
           <button role="menuitem" onClick={() => take("portrait")}>Profile picture (square PNG)</button>
           <button role="menuitem" onClick={() => take("full")}>Full body (PNG)</button>
           {card && <button role="menuitem" onClick={() => take("card")}>Character card (PNG)</button>}
+          <button role="menuitem" disabled={!!busy} onClick={() => sheet("expressions")}>{busy === "expressions" ? "Making…" : "Expression sheet (PNG)"}</button>
+          <button role="menuitem" disabled={!!busy} onClick={() => sheet("turnaround")}>{busy === "turnaround" ? "Making…" : "Turnaround (PNG)"}</button>
+          <button role="menuitem" disabled={!!busy} onClick={() => sheet("turntable")}>{busy === "turntable" ? "Making…" : "Turntable (GIF)"}</button>
+
           <label className="mk-toggle"><input type="checkbox" checked={clear} onChange={(e) => setClear(e.target.checked)} /> See-through background</label>
           {err && <span className="small" role="alert">{err}</span>}
         </div>

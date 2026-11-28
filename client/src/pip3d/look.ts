@@ -9,7 +9,12 @@ export const WEAR = ["beanie", "scarf", "glasses", "headphones"] as const;
 export const HAIR_STYLES = ["short", "long", "twin", "bob", "ponytail", "buns", "curly", "braids"] as const;
 export const OUTFIT_STYLES = ["hoodie", "dress", "dungarees", "tracksuit", "pyjamas"] as const;
 export const MOODS = ["listening", "happy", "excited", "thinking", "surprised", "shy", "proud", "loving", "cheeky", "sad", "sleepy"] as const;
-export const ACTIVITIES = ["none", "study", "art", "writing", "cocoa", "sleepy"] as const;
+/** What each mood is called on screen and in the expression sheet. */
+export const MOOD_NAMES: Record<(typeof MOODS)[number], string> = {
+  listening: "Listening", happy: "Happy", excited: "Excited", thinking: "Thinking", surprised: "Surprised", shy: "Shy",
+  proud: "Proud", loving: "Loving", cheeky: "Cheeky", sad: "Sad", sleepy: "Sleepy",
+};
+export const ACTIVITIES =["none", "study", "art", "writing", "cocoa", "sleepy"] as const;
 export const BEANIES = ["#E3A91C", "#E25C6E", "#6C8FE6", "#7FD0C9"] as const;
 
 export const PALETTES = {

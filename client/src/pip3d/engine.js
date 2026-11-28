@@ -1106,13 +1106,28 @@ function plain(fn) {
   try { return fn(); } finally { lending = false; state.wear = musicWear(ownWear, music); apply(); }
 }
 function snapshot(framing, px, clear) { return plain(() => snapshotNow(framing, px, clear)); }
-function snapshotNow(framing = "portrait", px = 1024, clear = false) {
+/**
+ * Pictures from several angles (yaw in radians, 0 = facing you), posed with no movement and framed
+ * the same for every angle (so a turntable doesn't wobble).
+ */
+function turnaround(yaws, framing = "full", px = 512, clear = false) {
+  return plain(() => {
+    const wasStill = still, wasYaw = yaw, wasV = yawV; still = true; yawV = 0;
+    try {
+      if (state.kind === "chibi" && !CH) buildChibi();
+      let box = null;
+      for (const y of yaws) { yaw = y; loopOnce(); const b = framingBox(framing); box = box ? box.union(b) : b; }
+      return yaws.map(y => { yaw = y; return snapshotNow(framing, px, clear, box); });
+    } finally { still = wasStill; yaw = wasYaw; yawV = wasV; invalidate(); }
+  });
+}
+function snapshotNow(framing = "portrait", px = 1024, clear = false, fixedBox = null) {
   const w = px, h = framing === "full" ? Math.round(px * 1.25) : px;
   const pr = renderer.getPixelRatio(), pos = camera.position.clone(), quat = camera.quaternion.clone();
   if (state.kind === "chibi" && !CH) buildChibi();
   // make sure the pose is current, even when nothing has animated yet
   loopOnce();
-  const box = framingBox(framing);
+  const box = fixedBox ?? framingBox(framing);
   const shadowWas = shadow.visible; if (clear) shadow.visible = false; // no floor shadow on a see-through picture
   renderer.setPixelRatio(1); renderer.setSize(w, h, false); camera.aspect = w / h;
   aimAt(box, framing);
@@ -1155,7 +1170,10 @@ return {
 
   snapshot,
   /** A still head-and-shoulders picture (PNG data URL) for each mood, posed with no movement. */
+  turnaround,
+  getLook() { return normaliseLook({ ...state, wear: [...ownWear] }); },
   moodPictures(moods, px = 256) {
+
     return plain(() => {
       const wasStill = still, wasMood = state.mood, out = {};
       still = true;

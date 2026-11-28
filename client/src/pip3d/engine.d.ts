@@ -36,6 +36,13 @@ export interface PipStage {
   setMusic(on: boolean): void;
   /** A picture of the character: "portrait" is square on the head and shoulders, "full" is 4:5. */
   snapshot(framing?: Framing, px?: number, clear?: boolean): HTMLCanvasElement;
+  /**
+   * Pictures from several angles (yaw in radians: 0 faces you, π/2 shows the left side, π the back),
+   * posed with no movement and framed the same, so they line up as a turnaround or a turntable.
+   */
+  turnaround(yaws: readonly number[], framing?: Framing, px?: number, clear?: boolean): HTMLCanvasElement[];
+  /** The look being shown (its own things only, never the music headphones). */
+  getLook(): Look;
   /** A still head-and-shoulders PNG (data URL) for each mood, posed with no movement. */
   moodPictures<M extends Mood3D>(moods: readonly M[], px?: number): Record<M, string>;
   /** Frees every GL resource and stops listening. The stage can't be used afterwards. */
