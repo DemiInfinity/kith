@@ -581,7 +581,7 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         // Practice happens in its own side chat in that language, so the main chat stays English.
         let Some(info) = info(&l) else { return };
         c.api(move |cl| api::practice_chat(cl, &info), |ui, ctx, r| match r {
-            Ok(t) => crate::features::chat::open_thread(ui, ctx, t.id, &t.title),
+            Ok(t) => crate::features::chat::open_thread(ui, ctx, t.id),
             Err(e) => ui.global::<LanguagesStore>().set_error(e.message.into()),
         });
     });

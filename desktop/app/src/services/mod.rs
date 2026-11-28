@@ -6,7 +6,7 @@
 //! | `SecureStore` | keychain.rs (Keychain, generic passwords) | done |
 //! | `Notifier` | notify.rs (Notification Center) | done |
 //! | `Desktop` | desktop.rs (open links in the browser, copy, reduce motion) | done |
-//! | `FilePicker` | not yet (NSOpenPanel; see docs/desktop.md › Phase 2) | stub |
+//! | `FilePicker` | files.rs (the open panel; documents read on this Mac) | done |
 //! | `Calendar` | not yet (port mac/src-tauri/src/eventkit.rs) | stub |
 //! | `Voice` | not yet (port voice.rs + kokoro.rs) | stub |
 //! | `Music` | not yet (port music.rs) | stub |
@@ -15,6 +15,7 @@
 #![allow(dead_code)]
 
 pub mod desktop;
+pub mod files;
 pub mod keychain;
 pub mod notify;
 
@@ -45,6 +46,10 @@ pub trait Desktop: Send + Sync {
 /// Choosing a document to share (PDF, Word, RTF, ODT, HTML, text, Markdown).
 pub trait FilePicker: Send + Sync {
     fn pick_document(&self) -> Option<PathBuf>;
+    /// A photo (only offered when the home server checks photos for safety).
+    fn pick_photo(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Calendar & Reminders (EventKit). To be ported from mac/src-tauri/src/eventkit.rs.
@@ -95,7 +100,7 @@ impl Services {
             secure: Box::new(keychain::Keychain::new(bundle_id)),
             notifier: Box::new(notify::MacNotifier::new(bundle_id)),
             desktop: Box::new(desktop::MacDesktop),
-            files: Box::new(NotYet),
+            files: Box::new(files::MacFiles),
             calendar: Box::new(NotYet),
             voice: Box::new(NotYet),
             music: Box::new(NotYet),

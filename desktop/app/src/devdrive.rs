@@ -128,6 +128,39 @@ pub fn start(ui: &AppWindow) {
                 }
                 true
             }
+            // Chat: type into the box without sending (slash=/he shows the menu), run a built-in
+            // (cmd=help), open the share menu (attach=1), open a side chat (thread=<id>), "Ask Pip"
+            // with a context (ask=study), Grown-up?'s message form (helpmsg=1).
+            "slash" if phase == "app" && ui.global::<ChatStore>().get_loaded() => {
+                ui.global::<ChatStore>().set_draft(v.as_str().into());
+                ui.global::<ChatStore>().invoke_edited(v.as_str().into());
+                true
+            }
+            "cmd" if phase == "app" && ui.global::<ChatStore>().get_loaded() => {
+                ui.global::<ChatStore>().invoke_send(format!("/{v}").into());
+                true
+            }
+            "attach" if phase == "app" => {
+                ui.global::<ChatStore>().set_attach_open(v == "1");
+                true
+            }
+            "thread" if phase == "app" => {
+                ui.global::<ChatStore>().invoke_pick_thread(v.parse().unwrap_or(1));
+                true
+            }
+            "ask" if phase == "app" => {
+                crate::features::chat::dev_ask(&ui, &v);
+                true
+            }
+            "share" if phase == "app" => {
+                crate::features::chat::dev_share(&ui, &v);
+                true
+            }
+            "helpmsg" if phase == "app" => {
+                ui.global::<HelpStore>().set_open(true);
+                ui.global::<HelpStore>().set_stage("write".into());
+                true
+            }
             _ => false,
         };
         if done {

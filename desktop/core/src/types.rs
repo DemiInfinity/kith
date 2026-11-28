@@ -259,6 +259,8 @@ pub struct Thread {
     pub ts: f64,
     pub title: String,
     pub parent_id: Option<i64>,
+    /// The message a side chat was split off from.
+    pub from_text: Option<String>,
     pub archived: i64,
     pub updated: f64,
     pub lang: Option<String>,

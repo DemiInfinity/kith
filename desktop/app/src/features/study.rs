@@ -650,14 +650,9 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         let subj = with(|s| s.view.as_ref().and_then(|v| i.checked_sub(1).and_then(|i| v.subjects.get(i)).cloned()));
         let coursework = st.get_ask_coursework();
         let label = format!("Studying{}{}", subj.as_ref().map(|s| format!(" {}", s.subject.name)).unwrap_or_default(), if coursework { " · coursework" } else { "" });
-        let mut extra = serde_json::json!({});
-        if let Some(s) = &subj {
-            extra["subjectId"] = serde_json::json!(s.id);
+        if let Some(cx) = kith_core::chat::ChatContext::ask("study", subj.as_ref().map(|s| s.id), coursework, &label) {
+            crate::features::chat::ask(&ui, &c, cx);
         }
-        if coursework {
-            extra["coursework"] = serde_json::json!(true);
-        }
-        crate::features::chat::open_with_context(&ui, &c, "study", extra, &label);
     });
 
     // Help log: there's no printing here, so it goes on the clipboard to paste into a document.

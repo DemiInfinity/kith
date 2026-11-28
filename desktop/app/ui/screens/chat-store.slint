@@ -1,0 +1,187 @@
+// ChatStore: everything the chat screen shows, set by app/src/features/chat.rs, and the callbacks it
+// answers. Its own file so the chat's parts (chat.slint, side-chats.slint) can all use it.
+
+import { MdRow } from "../components/markdown.slint";
+import { ChatCard, CharCard, JobCard, SourceChip, DiffRow } from "chat-cards.slint";
+
+export struct LessonPiece {
+    /// text, hint, fix, save
+    kind: string,
+    index: int,
+    text: string,
+    /// fix: what she wrote and the better way; save: the phrase and its meaning.
+    a: string,
+    b: string,
+    why: string,
+    /// save: "Saved as a card" once saved; hint: tapped open.
+    done: string,
+}
+
+export struct ChatMessage {
+    id: int,
+    mine: bool,
+    /// Sent, waiting for the turn (shown greyed).
+    pending: bool,
+    rows: [MdRow],
+    plain: string,
+    time: string,
+    /// "Today", "Yesterday"…: set on the first message of a day.
+    day: string,
+    /// A language practice reply: drawn as its pieces (hints, tweaks, phrases to save).
+    lesson: [LessonPiece],
+    /// "Pip is letting your grown-up know": what they were told.
+    report: string,
+    cards: [ChatCard],
+    characters: [CharCard],
+    jobs: [JobCard],
+    sources: [SourceChip],
+}
+
+export struct ThreadItem {
+    id: int,
+    title: string,
+    last: string,
+    badge: string,
+    /// The language's name, for screen readers ("In Spanish").
+    lang-name: string,
+}
+
+export struct LangItem {
+    code: string,
+    name: string,
+    native: string,
+    badge: string,
+}
+
+export struct HistoryItem {
+    file: string,
+    title: string,
+}
+
+export struct QuickItem {
+    glyph: string,
+    text: string,
+}
+
+export struct SlashItem {
+    cmd: string,
+    name: string,
+    desc: string,
+    glyph: string,
+    skill: bool,
+    /// The heading above it when the group changes ("Kith", "Skills from Mum").
+    head: string,
+}
+
+/// A row in a "/" command's card.
+export struct CmdRow {
+    /// The command tag, or an icon.
+    tag: string,
+    title: string,
+    text: string,
+    /// "can act" / "look only" pill.
+    pill: string,
+    pill-act: bool,
+}
+
+export global ChatStore {
+    in property <[ChatMessage]> messages;
+    in property <bool> loaded;
+    in property <bool> busy;
+    in property <string> error;
+    in-out property <string> draft;
+    in property <string> pip-name: "Pip";
+    in property <string> look: "buddy";
+    in property <string> mood: "happy";
+    in property <string> parent-label: "your grown-up";
+    in property <string> thread-title: "Chat";
+    in property <int> thread: 1;
+    /// A side chat's language ("" English), for the thread bar.
+    in property <string> thread-lang;
+    in property <string> thread-lang-native;
+    in property <[ThreadItem]> threads;
+    in property <[LangItem]> langs;
+    in property <[HistoryItem]> history;
+    /// The side chats dock is open (remembered).
+    in-out property <bool> show-threads: true;
+    in-out property <int> renaming: 0;
+    in-out property <string> rename-text;
+    in property <string> reading-title;
+    in property <[MdRow]> reading-rows;
+    /// Bumped when the list should scroll to the newest message.
+    in property <int> scroll-tick;
+    /// "I'm Pip, an AI…": once a session, in the main chat.
+    in property <bool> notice;
+    /// One quiet line for screen readers: the newest reply, or what went wrong.
+    in property <string> announce;
+    /// The message whose "…" menu is open.
+    in-out property <int> picked: 0;
+
+    // What the chat is about (Ask Pip from Study, Art, the OC workshop; a language side chat).
+    in property <bool> has-context;
+    in property <string> context-label;
+    in property <string> context-glyph;
+    in property <bool> context-coursework;
+    in property <bool> context-language;
+    in property <bool> hints: true;
+    in property <[QuickItem]> quick;
+
+    // "/" commands
+    in property <[SlashItem]> slash;
+    in-out property <int> slash-pick: 0;
+    /// The card a built-in shows ("" none).
+    in property <string> card-cmd;
+    in property <string> card-glyph;
+    in property <string> card-title;
+    in property <[CmdRow]> card-rows;
+    in property <string> card-text;
+    /// usage: the energy card.
+    in property <bool> card-energy;
+    in property <string> card-energy-title;
+    in property <string> card-energy-pct;
+    in property <string> card-energy-sub;
+    in property <float> card-energy-percent;
+    in property <string> card-energy-mode;
+    in property <string> card-button;
+
+    // Sharing a file
+    in-out property <bool> attach-open;
+    in property <bool> images-on;
+    in property <string> images-reason;
+    in property <string> file-name;
+    in property <bool> file-image;
+    in property <bool> file-truncated;
+    in property <string> uploading;
+    in property <bool> dragging;
+
+    callback send(string);
+    callback edited(string);
+    callback slash-choose(int, bool);
+    callback close-card();
+    callback card-button-clicked();
+    callback dismiss-error();
+    callback open-link(string);
+    callback pick-thread(int);
+    callback new-chat(string);
+    callback rename-thread(int, string);
+    callback archive-thread(int);
+    callback read-history(string);
+    callback close-reading();
+    callback refresh-threads();
+    callback dock-changed(bool);
+    callback split(int);
+    callback open-help();
+    callback go(string);
+    callback card-act(int, string, string);
+    callback open-character(int);
+    callback open-source(string);
+    callback clear-context();
+    callback toggle-hints();
+    callback set-thread-lang(string);
+    callback pick-document();
+    callback pick-photo();
+    callback remove-file();
+    callback stop-upload();
+    callback reveal-hint(int, int);
+    callback save-phrase(int, int);
+}
