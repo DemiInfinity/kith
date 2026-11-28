@@ -253,7 +253,8 @@ export class DeskStream {
   private onFrame(p: Buffer) {
     try {
       const hl = p.readUInt16BE(1);
-      this.lastSeq = (JSON.parse(p.subarray(3, 3 + hl).toString("utf8")) as { seq: number }).seq;
+      // A frame whose header doesn't parse is dropped.
+      JSON.parse(p.subarray(3, 3 + hl).toString("utf8"));
     } catch { return; }
     this.lastFrame = p;
     for (const v of this.viewers) if (v.watching) this.sendFrame(v);
