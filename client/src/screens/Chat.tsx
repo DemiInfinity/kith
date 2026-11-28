@@ -66,6 +66,8 @@ const QUICK: Record<string, string[][]> = {
   oc: [["sparkle", "Help me make a new OC"], ["art", "Make a palette for my OC"], ["map", "Let's build their world"], ["mask", "Let's play a scene"]],
 };
 
+const hostName = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+
 export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onMood, openHelp, go, onProfile }: Props) {
   // What Pip asked to change or changed about itself, by id (cards under its replies, with their outcome).
   const [changes, setChanges] = useState<Record<number, PipChange>>({});
@@ -289,7 +291,7 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
         {shown.map((m, i) => {
           const prev = shown[i - 1];
           const newDay = !prev || new Date(prev.ts).toDateString() !== new Date(m.ts).toDateString();
-          const meta = m.meta ? (JSON.parse(m.meta) as { report?: ReportInfo; checkin?: string; characters?: number[]; changes?: number[] }) : null;
+          const meta = m.meta ? (JSON.parse(m.meta) as { report?: ReportInfo; checkin?: string; characters?: number[]; changes?: number[]; sources?: { url: string; title: string }[] }) : null;
           return (
             <div key={m.id} style={{ display: "contents" }}>
               {newDay && <span className="daymark">{dayLabel(m.ts)}</span>}
@@ -321,6 +323,17 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
               {m.role === "companion" && Array.isArray(meta?.changes) && meta.changes.map((id) => changes[id] && (
                 <ChangeCard key={`c${id}`} c={changes[id]} name={name} onProfile={onProfile} onChange={(c) => setChanges((x) => ({ ...x, [c.id]: c }))} />
               ))}
+              {m.role === "companion" && Array.isArray(meta?.sources) && meta.sources.length > 0 && (
+                // Where the reply's facts came from. They open in the desk's browser, under the family's rules.
+                <div className="sources" role="list" aria-label="Where this came from">
+                  {meta.sources.slice(0, 5).filter((x) => typeof x?.url === "string" && x.url.startsWith("https://")).map((x) => (
+                    <button key={x.url} type="button" role="listitem" className="chip" title={`${x.url} (opens in ${name}’s browser on the desk)`}
+                      onClick={() => { try { sessionStorage.setItem("kith-desk-open", x.url); } catch { /* fine */ } go("/pip"); }}>
+                      <Icon name="compass" size={14} /> {x.title || hostName(x.url)} <span className="small" style={{ color: "var(--text-3)" }}>{hostName(x.url)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               {made[m.id]?.confirms?.map((p) => <ConfirmCard key={p.id} p={p} />)}
               {made[m.id]?.jobs.map((j) => (
                 <button key={j.id} className="filecard" onClick={() => go("/pip")}>

@@ -41,6 +41,8 @@ export interface TurnEffects {
   childSaid?: string;
   /** Talk mode: the companion said goodbye and ends the call once the reply is spoken. Set only on commit. */
   endCall?: boolean;
+  /** Web pages the reply used (chat web access), shown under it. Set only when the reply passes. */
+  sources?: { url: string; title: string }[];
 }
 
 export interface Staged {

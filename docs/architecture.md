@@ -9,6 +9,7 @@
    ├─ chat turn: safety in → redact → energy → Claude (tools) → safety out → tell first → report
    ├─ budgets: spend ledger (every call costed) → energy (child) / money (parent)
    ├─ connections: parent-approved tools (HA REST, Kin/MCP, Jellyfin, calculator, dictionary, websites)
+   ├─ web in chat (parent opt-in): Kith's search + desk reads (block list), or Claude's web search/fetch (safe list)
    ├─ studio: desk jobs (desk budget) ──────────────▶ desk container (internal network, no internet)
    │                                                    └─ read-only Chromium ─▶ egress proxy ─▶ the web, minus the block list
    ├─ voice: Wyoming client ─▶ whisper (speech-to-text), piper (text-to-speech)
@@ -58,6 +59,19 @@
   under the API's history-editing check (dropping all earlier thinking blocks).
 - **Safety check:** structured outputs (`output_config.format` with a JSON schema) on Claude Haiku 5.5.
 - **Desk items:** streamed (`messages.stream(...).finalMessage()`) because they can be long.
+- **Web in chat** (`server/src/companion/webTools.ts`, off unless the parent switches it on):
+  - Safe-list mode: the server tools `web_search_20250305` and `web_fetch_20250910` with `allowed_domains` from the safe
+    list and `max_uses` from the per-reply cap. The basic versions on purpose: called directly by the model (no
+    dynamic filtering, so no code execution), and available on both chat models. `pause_turn` is continued by sending
+    the paused response back unchanged with the same tools; a turn that mixes them with Kith's tools is continued with
+    only the `tool_result` blocks, as usual. A 400 for the web tools on the first call of a turn switches that turn to
+    Kith's own tools.
+  - Block-list mode (or "Always through the desk browser"): ordinary client tools, `search_web` and `read_web_page`,
+    run by the Kith server through `Browser` (safe search, then the desk browser behind the egress proxy, then the
+    safety check).
+  - Cost: `usage.server_tool_use.web_search_requests` is priced at $10 per 1,000 in `budget/pricing.ts`, and the worst
+    case booked before a call includes every search and fetch the tools allow.
+  - Citations (`web_search_result_location`) and fetched pages become `sources` in the reply's meta.
 - **Refusals:** `stop_reason: "refusal"` is treated as "held back". No server-side fallback to another model is turned
   on: for a child's companion, a decline should stay declined.
 

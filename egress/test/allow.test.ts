@@ -1,5 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { hostAllowed, hostOf, isPrivateAddress } from "../src/allow.js";
+import { hostAllowed, hostOf, isPrivateAddress, proxyAllows } from "../src/allow.js";
+
+describe("links Pip follows from a page go through the same proxy rules", () => {
+  // Following a link (read_web_page on a link from a page, or a chat source opened on the desk) is
+  // just another page load, so the proxy decides it exactly as it decides any other.
+  const block = { mode: "blocklist" as const, hosts: ["en.wikipedia.org"], blocked: new Set(["bet365.com", "pornhub.com"]), words: ["porn", "casino"] };
+  it("lets ordinary links through in block-list mode", () => {
+    expect(proxyAllows("www.nhm.ac.uk", block)).toBe(true);
+    expect(proxyAllows("en.wikipedia.org", block)).toBe(true);
+  });
+  it("stops blocked domains, their subdomains and host words, wherever the link came from", () => {
+    expect(proxyAllows("www.bet365.com", block)).toBe(false);
+    expect(proxyAllows("free-porn.example", block)).toBe(false);
+    expect(proxyAllows("bigcasino.example", block)).toBe(false);
+    expect(proxyAllows("printer.local", block)).toBe(false);
+  });
+  it("in safe-list mode, only listed hosts (so a search engine isn't reachable unless it's listed)", () => {
+    const safe = { mode: "safelist" as const, hosts: ["en.wikipedia.org"], blocked: new Set<string>(), words: [] };
+    expect(proxyAllows("en.wikipedia.org", safe)).toBe(true);
+    expect(proxyAllows("www.bing.com", safe)).toBe(false);
+  });
+});
 
 const list = ["en.wikipedia.org", "bbc.co.uk/bitesize", "https://www.thenational.academy/"];
 describe("safe list", () => {

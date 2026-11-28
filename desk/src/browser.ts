@@ -8,7 +8,9 @@
 //   fields can't be typed into and anything sent with a password in it is blocked.
 // - No downloads, no uploads, no notifications, camera, microphone or location.
 // - What Pip reads is returned as data for the Kith server to check; nothing on a page can tell
-//   the desk to do anything.
+//   the desk to do anything. It reads the main text (see read.ts: reader-style extraction, cookie
+//   pop-ups hidden but never answered, a few screens scrolled for lazy-loaded text) and the links
+//   the family's rules allow, so it can follow them as new visits.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -16,8 +18,11 @@ import type { BrowserContext, Page, Request, Route } from "playwright-core";
 import { looksLikeRobotCheck, pageAllowed, resourceAllowed, type BrowseRules } from "./rules.js";
 import { homePage } from "./home.js";
 import { clearBrowserCaches } from "./disk.js";
+import { friendlyError, HIDE_OVERLAYS, keepLinks, looksLikeConsentWall, READER_SCRIPT, readableType, statusMessage, tidyText, type PageLink } from "./read.js";
 
-export interface Visit { url: string; title: string; text: string; why: string; jobId: number | null; ts: number }
+export interface Visit { url: string; title: string; text: string; links: PageLink[]; reader: boolean; why: string; jobId: number | null; ts: number }
+/** How many screens Pip scrolls through while reading (so lazy-loaded text appears). */
+const READ_SCREENS = 6;
 /** A standard 16:9 desktop. */
 export const VIEW = { width: 1280, height: 720 };
 const MAX_TABS = 8;
@@ -204,7 +209,8 @@ export async function takeOver(who: string, r: BrowseRules, startUrl?: string, n
     if (startUrl && pageAllowed(startUrl, rules)) await p.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 20_000 }).catch(() => undefined);
     else await goHome(p);
   } else if (startUrl && pageAllowed(startUrl, rules)) {
-    await tabs[active].goto(startUrl, { waitUntil: "domcontentloaded", timeout: 20_000 }).catch(() => undefined);
+    // A page handed over (a source from chat) opens in a new tab, leaving the others as they were.
+    await (await newTab()).goto(startUrl, { waitUntil: "domcontentloaded", timeout: 20_000 }).catch(() => undefined);
   }
   startRefresher();
   return snap(`taken over by ${who}`);
@@ -334,22 +340,39 @@ async function visit(url: string, why: string, jobId: number | null, r: BrowseRu
       await snap(why, { jobId, robotCheck: true });
       throw new Error("Robot check: this site wants to know if I'm human, so I stopped here.");
     }
-    if (res && !res.ok()) throw new Error(`The page answered ${res.status()}.`);
-    const title = (await page.title()).slice(0, 200);
-    const text = (await page.evaluate("document.body ? document.body.innerText : ''") as string).replace(/\n{3,}/g, "\n\n").slice(0, 20_000);
-    // "Reading": the pointer drifts over the text and the page scrolls a little, so people watching
-    // live can see what it's doing. Pip never clicks or types on a page.
+    if (res && !res.ok()) throw new Error(statusMessage(res.status()));
+    const type = res?.headers()["content-type"];
+    if (!readableType(type)) throw new Error(`That link is a file (${(type ?? "").split(";")[0]}), not a page, and the desk browser doesn't download files.`);
+    // Cookie pop-ups are hidden (never answered), so the text and the live picture show the page.
+    await page.evaluate(HIDE_OVERLAYS).catch(() => 0);
+    // "Reading": the page scrolls a screen at a time (so text that loads as you scroll appears) and
+    // the pointer drifts over it, so people watching live can see what it's doing. Pip never clicks
+    // or types on a page.
     const trail = [{ x: 380, y: 220 }, { x: 640, y: 330 }, { x: 520, y: 470 }];
-    for (let i = 0; i < trail.length; i++) {
-      await page.mouse.move(trail[i].x, trail[i].y, { steps: 8 });
-      if (i > 0) await page.mouse.wheel(0, 420);
-      await page.waitForTimeout(350);
-      live = { ...live, cursor: trail[i] };
-      await snap(why, { busy: i < trail.length - 1, jobId, robotCheck: false });
+    for (let i = 0; i < READ_SCREENS; i++) {
+      const at = trail[i % trail.length];
+      await page.mouse.move(at.x, at.y, { steps: 6 }).catch(() => undefined);
+      live = { ...live, cursor: at };
+      await snap(why, { busy: true, jobId, robotCheck: false });
+      const more = await page.evaluate("(() => { const y = scrollY; scrollBy(0, Math.round(innerHeight * 0.9)); return scrollY > y; })()").catch(() => false);
+      await page.waitForTimeout(300);
+      if (!more) break;
     }
-    return { url: finalUrl, title, text, why, jobId, ts: Date.now() };
+    await page.waitForLoadState("networkidle", { timeout: 1500 }).catch(() => undefined);
+    await page.evaluate(HIDE_OVERLAYS).catch(() => 0); // some arrive late
+    const title = (await page.title().catch(() => "")).slice(0, 200);
+    const got = (await page.evaluate(READER_SCRIPT).catch(() => null)) as { text: string; links: PageLink[]; reader: boolean } | null;
+    const text = tidyText(got?.text ?? ((await page.evaluate("document.body ? document.body.innerText : ''").catch(() => "")) as string));
+    if (looksLikeConsentWall(title, text, finalUrl)) {
+      throw new Error("That site wants someone to answer its cookie questions before it shows anything, so I couldn't read it.");
+    }
+    if (!text.trim()) throw new Error("That page had no words I could read (it may be all pictures or video).");
+    const links = keepLinks(got?.links ?? [], rules, finalUrl);
+    await page.evaluate("scrollTo(0, 0)").catch(() => undefined);
+    await snap(why, { busy: false, jobId, robotCheck: false });
+    return { url: finalUrl, title, text, links, reader: !!got?.reader, why, jobId, ts: Date.now() };
   } catch (err) {
     live = { ...live, busy: false };
-    throw err;
+    throw new Error(friendlyError((err as Error).message));
   }
 }

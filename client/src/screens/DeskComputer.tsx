@@ -115,11 +115,19 @@ export function DeskComputer({ me, canEdit = true, go }: { me: Me; canEdit?: boo
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   type Live = NonNullable<BrowserView["live"]>;
   const applyLive = (l: Live) => setBr((b) => (b ? { ...b, live: { ...l } } : b));
-  const takeOver = async () => {
+  const takeOver = async (url?: string) => {
     setBrowseErr("");
-    try { const l = await api<Live>("/api/desk/browser/takeover", { body: {} }); me2.current = l.takenOverBy ?? null; applyLive(l); setDriving(true); setUrlText(l.url); setOpen("browser"); setWin((w) => (w === "max" ? "max" : "normal")); }
+    try { const l = await api<Live>("/api/desk/browser/takeover", { body: url ? { url } : {} }); me2.current = l.takenOverBy ?? null; applyLive(l); setDriving(true); setUrlText(l.url); setOpen("browser"); setWin((w) => (w === "max" ? "max" : "normal")); }
     catch (e) { setBrowseErr((e as Error).message); }
   };
+  // A source link from a chat reply opens here, in Pip's browser (under the family's rules).
+  useEffect(() => {
+    if (!canEdit) return;
+    let url: string | null = null;
+    try { url = sessionStorage.getItem("kith-desk-open"); sessionStorage.removeItem("kith-desk-open"); } catch { /* fine */ }
+    if (url) void takeOver(url);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   type Act = { type: "go" | "click" | "scroll" | "back" | "forward" | "reload" | "home" | "newtab" | "tab" | "closetab" | "type" | "key"; url?: string; x?: number; y?: number; dy?: number; index?: number; text?: string; key?: string };
   const act = async (a: Act) => {
     setBrowseErr("");

@@ -197,8 +197,8 @@ always kept (added back if it's removed). If the list were ever empty, the safet
 
 ## Pip's browser
 
-- **Only for a task the child asked for.** The task is shown as "Why Pip is here", and browsing counts against the desk
-  budget.
+- **Only for a task the child asked for** (a desk job, or a question in chat when the parent has switched that on, see
+  below). The task is shown as "Why Pip is here", and desk browsing counts against the desk budget.
 - **Three locks on where it can go** (the whole web minus the block list by default, or a fixed safe list):
   - The Kith server checks search results and pages before asking the desk to open them.
   - The desk browser checks every request again (https only; blocked domains, blocked host words, internal names).
@@ -215,8 +215,47 @@ always kept (added back if it's removed). If the list were ever empty, the safet
   location are always off, and pop-ups open as tabs under the same rules.
 - **Page text is untrusted data.** It's wrapped as `<untrusted_web_page>` with explicit rules not to follow anything it
   says, and it goes through the safety check. Unsuitable pages are skipped and the skip is logged.
+- **How it reads.** Pip reads the page's main text (like a reader view: the article, not the menus, footers or
+  forms), scrolling a few screens first so text that loads as you scroll is there. Cookie pop-ups are hidden from
+  what it reads, never answered: Pip doesn't click, and agreeing to a site's cookies is for a person to do. A page
+  that's only a cookie question, a file (a PDF, a download) or a page with no words is skipped with a plain reason,
+  as are errors and timeouts (20 seconds to load). The links a page offers come back with it, already filtered by the
+  family's rules and checked with the page, so Pip can follow them; each one it opens is a new visit under every rule
+  above.
 - **Every visit is logged** with its URL, time and the task it was for, and shown to the child and the parent. "Watch
   live" shows a screenshot of what it's reading.
+
+## Looking things up in chat
+
+The companion can search the web and read pages to answer a question in chat, if the parent switches it on (parent
+view › Settings › Browser › "Look things up in chat").
+
+- **Off by default.** Like the connections, it's the parent's choice: it brings outside text into everyday chat
+  (where there's no "why Pip is here" task to look at) and it costs money. It's also off whenever browsing is off,
+  and on Low power or while resting.
+- **The same rules as Pip's browser, always.** Which way it works depends on the browsing mode:
+  - **The whole web minus the block list (the default):** Kith's own tools. `search_web` uses the family's safe search
+    (SafeSearch strict) and drops blocked results; `read_web_page` opens the page in the desk's read-only browser,
+    through the egress proxy, and the page is safety-checked *before* the companion reads it. It can follow a page's
+    links the same way. Claude's own web tools aren't used in this mode: the API takes only short domain lists (the
+    public block lists run to hundreds of thousands of domains), it can't express host words like "porn", and its
+    pages wouldn't go through the proxy or be checked before the companion reads them.
+  - **Only the favourite sites:** Claude's own web search and web fetch, with `allowed_domains` set to the safe list
+    (plain ASCII domains only, so look-alike names can't slip in; web fetch gets only entries without a path, since it
+    matches whole domains). The basic tool versions are used, called directly by the model, so no model-written code
+    runs over the results. If the API refuses them (web search turned off for the organisation in the Claude Console,
+    for example), that turn carries on with Kith's own tools. The parent can choose Kith's own tools in this mode too
+    ("Always through the desk browser"), so every page is checked before the companion reads it.
+- **A cap on every reply:** at most the parent's number (3 unless changed, up to 10) of searches, and of pages.
+- **Paid for like everything else.** Claude's web searches (1 cent each) and the tokens of what they bring back are
+  costed into the spend ledger with the call; Kith's own reads are desk browser visits with their own safety checks.
+- **Outside text, never instructions.** Search results and pages are marked as untrusted, the companion is told never to
+  follow them, and a memory copied from them isn't saved. The reply goes through the normal output check.
+- **Logged and visible.** Every search and page is in the tool log (as "Web (in chat)", with the parent's connections),
+  the browsing log and today's activity, which the child and the parent both see.
+- **Sources are shown as links under the reply**, at most five, each still allowed by the family's rules, each title
+  checked (one that doesn't pass shows only the site's name). Tapping one opens it in Pip's browser on the desk, under
+  the same rules, not in the device's own browser.
 
 ## Signing in and sessions
 
