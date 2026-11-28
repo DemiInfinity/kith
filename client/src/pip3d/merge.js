@@ -36,8 +36,12 @@ function flipIfMirrored(idx, m) {
   return out;
 }
 
-/** The part's geometry in the node's space, with its colour baked in. */
-function colourGeo(mesh, m) {
+/**
+ * The part's geometry in the node's space, with its colour baked in. A patterned part (a map)
+ * gets texture coordinates wrapped round the node's upright axis, so its pattern carries on from
+ * part to part at the same size.
+ */
+function colourGeo(mesh, m, withUv = false) {
   const src = mesh.geometry, pos = src.attributes.position, nor = src.attributes.normal, col = src.attributes.color;
   const n = pos.count, P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3);
   _n.getNormalMatrix(m);
@@ -52,6 +56,11 @@ function colourGeo(mesh, m) {
   g.setAttribute("position", new THREE.BufferAttribute(P, 3));
   g.setAttribute("normal", new THREE.BufferAttribute(N, 3));
   g.setAttribute("color", new THREE.BufferAttribute(C, 3));
+  if (withUv) {
+    const U = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) { U[i * 2] = (Math.atan2(P[i * 3], P[i * 3 + 2]) / (Math.PI * 2) + .5) * 6; U[i * 2 + 1] = P[i * 3 + 1] * 8; }
+    g.setAttribute("uv", new THREE.BufferAttribute(U, 2));
+  }
   g.setIndex(Array.from(flipIfMirrored(indexed(src), m)));
   return g;
 }
@@ -95,9 +104,9 @@ export function mergeRigid(node, mats) {
       if (c.userData.anim) { nested.push(c); continue; }
       if (mergeable(c)) {
         _m.multiplyMatrices(inv, c.matrixWorld);
-        const ramp = c.material.gradientMap;
-        if (!byRamp.has(ramp)) byRamp.set(ramp, []);
-        byRamp.get(ramp).push(colourGeo(c, _m));
+        const ramp = c.material.gradientMap, map = c.material.map ?? null, key = map ? `${ramp?.uuid}:${map.uuid}` : ramp;
+        if (!byRamp.has(key)) byRamp.set(key, { ramp, map, geos: [] });
+        byRamp.get(key).geos.push(colourGeo(c, _m, !!map));
         const ol = c.children.find((x) => x.userData.isOutline);
         if (ol) outlines.push(outlineGeo(c, _m, ol.userData.isOutline));
         gone.push(c);
@@ -115,11 +124,12 @@ export function mergeRigid(node, mats) {
     if (!mats.keep.has(c.material)) c.material.dispose();
     removed++;
   }
-  for (const [ramp, geos] of byRamp) {
+  for (const { ramp, map, geos } of byRamp.values()) {
     const g = mergeGeometries(geos, false); for (const x of geos) x.dispose();
     if (!g) continue;
-    const mesh = new THREE.Mesh(g, mats.toon(ramp)); mesh.userData.merged = true; node.add(mesh); removed--;
+    const mesh = new THREE.Mesh(g, mats.toon(ramp, map)); mesh.userData.merged = true; node.add(mesh); removed--;
   }
+
   if (outlines.length) {
     const g = mergeGeometries(outlines, false); for (const x of outlines) x.dispose();
     if (g) { const mesh = new THREE.Mesh(g, mats.outline); mesh.renderOrder = -1; mesh.userData.merged = true; node.add(mesh); removed--; }

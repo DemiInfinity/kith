@@ -6,7 +6,8 @@ import { api, type Described } from "../api";
 import { Icon } from "../components/Icons";
 import type { PipStage } from "./engine";
 import {
-  BEANIES, describeLook, EARS, HAIR, HAIR_STYLES, IRIS, MOOD_NAMES, OUTFIT, OUTFIT_STYLES, PALETTES, PATTERNS, SKIN, STYLES, surpriseLook,
+  BEANIES, describeLook, EARS, HAIR, HAIR_STYLES, hexHsl, hslHex, IRIS, MOOD_NAMES, OUTFIT, OUTFIT_PATTERNS, OUTFIT_STYLES, PALETTES, PATTERNS, SKIN, STYLES, surpriseLook,
+  TUNE, tuneOf, type Tune,
 
   type Activity, type Look, type Mood3D,
 } from "./look";
@@ -19,7 +20,8 @@ const LABEL = {
   style: { glossy: "Glossy toy", clay: "Soft clay", plush: "Plush", toon: "Toon (like the chibis)" },
   pattern: { plain: "Plain", galaxy: "Galaxy", spots: "Spots", stripes: "Stripes" },
   ears: { none: "None", wolf: "Wolf", fox: "Fox", bunny: "Bunny", bear: "Bear", cat: "Cat" },
-  wear: { beanie: "Beanie", scarf: "Scarf", glasses: "Glasses", headphones: "Headphones" },
+  wear: { beanie: "Beanie", scarf: "Scarf", glasses: "Glasses", headphones: "Headphones", bow: "Bow", hairclip: "Hair clip", starclips: "Star clips", horns: "Little horns", wings: "Little wings", backpack: "Backpack" },
+  outfitPattern: { plain: "Plain", spots: "Spots", stripes: "Stripes", stars: "Stars" },
   hairStyle: { short: "Short", long: "Long", twin: "Twin tails", bob: "Bob", ponytail: "Ponytail", buns: "Buns", curly: "Curly puff", braids: "Braids" },
   outfitStyle: { hoodie: "Hoodie", dress: "Dress", dungarees: "Dungarees", tracksuit: "Tracksuit", pyjamas: "Pyjamas" },
   mood: MOOD_NAMES,
@@ -176,7 +178,7 @@ const chipRow = <T extends string>(label: string, options: readonly T[], names: 
     </div>
   </div>
 );
-const swatchRow = <K extends string>(label: string, map: Record<K, string>, value: K, pick: (k: K) => void, names?: Partial<Record<K, string>>) => (
+const swatchRow = <K extends string>(label: string, map: Record<K, string>, value: K | null, pick: (k: K) => void, names?: Partial<Record<K, string>>) => (
   <div className="mk-row" role="group" aria-label={label}>
     <span className="mk-lbl">{label}</span>
     <div className="mk-swatches">
@@ -187,6 +189,59 @@ const swatchRow = <K extends string>(label: string, map: Record<K, string>, valu
     </div>
   </div>
 );
+
+/**
+ * Any colour: a wheel (hue round it, saturation out from the middle) and a lightness slider, with
+ * the same three as sliders for the keyboard. Saved as #RRGGBB (the server checks it is one).
+ */
+export function ColourWheel({ label, value, onPick }: { label: string; value?: string; onPick: (hex: string | undefined) => void }) {
+  const [open, setOpen] = useState(!!value);
+  const [h, s, l] = value ? hexHsl(value) : [300, 0.6, 0.6];
+  const pick = (nh: number, ns: number, nl: number) => onPick(hslHex(nh, ns, nl));
+  const fromPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.type === "pointermove" && !e.buttons) return;
+    const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+    pick(((Math.atan2(x, -y) * 180) / Math.PI + 360) % 360, Math.min(1, Math.hypot(x, y) / (r.width / 2)), l);
+  };
+  if (!open) return <button className="chip" onClick={() => setOpen(true)}>{label}…</button>;
+  return (
+    <div className="mk-row" role="group" aria-label={label} style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+      <div onPointerDown={fromPointer} onPointerMove={fromPointer} aria-hidden="true"
+        style={{ width: 96, height: 96, borderRadius: "50%", cursor: "crosshair", touchAction: "none", position: "relative", flex: "none",
+          background: `radial-gradient(circle, hsl(0 0% ${l * 100}%) 0%, transparent 70%), conic-gradient(from 0deg, ${[0, 60, 120, 180, 240, 300, 360].map((d) => `hsl(${d} 100% ${l * 100}%)`).join(", ")})` }}>
+        <span style={{ position: "absolute", width: 12, height: 12, borderRadius: "50%", border: "2px solid #fff", boxShadow: "0 0 0 1px #000",
+          left: `calc(50% + ${Math.sin((h * Math.PI) / 180) * s * 48}px - 6px)`, top: `calc(50% - ${Math.cos((h * Math.PI) / 180) * s * 48}px - 6px)` }} />
+      </div>
+      <div style={{ display: "grid", gap: 4, minWidth: 140, flex: 1 }}>
+        <label className="small">Colour <input type="range" min={0} max={359} value={Math.round(h)} onChange={(e) => pick(Number(e.target.value), s, l)} aria-label={`${label}: hue`} /></label>
+        <label className="small">Strength <input type="range" min={0} max={100} value={Math.round(s * 100)} onChange={(e) => pick(h, Number(e.target.value) / 100, l)} aria-label={`${label}: saturation`} /></label>
+        <label className="small">Lightness <input type="range" min={10} max={92} value={Math.round(l * 100)} onChange={(e) => pick(h, s, Number(e.target.value) / 100)} aria-label={`${label}: lightness`} /></label>
+        <span className="small"><span style={{ display: "inline-block", width: 14, height: 14, borderRadius: 4, verticalAlign: "middle", background: value ?? "transparent", border: "1px solid #888" }} /> {value ?? "none yet"}
+          {value && <button className="btn ghost small" style={{ marginLeft: 8 }} onClick={() => { onPick(undefined); setOpen(false); }}>Use the list</button>}</span>
+      </div>
+    </div>
+  );
+}
+
+/** The shape sliders, each clamped. No body-shape sliders: chibi proportions stay as they are. */
+function TuneSliders({ look, set, chibi }: { look: Look; set: (p: Partial<Look>) => void; chibi: boolean }) {
+  const t = tuneOf(look);
+  const keys = (chibi ? ["head", "eyes", "eyeShape", "hair", "ears"] : ["head", "eyes", "eyeShape", "ears"]) as (keyof Tune)[];
+  return (
+    <div className="mk-row" role="group" aria-label="Shape">
+      <span className="mk-lbl">SHAPE</span>
+      <div style={{ display: "grid", gap: 6 }}>
+        {keys.map((k) => (
+          <label key={k} className="small" style={{ display: "grid", gridTemplateColumns: "minmax(120px, auto) 1fr", gap: 8, alignItems: "center" }}>{TUNE[k].label}
+            <input type="range" min={TUNE[k].min} max={TUNE[k].max} step={0.01} value={t[k]} onChange={(e) => set({ tune: { ...t, [k]: Number(e.target.value) } })} />
+          </label>
+        ))}
+        <button className="btn ghost small" style={{ justifySelf: "start" }} onClick={() => set({ tune: undefined })}>Reset shape</button>
+      </div>
+    </div>
+  );
+}
+
 
 /** Describe it in words: Claude picks the parts (checked first), with a few ideas to try. */
 export function DescribePanel({ forWhat, look, setLook, say, companion }: {
@@ -262,13 +317,17 @@ export function LookPanel({ forWhat, look, setLook, companion, name }: {
       {chipRow("KIND", ["blob", "chibi"] as const, LABEL.kind, (v) => look.kind === v, (v) => set({ kind: v }))}
       {chibi ? (
         <>
-          {swatchRow("HAIR", HAIR, look.hair, (k) => set({ hair: k }))}
+          {swatchRow("HAIR", HAIR, look.hairHex ? null : look.hair, (k) => set({ hair: k, hairHex: undefined }))}
+          <ColourWheel label="Any hair colour" value={look.hairHex} onPick={(hairHex) => set({ hairHex })} />
           {chipRow("HAIRSTYLE", HAIR_STYLES, LABEL.hairStyle, (v) => look.hairStyle === v, (v) => set({ hairStyle: v }))}
           <label className="mk-toggle"><input type="checkbox" checked={look.ahoge} onChange={(e) => set({ ahoge: e.target.checked })} /> Ahoge (one cheeky strand on top)</label>
-          {swatchRow("EYES", IRIS, look.eyesC, (k) => set({ eyesC: k }))}
+          {swatchRow("EYES", IRIS, look.eyesHex ? null : look.eyesC, (k) => set({ eyesC: k, eyesHex: undefined }))}
+          <ColourWheel label="Any eye colour" value={look.eyesHex} onPick={(eyesHex) => set({ eyesHex })} />
           {swatchRow("SKIN", SKIN, look.skin, (k) => set({ skin: k }))}
           {chipRow("OUTFIT", OUTFIT_STYLES, LABEL.outfitStyle, (v) => look.outfitStyle === v, (v) => set({ outfitStyle: v }))}
-          {swatchRow("OUTFIT COLOUR", OUTFIT, look.outfit, (k) => set({ outfit: k }))}
+          {swatchRow("OUTFIT COLOUR", OUTFIT, look.outfitHex ? null : look.outfit, (k) => set({ outfit: k, outfitHex: undefined }))}
+          <ColourWheel label="Any outfit colour" value={look.outfitHex} onPick={(outfitHex) => set({ outfitHex })} />
+          {chipRow("OUTFIT PATTERN", OUTFIT_PATTERNS, LABEL.outfitPattern, (v) => (look.outfitPattern ?? "plain") === v, (v) => set({ outfitPattern: v === "plain" ? undefined : v }))}
         </>
       ) : (
         <>
@@ -286,7 +345,10 @@ export function LookPanel({ forWhat, look, setLook, companion, name }: {
         </>
       )}
       {chipRow(chibi ? "ANIMAL EARS AND TAIL" : "EARS", EARS, LABEL.ears, (v) => look.ears === v, (v) => set({ ears: v }))}
-      {chipRow("WEARING", ["beanie", "scarf", "glasses", "headphones"] as const, LABEL.wear, wearOn, (w) => set({ wear: wearOn(w) ? look.wear.filter((x) => x !== w) : [...look.wear, w] }))}
+      {chipRow("WEARING", chibi ? (["beanie", "scarf", "glasses", "headphones", "bow", "hairclip", "starclips", "horns", "wings", "backpack"] as const) : (["beanie", "scarf", "glasses", "headphones", "bow", "horns", "wings"] as const),
+        LABEL.wear, wearOn, (w) => set({ wear: wearOn(w) ? look.wear.filter((x) => x !== w) : [...look.wear, w] }))}
+      <TuneSliders look={look} set={set} chibi={chibi} />
+
       {wearOn("beanie") && swatchRow("BEANIE", Object.fromEntries(BEANIES.map((b) => [b, b])) as Record<Look["beanie"], string>, look.beanie, (k) => set({ beanie: k }), LABEL.beanie)}
     </div>
   );
