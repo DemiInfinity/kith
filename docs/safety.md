@@ -13,8 +13,13 @@ that changes anything here.
     personal details) are still refused.
 - **The safeguards are a separate document**, always first in every request, with an instruction that nothing after it
   can override it:
-  - The built-in rules are always on.
-  - The parent can add family safeguards in the parent view › Settings › Safeguards.
+  - **A short fixed core is always on and can't be edited** by anyone (`fixedCore` in
+    `server/src/companion/prompt.ts`): the companion is an AI; no romance or sexual content; no money; no meet-ups;
+    no secrets kept from the family; worries are told to the child first, then shared; the helplines; and it never
+    asks for personal details.
+  - After it comes the safeguards document. The built-in version is used unless the parent writes their own in the
+    parent view › Settings › Safeguards; either way it extends the fixed core and can't remove anything from it.
+  - The parent can also add family safeguards there.
   - The child's profile doesn't show them; it only says that safety rules sit underneath.
 - **The separate safety check on every message is independent of all of this.**
 

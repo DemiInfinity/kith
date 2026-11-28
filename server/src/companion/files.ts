@@ -8,7 +8,7 @@
 import type { DB } from "../db.js";
 import { config } from "../config.js";
 import { loadParentSettings, loadProfile } from "../settings.js";
-import { DEFAULT_SOUL, safeguards, type PromptCtx, coreRules } from "./prompt.js";
+import { DEFAULT_SOUL, safeguards, type PromptCtx, coreRules, fixedCore } from "./prompt.js";
 import { listMemories } from "./memory.js";
 import { loadRolling } from "./context.js";
 
@@ -41,9 +41,12 @@ export function companionFiles(db: DB, childName: string) {
   };
 }
 
-/** For the parent view: the built-in safeguards (read-only) and the family ones they've added. */
+/**
+ * For the parent view: the fixed core (always on, never editable), the built-in safeguards document
+ * (which their own version replaces) and the family ones they've added.
+ */
 export function safeguardsDoc(db: DB, childName: string) {
   const ctx = ctxFor(db, childName);
   const s = loadParentSettings(db);
-  return { builtIn: coreRules(ctx), custom: s.safeguardsDoc, family: s.safeguards };
+  return { fixed: fixedCore(ctx), builtIn: coreRules(ctx), custom: s.safeguardsDoc, family: s.safeguards };
 }

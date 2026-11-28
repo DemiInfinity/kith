@@ -344,9 +344,12 @@ Claude when nothing has changed. Your child sees it at the top of the profile's 
 
 ## Safeguards
 
-The safeguards document always comes first, ahead of everything your child writes and every skill. In Settings ›
-Safeguards you can edit the whole document (or reset it to the built-in version) and add family rules. Whatever it
-says, the separate safety check, reporting (child told first) and Grown-up? keep working.
+The safeguards always come first, ahead of everything your child writes and every skill. They start with a short
+fixed core that's always on and can't be edited (an AI, not a person; no romance or sexual content; no money; no
+meet-ups; no secrets from the family; your child told first; the helplines; never asking for personal details). In
+Settings › Safeguards you can edit the document that follows it (or reset it to the built-in version) and add family
+rules; neither can remove anything from the fixed core. Whatever they say, the separate safety check, reporting
+(child told first) and Grown-up? keep working.
 
 ## First run and help
 

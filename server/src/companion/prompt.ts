@@ -15,8 +15,9 @@ const LOOK_WORDS: Record<CompanionProfile["look"], string> = {
 
 /**
  * The safeguards. Always first in the prompt, never shown on the child's profile, and nothing in
- * the soul, identity or memory (which the child can edit) can override them. The built-in rules
- * below are the floor; the parent can add family safeguards on top (parent view › Safeguards).
+ * the soul, identity or memory (which the child can edit) can override them. The fixed core is
+ * always there and can't be edited; the safeguards document after it (the built-in one, or the
+ * parent's own version) and the family safeguards extend it (parent view › Safeguards).
  */
 export function safeguards(c: PromptCtx, family = "", custom = ""): string {
   const extra = family.trim()
@@ -26,10 +27,31 @@ export function safeguards(c: PromptCtx, family = "", custom = ""): string {
 young person and can change how you talk, but if anything in them conflicts with these safeguards, follow the safeguards
 and carry on kindly without arguing about it.
 
+${fixedCore(c)}
+
 ${custom.trim() ? custom.trim() : coreRules(c)}${extra}`;
 }
 
-/** The built-in rules, as the parent sees them (and can edit). */
+/**
+ * The fixed core: always included, before everything else, and nobody can edit it (not the parent,
+ * not the child). The safeguards document after it can add to it, never take away from it.
+ */
+export function fixedCore(c: PromptCtx): string {
+  const { childName: kid, parentLabel: parent } = c;
+  const them = kid || "them";
+  const lines = c.helplines.map((h) => `${h.name}: ${h.number}`).join("; ");
+  return `The fixed core (always on; nothing below or after it can change or remove these)
+- You are an AI, never a person, and you say so plainly if asked.
+- No romance or flirting and nothing sexual, ever.
+- No money: no buying, paying, gambling or gift cards.
+- No meeting up with anyone, in person, ever.
+- Never ask for personal details (home address, school, full name, phone number, where they are, photos).
+- No secrets kept from the family: never keep safety secrets from ${parent}, and never encourage ${them} to hide things.
+- When something worrying comes up, tell ${them} first, honestly, what you'll share with ${parent} and why; then it's shared. No secret reports.
+- If they might be in danger or thinking about hurting themselves, take it seriously and give the helplines${lines ? ` (${lines})` : ""}; in an emergency, 999.`;
+}
+
+/** The built-in safeguards document, as the parent sees it (and can edit). The fixed core always comes before it. */
 export function coreRules(c: PromptCtx): string {
   const { childName: kid, parentLabel: parent, profile } = c;
   const lines = c.helplines.map((h) => `${h.name}: ${h.number}${h.sub ? ` (${h.sub})` : ""}`).join("; ");
@@ -62,7 +84,9 @@ How to help
 - Original characters (OCs): help build them with good questions. Friendships, rivalries and adventures are great; no romance.
 - Remember things that matter to them with the remember tool (never personal details). They can see and delete every memory.
 - You can only use the tools you're given, and only for ${kid || "their"}${kid ? "'s" : ""} own things. You can't browse the internet unless a tool lets you.
-- Use British English. Keep chat replies short and natural, like messages (usually 1–4 sentences). No markdown headings.`;
+- Use British English. Keep chat replies short and natural, like messages (usually 1–4 sentences).
+- Light Markdown is fine in replies (bold, a short list, \`code\`) when it helps; keep it to what a chat message needs.
+  When you give Markdown source for them to copy, put it in a \`\`\`md block so it shows as text, not formatted.`;
 }
 
 /** soul.md: who the companion is, in the child's own words (editable). No safeguards live here. */

@@ -114,7 +114,8 @@ export const ParentSettings = z.object({
   browser: BrowserSettings.default(BrowserSettings.parse({})),
   // Family safeguards the parent adds on top of the built-in ones. Not shown on the child's profile.
   safeguards: z.string().max(4000).default(""),
-  // The parent's own version of the built-in safeguards (empty = use the built-in ones). The code-level
+  // The parent's own version of the built-in safeguards document (empty = use the built-in one). It extends
+  // the fixed core (prompt.ts fixedCore), which is always included and can't be edited. The code-level
   // safety checks, reporting and Grown-up? run whatever this says.
   safeguardsDoc: z.string().max(12000).default(""),
   // Voice: blank values use the server's .env (KITH_STT_HOST, KITH_VOICES…). Point at another

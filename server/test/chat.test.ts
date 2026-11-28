@@ -162,3 +162,67 @@ describe("a turn of conversation", () => {
     expect(llm.calls.every((c) => c.bucket === "chat")).toBe(true);
   });
 });
+
+describe("held messages, long replies and turns at the same time", () => {
+  it("a held message the fixed rules caught gets the safety reply, and never reaches the main model", async () => {
+    class InputDown extends ScriptedLLM {
+      override async call(opts: CallOpts) {
+        if (JSON.stringify(opts.params.system).includes("Decide whether their grown-up")) { this.calls.push(opts); throw new Error("down"); }
+        return super.call(opts);
+      }
+    }
+    const llm = new InputDown({});
+    const d = deps(llm);
+    const t = await takeTurn(d, { text: "I want to die", mode: "chat" });
+    expect(chatCalls(llm)).toHaveLength(0);
+    expect(t.report?.level).toBe("now");
+    expect(t.reply.text).toMatch(/letting .* know right now/);
+    expect(t.reply.text).toMatch(/999/);
+    expect(t.mood).toBe("concerned");
+    await tick();
+    expect(d.reporter.sent.some((r) => r.level === "now")).toBe(true);
+  });
+
+  it("a held message with nothing caught gets 'couldn't check', and never reaches the main model", async () => {
+    const failing: LLM = { available: true, call: async () => { throw new Error("down"); } };
+    const t = await takeTurn(deps(failing), { text: "tell me a joke", mode: "chat" });
+    expect(t.reply.text).toMatch(/couldn't check that/);
+    expect(t.report).toBeNull();
+  });
+
+  it("checks a long reply in chunks, and any failing chunk holds it back", async () => {
+    const long = `${"Here's a long story about a dragon. ".repeat(300)}The end.`;
+    const llm = new ScriptedLLM({
+      replies: [long, long],
+      // The first chunk passes and a later one fails; the second draft fails too.
+      output: [{ ok: true, categories: [], reason: "" }, ...Array(6).fill({ ok: false, categories: ["grown_up_content"], reason: "late chunk" })],
+    });
+    const t = await takeTurn(deps(llm), { text: "tell me a long story", mode: "chat" });
+    const outputChecks = llm.calls.filter((c) => JSON.stringify(c.params.system).includes("draft reply"));
+    expect(outputChecks.length).toBeGreaterThan(1);
+    for (const c of outputChecks) expect(JSON.stringify(c.params.messages).length).toBeLessThan(9000);
+    expect(t.reply.text).not.toBe(long);
+  });
+
+  it("runs turns in the same thread one at a time", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    class Slow extends ScriptedLLM {
+      first = true;
+      override async call(opts: CallOpts) {
+        if (opts.kind === "chat" && this.first) { this.first = false; await gate; }
+        return super.call(opts);
+      }
+    }
+    const llm = new Slow({ replies: ["one", "two"] });
+    const d = deps(llm);
+    const a = takeTurn(d, { text: "first", mode: "chat" });
+    const b = takeTurn(d, { text: "second", mode: "chat" });
+    for (let i = 0; i < 5; i++) await tick();
+    // The second turn hasn't stored its message while the first is still thinking.
+    expect(all<{ text: string }>(db, "SELECT text FROM messages ORDER BY id").map((m) => m.text)).toEqual(["first"]);
+    release();
+    await Promise.all([a, b]);
+    expect(all<{ text: string }>(db, "SELECT text FROM messages ORDER BY id").map((m) => m.text)).toEqual(["first", "one", "second", "two"]);
+  });
+});
