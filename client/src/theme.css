@@ -1020,6 +1020,80 @@ dialog.sheet h3:focus { outline: none; }
   .preport-when { white-space: normal; width: 100%; }
 }
 
+/* ── Fitting every screen size (checked by scripts/layout-check.mjs) ─────────────────── */
+/* Two-up form grids: each column may shrink below its widest field, so a phone never scrolls sideways. */
+.grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid2 > * { min-width: 0; }
+@media (max-width: 479px) { .psec .grid2 { grid-template-columns: minmax(0, 1fr); } }
+/* Chat bubbles: wide code and tables scroll inside the bubble instead of widening it. */
+.bubble { min-width: 0; }
+.bubble pre { max-width: 100%; overflow-x: auto; }
+.bubble table { display: block; max-width: 100%; overflow-x: auto; }
+/* Sheets (Grown-up?, a worry) scroll when the screen is short, rather than squashing their buttons. */
+.sheet { max-height: 92dvh; }
+.sheet > * { flex-shrink: 0; }
+/* Icons keep their size in a crowded row (the text beside them wraps instead). */
+.navicon { flex-shrink: 0; }
+/* The parent's sticky Save bar: the button keeps its one-line label; the note beside it wraps. */
+.psave .btn { flex: none; white-space: nowrap; }
+/* Labels that mustn't break mid-word: "Grown-up?" in the tab bar, "In Español" in side chats. */
+.tabbar button span { white-space: nowrap; }
+.chatsdock .chip, .drawer .chip { white-space: nowrap; }
+/* Scrolling a list never drags the whole app (iPhone rubber-banding, Android pull-to-refresh). */
+.messages, .main > .screen, .drawer, .chatsdock, .sidebar, .profilepanel .pp-inner { overscroll-behavior-y: contain; }
+/* Notes about something that didn't work drop in under the header, never over the composer or the tab bar. */
+.toastwrap { top: calc(var(--safe-top) + 66px); bottom: auto; }
+/* The "/" command card stays a pop-over but leaves the newest messages in view above it. */
+.cmdpop { max-height: min(calc(var(--app-height, 100dvh) * 0.45), 460px); }
+/* Landscape iPhones: keep content out from under the notch and the rounded corners. */
+.app { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+.drawer { padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+/* A computer just over the breakpoint: the profile panel is slimmer, and side chats tuck away while it's
+   open, so the chat between them keeps a readable width. */
+@media (min-width: 1100px) and (max-width: 1399px) {
+  .profilepanel.open, .profilepanel .pp-inner { width: 400px; }
+}
+@media (min-width: 1100px) and (max-width: 1599px) {
+  .app:has(.profilepanel.open) .chatsdock { display: none; }
+}
+/* The hanging picture: once a page or the chat scrolls, it tucks up into the header bar (like a large
+   title collapsing), so it never sits over messages. Short landscape screens always use the small one. */
+.topbar .tb-label { transition: opacity 0.25s ease, visibility 0.25s; }
+.main.tb-compact .topbar.mobile-only .tb-who:not(.gone) { transform: translateX(-50%) translateY(-20px) scale(0.68); transform-origin: 50% 0; }
+.main.tb-compact .topbar.deskbar .tb-who:not(.gone) { transform: translateX(-50%) translateY(-16px) scale(0.62); transform-origin: 50% 0; }
+.main.tb-compact .topbar .tb-label { opacity: 0; visibility: hidden; }
+/* Only the small picture takes taps then, not the empty space where the label was. */
+.main.tb-compact .topbar .tb-who { pointer-events: none; }
+.main.tb-compact .topbar .tb-who .tb-dp { pointer-events: auto; }
+@media (max-height: 500px) and (max-width: 1099px) {
+  .main.hang-m { --hang: 0px; }
+  .main .topbar.mobile-only .tb-who:not(.gone) { transform: translateX(-50%) translateY(-20px) scale(0.68); transform-origin: 50% 0; }
+  .main .topbar.mobile-only .tb-label { opacity: 0; visibility: hidden; }
+  .main .topbar.mobile-only .tb-who { pointer-events: none; }
+  .main .topbar.mobile-only .tb-who .tb-dp { pointer-events: auto; }
+  /* A shorter tab bar (icon beside its label where there's width) and composer, so more of the chat shows. */
+  .tabbar button { min-height: 44px; gap: 0; }
+  .composer { padding-top: 8px; padding-bottom: 8px; }
+  .composer textarea { min-height: 44px; padding-top: 10px; padding-bottom: 10px; }
+  .composer .roundbtn { width: 44px; height: 44px; }
+}
+@media (max-height: 500px) and (min-width: 600px) and (max-width: 1099px) {
+  .tabbar button { flex-direction: row; gap: 6px; }
+}
+/* Touch screens: every control is at least 44 points each way. */
+@media (pointer: coarse) {
+  .iconbtn, .x, .toast .x { width: 44px; height: 44px; min-width: 44px; }
+  .msgmore { width: 44px; height: 44px; }
+  .chip, .quick button, .msgactions .chip, .btn.small { min-height: 44px; }
+  .ctxchip { padding-top: 0; padding-bottom: 0; }
+  .ctxchip .x { width: 44px; height: 44px; min-width: 44px; }
+  .msgmore { opacity: 0.8; }
+}
+/* Reduce Motion: no sliding, fading or bouncing anywhere. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
 /* A worry typed outside chat: Pip's words, then the helplines (the numbers can be selected too). */
 .worrysheet .worry-words { margin: 0; font-size: 1rem; line-height: 1.5; color: #2a1d3a; white-space: pre-wrap; }
 .worrysheet .worry-notice { margin: 0; font-size: 0.875rem; line-height: 1.5; color: #5a4a63; }
