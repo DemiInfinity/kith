@@ -12,6 +12,7 @@ import { ensureThumb } from "../pip3d/thumbs";
 import { refreshCharacters } from "../lib/characters";
 import { CreditTag, Interview, YouWrote } from "./oc/Interview";
 import { SheetView } from "./oc/SheetView";
+import { History } from "./oc/History";
 import { RelationshipWeb, Timeline, WorldMap } from "./oc/World";
 import type { CreditField } from "../lib/authorship";
 
@@ -65,6 +66,15 @@ function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake }: {
   const [before, setBefore] = useState<string | null>(null);
   const set = (patch: Partial<Sheet>) => { setSheet((s) => ({ ...s, ...patch })); setDirty(true); };
   const replaceSheet = (s: Sheet) => { setSheet(s); setDirty(true); };
+  // A version put back from the history is already saved: the maker shows it as it is now.
+  const restored = (c: Character) => {
+    setSheet({ ...EMPTY, ...c.sheet });
+    setLookRaw(normaliseLook(c.sheet.model ?? { ...NEW_CHARACTER, name: c.sheet.name.slice(0, 20) }));
+    setBefore(null);
+    setDirty(false);
+    onSaved(c);
+    setSay(`Put back ${c.sheet.name} as they were.`);
+  };
   const setLook = (l: Look) => { setLookRaw(l); setDirty(true); };
   const title = sheet.name.trim() || "New character";
 
@@ -216,7 +226,11 @@ function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake }: {
             </div>
           )}
           {tab === "interview" && <Interview sheet={sheet} setSheet={replaceSheet} companion={companion} onDone={() => setTab("sheet")} />}
-          {tab === "sheet" && <SheetView me={me} sheet={sheet} character={initial} all={all} />}
+          {tab === "sheet" && (
+            <SheetView me={me} sheet={sheet} character={initial} all={all}>
+              {initial && <History character={initial} dirty={dirty} onRestored={restored} />}
+            </SheetView>
+          )}
           {tab === "describe" && <DescribePanel forWhat="oc" look={look} setLook={setLook} say={setSay} companion={companion} />}
           {tab === "look" && <LookPanel forWhat="oc" look={look} setLook={setLook} companion={companion} name={{ value: sheet.name, set: (v) => set({ name: v }) }} />}
           {tab === "mood" && <MoodPanel forWhat="oc" look={look} setLook={setLook} still={still} setStill={setStill} companion={companion} />}

@@ -138,6 +138,9 @@ always kept (added back if it's removed). If the list were ever empty, the safet
   the message a side chat was split from, the details of Google changes once they're done or declined, and the
   request behind each desk job once it's finished. If chats are kept for less than a week, the weekly summary says it
   only covers the days kept.
+- **Her OCs** (character sheets, their world, and each character's version history of its last 20 saves) are her
+  own work: they're kept until she deletes them, and deleting a character deletes its history too. The history
+  keeps the words and the 3D look, not the picture.
 - **Kept longer:** reports, weekly summaries and the journal are kept for a year, so both can look back, then
   deleted. So is the coursework help log: it's what the child shows their teacher for the coursework declaration, so
   it has to last the school year.

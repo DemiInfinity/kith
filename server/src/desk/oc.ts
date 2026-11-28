@@ -121,10 +121,56 @@ export function saveCharacter(db: DB, input: { id?: number; fields: Partial<Shee
   if (dryRun) return { ok: true, character: { id: existing?.id ?? 0, ts: existing?.ts ?? now, updated: now, sheet: parsed.data } };
   if (existing) {
     run(db, "UPDATE characters SET sheet = ?, updated = ? WHERE id = ?", JSON.stringify(parsed.data), now, existing.id);
+    keepVersion(db, existing.id, parsed.data, now);
     return { ok: true, character: { ...existing, updated: now, sheet: parsed.data } };
   }
   const res = run(db, "INSERT INTO characters(ts, updated, sheet) VALUES (?,?,?)", now, now, JSON.stringify(parsed.data));
-  return { ok: true, character: { id: Number(res.lastInsertRowid), ts: now, updated: now, sheet: parsed.data } };
+  const id = Number(res.lastInsertRowid);
+  keepVersion(db, id, parsed.data, now);
+  return { ok: true, character: { id, ts: now, updated: now, sheet: parsed.data } };
+}
+
+// ── Version history ──────────────────────────────────────────────────────────────────────
+// Every save keeps a copy of the sheet as saved (without its picture, which is made again from the
+// 3D look), the last VERSIONS_KEPT of them per character. They follow the character's own
+// retention: kept as long as the character is, and deleted with it.
+
+export const VERSIONS_KEPT = 20;
+export interface CharacterVersion { id: number; ts: number; sheet: Sheet }
+
+function keepVersion(db: DB, characterId: number, sheet: Sheet, ts: number) {
+  const { thumb: _t, ...words } = sheet;
+  run(db, "INSERT INTO character_versions(character_id, ts, sheet) VALUES (?,?,?)", characterId, ts, JSON.stringify(words));
+  pruneVersions(db, characterId);
+}
+
+/** Only the newest VERSIONS_KEPT stay. Returns how many went. */
+export function pruneVersions(db: DB, characterId: number, keep = VERSIONS_KEPT): number {
+  return Number(run(
+    db,
+    "DELETE FROM character_versions WHERE character_id = ? AND id NOT IN (SELECT id FROM character_versions WHERE character_id = ? ORDER BY id DESC LIMIT ?)",
+    characterId, characterId, keep,
+  ).changes);
+}
+
+/** Newest first. A version that no longer reads as a sheet is skipped. */
+export function listVersions(db: DB, characterId: number): CharacterVersion[] {
+  return all<{ id: number; ts: number; sheet: string }>(db, "SELECT id, ts, sheet FROM character_versions WHERE character_id = ? ORDER BY id DESC", characterId)
+    .flatMap((r) => { const p = Sheet.safeParse(JSON.parse(r.sheet)); return p.success ? [{ id: r.id, ts: r.ts, sheet: p.data }] : []; });
+}
+
+/**
+ * Puts a character back as it was in one of its versions: an ordinary save (so it's checked again
+ * and becomes the newest version). Every field comes from the version; the picture stays only if
+ * the 3D look is the same, otherwise the app makes a new one.
+ */
+export function restoreVersion(db: DB, characterId: number, versionId: number) {
+  const current = getCharacter(db, characterId);
+  const v = listVersions(db, characterId).find((x) => x.id === versionId);
+  if (!current || !v) return { ok: false as const, problems: ["no such version"], missing: true };
+  const cleared = Object.fromEntries(Object.keys(current.sheet).map((k) => [k, undefined]));
+  const sameLook = JSON.stringify(current.sheet.model ?? null) === JSON.stringify(v.sheet.model ?? null);
+  return saveCharacter(db, { id: characterId, fields: { ...cleared, ...v.sheet, thumb: sameLook ? current.sheet.thumb : undefined } });
 }
 
 /**
@@ -144,6 +190,7 @@ export function linkRelationships(db: DB, rels: Sheet["relationships"], selfId?:
 /** Deleting a character unlinks it from the others (their sheets keep its name as words). */
 export function deleteCharacter(db: DB, id: number) {
   const gone = run(db, "DELETE FROM characters WHERE id = ?", id).changes > 0;
+  run(db, "DELETE FROM character_versions WHERE character_id = ?", id);
   if (gone) {
     for (const r of all<{ id: number; sheet: string }>(db, "SELECT id, sheet FROM characters")) {
       const sheet = JSON.parse(r.sheet) as { relationships?: { withId?: number }[] };

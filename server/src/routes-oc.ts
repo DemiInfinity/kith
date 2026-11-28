@@ -8,7 +8,7 @@ import { config } from "./config.js";
 import { childName, requireRole } from "./auth.js";
 import { callJson, OfflineError } from "./llm.js";
 import { isWorry, reportOutsideChat, screenInput, sendOutsideReport, withRuleWorries } from "./reporting/outside.js";
-import { updateWorld } from "./desk/oc.js";
+import { getCharacter, listVersions, restoreVersion, updateWorld } from "./desk/oc.js";
 import { IDEAS_SCHEMA, IDEAS_SYSTEM, IdeasBody, ideasInput, ideasPrompt, QUESTIONS, safeIdeas } from "./desk/ocInterview.js";
 import { z } from "zod";
 import type { AppDeps } from "./routes.js";
@@ -16,6 +16,7 @@ import type { AppDeps } from "./routes.js";
 const COSY = "Let's keep it cosy and friendly: no romance or grown-up stuff.";
 const ROMANCE_WORDS = /\b(girlfriend|boyfriend|crush|dating|in love)\b/i;
 const child = requireRole("child");
+const either = requireRole("child", "parent");
 
 const WorldChange = z.object({
   kind: z.enum(["place", "event", "group"]).optional(), name: z.string().max(60).optional(), note: z.string().max(400).optional(),
@@ -73,6 +74,18 @@ export function registerOc(app: FastifyInstance, d: AppDeps) {
     const check = ideas.length ? await safety.checkOutput(ideas.join("\n"), prompt.slice(0, 2000), "desk") : { ok: false };
     if (!check.ok) return reply.code(422).send({ error: "I couldn't come up with ideas that are okay just now. Your own idea is the best one anyway!" });
     return { ideas };
+  });
+
+  // ── Version history (the last 20 saves of each character) ─────────────────────────────────
+  const cid = (req: { params: unknown }) => Number((req.params as { id: string }).id);
+  app.get("/api/oc/characters/:id/versions", { preHandler: either }, async (req, reply) => {
+    if (!getCharacter(db, cid(req))) return reply.code(404).send({ error: "not found" });
+    return { versions: listVersions(db, cid(req)).map((v) => ({ id: v.id, ts: v.ts, sheet: v.sheet })) };
+  });
+  app.post("/api/oc/characters/:id/versions/:vid/restore", { preHandler: child }, async (req, reply) => {
+    const r = restoreVersion(db, cid(req), Number((req.params as { vid: string }).vid));
+    if (r.ok) return r.character;
+    return reply.code("missing" in r ? 404 : 422).send({ error: `Not put back: ${r.problems.join("; ")}` });
   });
 
   // ── The world: places on the map, events on the timeline (adding and deleting are in routes.ts) ──

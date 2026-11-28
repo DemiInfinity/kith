@@ -12,7 +12,7 @@ import { CompanionProfile, saveProfile } from "../src/settings.js";
 import { registerRoutes } from "../src/routes.js";
 import { Studio } from "../src/desk/studio.js";
 import { safeIdeas } from "../src/desk/ocInterview.js";
-import { addWorld, deleteCharacter, getCharacter, listWorld, pinFor, saveCharacter } from "../src/desk/oc.js";
+import { addWorld, deleteCharacter, getCharacter, listVersions, listWorld, pinFor, pruneVersions, restoreVersion, saveCharacter, VERSIONS_KEPT } from "../src/desk/oc.js";
 import { builtinTools, type TurnEffects } from "../src/companion/tools.js";
 import type { CallOpts, LLM } from "../src/llm.js";
 import type { SafetyChecker } from "../src/safety/check.js";
@@ -219,5 +219,58 @@ describe("the world: a map of places and a timeline of events", () => {
     expect((await a.inject({ method: "PUT", url: `/api/oc/world/${made.id}`, ...kid, payload: { x: 101 } })).statusCode).toBe(400);
     expect((await a.inject({ method: "PUT", url: "/api/oc/world/999", ...kid, payload: { note: "x" } })).statusCode).toBe(404);
     expect((await a.inject({ method: "DELETE", url: `/api/oc/world/${made.id}`, ...kid })).json()).toEqual({ ok: true });
+  });
+});
+
+describe("version history", () => {
+  it("keeps every save, without the picture, and only the last 20", () => {
+    const luna = make("Luna");
+    for (let i = 1; i <= 24; i++) saveCharacter(db, { id: luna.id, fields: { likes: `toast ${i}` } as never });
+    const v = listVersions(db, luna.id);
+    expect(v).toHaveLength(VERSIONS_KEPT);
+    expect(v[0].sheet.likes).toBe("toast 24");
+    expect(v.at(-1)!.sheet.likes).toBe("toast 5");
+    expect(v.every((x) => x.sheet.thumb === undefined)).toBe(true);
+    // A dry run (the companion's staged save) keeps nothing.
+    saveCharacter(db, { id: luna.id, fields: { likes: "dry" } as never }, true);
+    expect(listVersions(db, luna.id)[0].sheet.likes).toBe("toast 24");
+    // Pruning one character never touches another's.
+    const kit = make("Kit");
+    expect(pruneVersions(db, luna.id, 3)).toBe(17);
+    expect(listVersions(db, kit.id)).toHaveLength(1);
+  });
+
+  it("restore puts every field back, as a new save that's checked again", () => {
+    const luna = make("Luna", { likes: "maps", catchphrase: "Onwards!" });
+    const first = listVersions(db, luna.id)[0];
+    saveCharacter(db, { id: luna.id, fields: { likes: "kites", powers: "flight", pipText: { likes: "kites" } } as never });
+    const r = restoreVersion(db, luna.id, first.id);
+    expect(r.ok).toBe(true);
+    const now = getCharacter(db, luna.id)!.sheet;
+    expect(now).toMatchObject({ likes: "maps", catchphrase: "Onwards!", powers: "" });
+    expect(now.pipText).toBeUndefined();
+    expect(listVersions(db, luna.id)).toHaveLength(3);
+    expect(restoreVersion(db, luna.id, 99999).ok).toBe(false);
+  });
+
+  it("follows the character: deleting it deletes its history", () => {
+    const luna = make("Luna");
+    saveCharacter(db, { id: luna.id, fields: { likes: "maps" } as never });
+    deleteCharacter(db, luna.id);
+    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM character_versions WHERE character_id = ?", luna.id)!.n).toBe(0);
+  });
+
+  it("the family can look; only the child restores", async () => {
+    const { a, kid, grownUp } = await app();
+    const luna = make("Luna");
+    saveCharacter(db, { id: luna.id, fields: { likes: "maps" } as never });
+    const v = listVersions(db, luna.id).at(-1)!;
+    expect((await a.inject({ url: `/api/oc/characters/${luna.id}/versions` })).statusCode).toBe(401);
+    expect((await a.inject({ url: `/api/oc/characters/${luna.id}/versions`, ...grownUp })).json().versions).toHaveLength(2);
+    expect((await a.inject({ url: "/api/oc/characters/999/versions", ...kid })).statusCode).toBe(404);
+    expect((await a.inject({ method: "POST", url: `/api/oc/characters/${luna.id}/versions/${v.id}/restore`, ...grownUp, payload: {} })).statusCode).toBe(403);
+    const r = await a.inject({ method: "POST", url: `/api/oc/characters/${luna.id}/versions/${v.id}/restore`, ...kid, payload: {} });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().sheet.likes).toBe("");
   });
 });
