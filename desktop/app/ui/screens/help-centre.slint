@@ -9,3 +9,8 @@ export component HelpCentreScreen inherits ComingSoon {
     about: @tr("How Kith works, and how to get help.");
     open-web => { ShellStore.open-web("help-centre"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global HelpCentreStore {
+    in property <bool> loaded;
+}

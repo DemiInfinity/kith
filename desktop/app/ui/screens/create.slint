@@ -9,3 +9,8 @@ export component CreateScreen inherits ComingSoon {
     about: @tr("Ask Pip to make something, or open Stories, Art, the OC workshop and My Pip.");
     open-web => { ShellStore.open-web("create"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global CreateStore {
+    in property <bool> loaded;
+}

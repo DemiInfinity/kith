@@ -15,12 +15,12 @@ APP=${APP:-$HERE/../target/debug/kith}
 mkdir -p "$OUT"
 CFG=$(mktemp -d)
 LOG=$OUT/app.log
-WINID=$OUT/.winid
+WINID=$OUT/.winid-pid
 if [ ! -x "$WINID" ]; then
   cat > "$OUT/.winid.swift" <<'SWIFT'
 import CoreGraphics
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-for w in list where (w[kCGWindowOwnerName as String] as? String) == CommandLine.arguments[1] && (w[kCGWindowLayer as String] as? Int) == 0 {
+for w in list where (w[kCGWindowOwnerPID as String] as? Int) == Int(CommandLine.arguments[1]) && (w[kCGWindowLayer as String] as? Int) == 0 {
     print(w[kCGWindowNumber as String] as? Int ?? 0); break
 }
 SWIFT
@@ -35,7 +35,7 @@ while kill -0 $PID 2>/dev/null; do
     seen=$((seen + 1))
     name=$(grep 'SHOT ' "$LOG" | sed -n "${seen}p" | sed 's/.*SHOT //')
     sleep 0.8
-    W=$("$WINID" kith)
+    W=$("$WINID" $PID)
     [ -n "$W" ] && screencapture -x -o -l "$W" "$OUT/$name.png" && echo "shot $OUT/$name.png"
   done
   grep -q 'dev drive: quit' "$LOG" && break

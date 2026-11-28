@@ -3,7 +3,7 @@
 //! features/desk.rs.
 
 use crate::runtime::Ctx;
-use crate::{AppWindow, DeskItemRow, DeskStore, JobRow};
+use crate::{AppWindow, DeskItemRow, DeskPanelStore, JobRow};
 use kith_core::api;
 use kith_core::types::AppState;
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -11,7 +11,7 @@ use std::time::Duration;
 
 pub fn wire(ui: &AppWindow, ctx: &Ctx) {
     let c = ctx.clone();
-    ui.global::<DeskStore>().on_open_item(move |_id| {
+    ui.global::<DeskPanelStore>().on_open_item(move |_id| {
         if let Some(ui) = c.ui.upgrade() {
             crate::features::shell::navigate(&ui, &c, "desk");
         }
@@ -29,7 +29,7 @@ pub fn signed_in(ui: &AppWindow, ctx: &Ctx) {
 }
 
 pub fn from_state(ui: &AppWindow, _ctx: &Ctx, st: &AppState) {
-    let d = ui.global::<DeskStore>();
+    let d = ui.global::<DeskPanelStore>();
     d.set_energy(st.desk.percent as f32);
     d.set_browsing(st.desk.browsing.as_ref().map(|b| b.title.as_str()).unwrap_or("").into());
     match &st.desk.working {
@@ -47,7 +47,7 @@ pub fn from_state(ui: &AppWindow, _ctx: &Ctx, st: &AppState) {
 fn refresh(_ui: &AppWindow, ctx: &Ctx) {
     ctx.api(api::desk::view, |ui, _ctx, r| {
         let Ok(v) = r else { return };
-        let d = ui.global::<DeskStore>();
+        let d = ui.global::<DeskPanelStore>();
         d.set_reachable(v.reachable);
         if !v.status.activity.is_empty() {
             d.set_activity(v.status.activity.as_str().into());

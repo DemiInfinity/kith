@@ -9,3 +9,8 @@ export component GoogleScreen inherits ComingSoon {
     about: @tr("Drive and Docs: files you've shared and changes waiting for your yes.");
     open-web => { ShellStore.open-web("google"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global GoogleStore {
+    in property <bool> loaded;
+}

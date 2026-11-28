@@ -9,3 +9,8 @@ export component NotificationsScreen inherits ComingSoon {
     about: @tr("Check-ins, reminders and \"your thing is ready\".");
     open-web => { ShellStore.open-web("notifications"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global NotificationsStore {
+    in property <bool> loaded;
+}

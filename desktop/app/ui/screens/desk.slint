@@ -9,3 +9,8 @@ export component DeskScreen inherits ComingSoon {
     about: @tr("Everything Pip has made: quizzes, games, comics, slides and more, and its browser, live.");
     open-web => { ShellStore.open-web("desk"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global DeskStore {
+    in property <bool> loaded;
+}

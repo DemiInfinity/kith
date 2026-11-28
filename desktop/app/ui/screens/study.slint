@@ -9,3 +9,8 @@ export component StudyScreen inherits ComingSoon {
     about: @tr("GCSE subjects, flashcards, practice questions and focus sessions.");
     open-web => { ShellStore.open-web("study"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global StudyStore {
+    in property <bool> loaded;
+}

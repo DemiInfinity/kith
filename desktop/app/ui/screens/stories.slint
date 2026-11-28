@@ -9,3 +9,8 @@ export component StoriesScreen inherits ComingSoon {
     about: @tr("Write together; every part credited.");
     open-web => { ShellStore.open-web("stories"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global StoriesStore {
+    in property <bool> loaded;
+}

@@ -9,3 +9,8 @@ export component SharedScreen inherits ComingSoon {
     about: @tr("What your grown-up can see, and what's been passed on.");
     open-web => { ShellStore.open-web("shared"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global SharedStore {
+    in property <bool> loaded;
+}

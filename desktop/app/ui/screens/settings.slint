@@ -9,3 +9,8 @@ export component SettingsScreen inherits ComingSoon {
     about: @tr("Notifications, Google, what Pip sees, connectors, the Mac's own parts.");
     open-web => { ShellStore.open-web("settings"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global SettingsStore {
+    in property <bool> loaded;
+}

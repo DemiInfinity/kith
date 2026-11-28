@@ -9,3 +9,8 @@ export component TalkScreen inherits ComingSoon {
     about: @tr("Talk out loud with Pip: hands-free or tap the mic. Pip's voice on this Mac.");
     open-web => { ShellStore.open-web("talk"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global TalkStore {
+    in property <bool> loaded;
+}

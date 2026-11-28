@@ -9,3 +9,8 @@ export component MemoryScreen inherits ComingSoon {
     about: @tr("The things Pip remembers about you, to keep or forget.");
     open-web => { ShellStore.open-web("memory"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global MemoryStore {
+    in property <bool> loaded;
+}

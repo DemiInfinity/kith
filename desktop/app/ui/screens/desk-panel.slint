@@ -21,7 +21,7 @@ export struct JobRow {
     progress: float,
 }
 
-export global DeskStore {
+export global DeskPanelStore {
     in property <bool> reachable: true;
     in property <string> activity;
     in property <float> progress;
@@ -41,39 +41,39 @@ export component DeskPanel inherits Rectangle {
     VerticalLayout {
         padding: 16px; spacing: 12px;
         Heading { text: @tr("The desk"); level: 3; }
-        Small { text: DeskStore.reachable ? @tr("Live from home") : @tr("The desk is asleep right now"); }
+        Small { text: DeskPanelStore.reachable ? @tr("Live from home") : @tr("The desk is asleep right now"); }
         Card {
             HorizontalLayout {
                 padding: 12px; spacing: 10px;
-                PipFace { width: 52px; height: 52px; look: root.look; mood: DeskStore.activity != "" ? "thinking" : "happy"; reduce-motion: Theme.reduce-motion; }
+                PipFace { width: 52px; height: 52px; look: root.look; mood: DeskPanelStore.activity != "" ? "thinking" : "happy"; reduce-motion: Theme.reduce-motion; }
                 VerticalLayout {
                     alignment: center; spacing: 4px;
-                    Body { text: DeskStore.browsing != "" ? @tr("Looking at {}", DeskStore.browsing) : DeskStore.activity != "" ? DeskStore.activity : @tr("Nothing on the go"); }
-                    if DeskStore.progress > 0 && DeskStore.progress < 100: Rectangle {
+                    Body { text: DeskPanelStore.browsing != "" ? @tr("Looking at {}", DeskPanelStore.browsing) : DeskPanelStore.activity != "" ? DeskPanelStore.activity : @tr("Nothing on the go"); }
+                    if DeskPanelStore.progress > 0 && DeskPanelStore.progress < 100: Rectangle {
                         height: 6px; border-radius: 3px; background: Theme.card-hi;
                         accessible-role: progress-indicator;
-                        accessible-value: round(DeskStore.progress) + "%";
-                        Rectangle { x: 0; width: parent.width * DeskStore.progress / 100; border-radius: 3px; background: Theme.lilac; }
+                        accessible-value: round(DeskPanelStore.progress) + "%";
+                        Rectangle { x: 0; width: parent.width * DeskPanelStore.progress / 100; border-radius: 3px; background: Theme.lilac; }
                     }
                 }
             }
         }
-        for j in DeskStore.jobs: Small { text: j.title + " · " + j.status; }
-        if DeskStore.items.length > 0: Heading { text: @tr("Made lately"); level: 3; }
+        for j in DeskPanelStore.jobs: Small { text: j.title + " · " + j.status; }
+        if DeskPanelStore.items.length > 0: Heading { text: @tr("Made lately"); level: 3; }
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
                 spacing: 4px;
-                for it in DeskStore.items: ListRow {
+                for it in DeskPanelStore.items: ListRow {
                     glyph: it.icon;
                     title: it.title;
                     subtitle: it.summary;
-                    clicked => { DeskStore.open-item(it.id); }
+                    clicked => { DeskPanelStore.open-item(it.id); }
                 }
             }
         }
-        if DeskStore.journal != "": Card {
-            VerticalLayout { padding: 12px; spacing: 4px; Small { text: @tr("Pip’s journal"); } Body { text: DeskStore.journal; muted: true; } }
+        if DeskPanelStore.journal != "": Card {
+            VerticalLayout { padding: 12px; spacing: 4px; Small { text: @tr("Pip’s journal"); } Body { text: DeskPanelStore.journal; muted: true; } }
         }
     }
 }

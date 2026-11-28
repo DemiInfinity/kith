@@ -9,3 +9,8 @@ export component MyPipScreen inherits ComingSoon {
     about: @tr("Make Pip in 3D: there's only one.");
     open-web => { ShellStore.open-web("my-pip"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global MyPipStore {
+    in property <bool> loaded;
+}

@@ -9,3 +9,8 @@ export component ParentScreen inherits ComingSoon {
     about: @tr("Overview, reports, settings, safeguards, connections, skills, languages, sign-ins and app updates.");
     open-web => { ShellStore.open-web("parent"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global ParentStore {
+    in property <bool> loaded;
+}

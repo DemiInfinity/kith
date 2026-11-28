@@ -9,3 +9,8 @@ export component LanguagesScreen inherits ComingSoon {
     about: @tr("Spanish, Japanese and more: cards, kana, starters and side chats in the language.");
     open-web => { ShellStore.open-web("languages"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global LanguagesStore {
+    in property <bool> loaded;
+}

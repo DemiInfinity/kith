@@ -9,3 +9,8 @@ export component PersonalityScreen inherits ComingSoon {
     about: @tr("How Pip talks: chatty, silly, detail, and what it helps with.");
     open-web => { ShellStore.open-web("personality"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global PersonalityStore {
+    in property <bool> loaded;
+}

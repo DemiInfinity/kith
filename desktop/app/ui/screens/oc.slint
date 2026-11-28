@@ -9,3 +9,8 @@ export component OcScreen inherits ComingSoon {
     about: @tr("Your characters and their world.");
     open-web => { ShellStore.open-web("oc"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global OcStore {
+    in property <bool> loaded;
+}

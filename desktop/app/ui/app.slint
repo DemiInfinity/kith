@@ -16,31 +16,33 @@ import { SetupScreen, SetupStore } from "screens/setup.slint";
 import { SignInScreen, SignInStore } from "screens/signin.slint";
 import { ChatScreen, ChatStore, ChatMessage, ThreadItem } from "screens/chat.slint";
 import { HelpSheet, HelpStore, HelplineItem } from "screens/help.slint";
-import { DeskPanel, DeskStore, DeskItemRow, JobRow } from "screens/desk-panel.slint";
+import { DeskPanel, DeskPanelStore, DeskItemRow, JobRow } from "screens/desk-panel.slint";
 import { UpdateSheet, UpdateStore } from "screens/updates.slint";
 import { Sidebar } from "screens/sidebar.slint";
 import { MdRow, MdCell } from "components/markdown.slint";
 
-import { TalkScreen } from "screens/talk.slint";
-import { StudyScreen } from "screens/study.slint";
-import { LanguagesScreen } from "screens/languages.slint";
-import { CreateScreen } from "screens/create.slint";
-import { StoriesScreen } from "screens/stories.slint";
-import { ArtScreen } from "screens/art.slint";
-import { OcScreen } from "screens/oc.slint";
-import { MyPipScreen } from "screens/my-pip.slint";
-import { DeskScreen } from "screens/desk.slint";
-import { SettingsScreen } from "screens/settings.slint";
-import { PersonalityScreen } from "screens/personality.slint";
-import { MemoryScreen } from "screens/memory.slint";
-import { SharedScreen } from "screens/shared.slint";
-import { GoogleScreen } from "screens/google.slint";
-import { NotificationsScreen } from "screens/notifications.slint";
-import { ConnectorsScreen } from "screens/connectors.slint";
-import { HelpCentreScreen } from "screens/help-centre.slint";
-import { ParentScreen } from "screens/parent.slint";
+import { TalkScreen, TalkStore } from "screens/talk.slint";
+import { StudyScreen, StudyStore } from "screens/study.slint";
+import { LanguagesScreen, LanguagesStore } from "screens/languages.slint";
+import { CreateScreen, CreateStore } from "screens/create.slint";
+import { StoriesScreen, StoriesStore } from "screens/stories.slint";
+import { ArtScreen, ArtStore } from "screens/art.slint";
+import { OcScreen, OcStore } from "screens/oc.slint";
+import { MyPipScreen, MyPipStore } from "screens/my-pip.slint";
+import { DeskScreen, DeskStore } from "screens/desk.slint";
+import { SettingsScreen, SettingsStore } from "screens/settings.slint";
+import { PersonalityScreen, PersonalityStore } from "screens/personality.slint";
+import { MemoryScreen, MemoryStore } from "screens/memory.slint";
+import { SharedScreen, SharedStore } from "screens/shared.slint";
+import { GoogleScreen, GoogleStore } from "screens/google.slint";
+import { NotificationsScreen, NotificationsStore } from "screens/notifications.slint";
+import { ConnectorsScreen, ConnectorsStore } from "screens/connectors.slint";
+import { HelpCentreScreen, HelpCentreStore } from "screens/help-centre.slint";
+import { ParentScreen, ParentStore } from "screens/parent.slint";
 
-export { Theme, ShellStore, NavItem, SetupStore, SignInStore, ChatStore, ChatMessage, ThreadItem, HelpStore, HelplineItem, DeskStore, DeskItemRow, JobRow, UpdateStore, MdRow, MdCell }
+export { Theme, ShellStore, NavItem, SetupStore, SignInStore, ChatStore, ChatMessage, ThreadItem, HelpStore, HelplineItem, DeskPanelStore, DeskItemRow, JobRow, UpdateStore, MdRow, MdCell }
+// One store per feature area (screens/<area>.slint).
+export { TalkStore, StudyStore, LanguagesStore, CreateStore, StoriesStore, ArtStore, OcStore, MyPipStore, DeskStore, SettingsStore, PersonalityStore, MemoryStore, SharedStore, GoogleStore, NotificationsStore, ConnectorsStore, HelpCentreStore, ParentStore }
 
 component WrongApp inherits Rectangle {
     background: Theme.hearth;

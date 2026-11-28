@@ -9,3 +9,8 @@ export component ConnectorsScreen inherits ComingSoon {
     about: @tr("The things your grown-up has connected Pip to.");
     open-web => { ShellStore.open-web("connectors"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global ConnectorsStore {
+    in property <bool> loaded;
+}

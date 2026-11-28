@@ -9,3 +9,8 @@ export component ArtScreen inherits ComingSoon {
     about: @tr("Challenges, sketchbook, mood board and feedback.");
     open-web => { ShellStore.open-web("art"); }
 }
+
+/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export global ArtStore {
+    in property <bool> loaded;
+}
