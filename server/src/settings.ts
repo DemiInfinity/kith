@@ -224,6 +224,8 @@ export const CompanionProfile = z.object({
   name: z.string().trim().min(1).max(24).default("Pip"),
   look: z.enum(LOOKS).default("buddy"),
   traits: z.array(z.enum(TRAITS)).max(3).default(["Curious", "Funny", "Encouraging"]),
+  /** How Pip is talked about, from a set list (catalogue.json); separate from its 3D look and style. */
+  pronouns: z.enum(["it/its", "she/her", "he/him", "they/them"]).default("it/its"),
   chatty: z.number().int().min(0).max(100).default(62),
   silly: z.number().int().min(0).max(100).default(70),
   detail: z.number().int().min(0).max(100).default(40),

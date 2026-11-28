@@ -14,7 +14,7 @@ export interface ModeCtx { subjectId?: number; coursework?: boolean; storyId?: n
 export type AppHint = "child" | "parent";
 
 export interface Profile {
-  name: string; look: Look; traits: string[]; chatty: number; silly: number; detail: number; voice: string;
+  name: string; look: Look; traits: string[]; pronouns?: "it/its" | "she/her" | "he/him" | "they/them"; chatty: number; silly: number; detail: number; voice: string;
   helpWith: { homework: boolean; stories: boolean; music: boolean };
   checkins: { askHowThingsWent: boolean; morningHello: boolean; waterWhileRevising: boolean };
   notifications: { checkins: boolean; reminders: boolean; deskReady: boolean };
