@@ -10,6 +10,7 @@ import { musicForTurn } from "../lib/music";
 import { hasKana, parseLesson, say, voiceFor } from "../lib/kana";
 import { CharacterCard } from "../components/CharacterCard";
 import { refreshCharacters } from "../lib/characters";
+import { clickOpensMenu, keyOpensMenu } from "../lib/bubble";
 
 /** What the chat is about right now (set by "Ask Pip" buttons in Study, Art, the OC workshop…). */
 export interface ChatContext { mode: Mode; ctx: ModeCtx; label: string; voice?: string }
@@ -294,7 +295,9 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
             <div key={m.id} style={{ display: "contents" }}>
               {newDay && <span className="daymark">{dayLabel(m.ts)}</span>}
               <div className={`msg ${m.role === "child" ? "me" : "pip"}`}>
-                <div className="bubble" onClick={() => m.id > 0 && setPicked(picked === m.id ? null : m.id)}>
+                <div className="bubble" tabIndex={m.id > 0 ? 0 : undefined} aria-keyshortcuts={m.id > 0 ? "Enter" : undefined}
+                  onClick={(e) => m.id > 0 && clickOpensMenu(e.target, e.currentTarget) && setPicked(picked === m.id ? null : m.id)}
+                  onKeyDown={(e) => { if (m.id > 0 && keyOpensMenu(e)) { e.preventDefault(); setPicked(picked === m.id ? null : m.id); } }}>
                   {m.mode === "language" && m.role === "companion" ? <Lesson text={m.text} hints={hints} lang={lang} voice={context?.voice} /> : m.text}
                 </div>
                 {m.id > 0 && (
