@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ConfirmCard } from "../components/ConfirmCard";
 import { ChangeCard } from "../components/ChangeCard";
 import { api, type Me, type Message, type Mode, type ModeCtx, type Mood, type ReportInfo, type Turn } from "../api";
-import { dayLabel, EnergyCard } from "../components/bits";
+import { dayLabel, EnergyCard, Markdown } from "../components/bits";
 import type { AppState, Memory, PipChange, Profile } from "../api";
 import { Icon, type IconName } from "../components/Icons";
 import { isMacApp, pickDocument, type SharedFile } from "../lib/native";
@@ -295,7 +295,7 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
               {newDay && <span className="daymark">{dayLabel(m.ts)}</span>}
               <div className={`msg ${m.role === "child" ? "me" : "pip"}`}>
                 <div className="bubble" onClick={() => m.id > 0 && setPicked(picked === m.id ? null : m.id)}>
-                  {m.mode === "language" && m.role === "companion" ? <Lesson text={m.text} hints={hints} lang={lang} voice={context?.voice} /> : m.text}
+                  {m.mode === "language" && m.role === "companion" ? <Lesson text={m.text} hints={hints} lang={lang} voice={context?.voice} /> : <Markdown text={m.text} className="chatmd" />}
                 </div>
                 {m.id > 0 && (
                   <button type="button" className={`msgmore ${picked === m.id ? "on" : ""}`} aria-label="More for this message" aria-expanded={picked === m.id}
