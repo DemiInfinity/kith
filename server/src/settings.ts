@@ -216,6 +216,24 @@ export type CompanionProfile = z.infer<typeof CompanionProfile>;
 
 // ── Storage ───────────────────────────────────────────────────────────────────────────────────
 
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
+
+/**
+ * A partial change merged into saved settings, all the way down: `{ voice: { sttHost } }` changes
+ * that one field and keeps the rest of `voice`. Arrays (helplines, connections) and other values
+ * are replaced whole. Keys that could reach an object's prototype are ignored.
+ */
+export function deepMerge<T>(current: T, patch: unknown): T {
+  if (!isPlainObject(current) || !isPlainObject(patch)) return (patch === undefined ? current : patch) as T;
+  const out: Record<string, unknown> = { ...current };
+  for (const [k, v] of Object.entries(patch)) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    out[k] = isPlainObject(v) && isPlainObject(out[k]) ? deepMerge(out[k], v) : v;
+  }
+  return out as T;
+}
+
 export function loadParentSettings(db: DB): ParentSettings {
   const row = get<{ json: string }>(db, "SELECT json FROM settings WHERE key = 'parent'");
   const s = ParentSettings.parse(row ? upgradeStored(JSON.parse(row.json)) : {});

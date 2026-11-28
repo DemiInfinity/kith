@@ -15,7 +15,7 @@ import { MODES } from "./companion/modes.js";
 import { macAppConnected } from "./checkins/parentInbox.js";
 import { activeLangs, isActive, LangCode, langInfo, logPractice } from "./study/languages.js";
 import { getSubject, logHelp } from "./study/study.js";
-import { CompanionProfile, OFFERED_LOOKS, loadParentSettings, loadProfile, ParentSettings, saveParentSettings, saveProfile } from "./settings.js";
+import { CompanionProfile, deepMerge, OFFERED_LOOKS, loadParentSettings, loadProfile, ParentSettings, saveParentSettings, saveProfile } from "./settings.js";
 import { energyNow, recentMessages, takeTurn, type Deps } from "./companion/chat.js";
 import { addMemory, deleteMemory, listMemories } from "./companion/memory.js";
 import { sampleLine } from "./companion/prompt.js";
@@ -675,7 +675,7 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
 
   app.put("/api/parent/settings", { preHandler: parent }, async (req) => {
     const current = loadParentSettings(db);
-    const next = ParentSettings.parse({ ...current, ...(req.body as object) });
+    const next = ParentSettings.parse(deepMerge(current, req.body ?? {}));
     return saveParentSettings(db, next);
   });
 

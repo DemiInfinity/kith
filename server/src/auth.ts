@@ -246,8 +246,26 @@ export function confirmPage(o: { app: AppHint | null; device: HandoffDevice | nu
 </main></body></html>`;
 }
 
-// Kept in memory only, to hint the provider at sign-out.
+// Kept in memory only, to hint the provider at sign-out. Pruned when sessions expire (pruneIdTokens).
 const idTokens = new Map<string, string>();
+
+/** Forgets the id_token of anyone with no live session left, so the map can't grow for ever. Returns how many went. */
+export function pruneIdTokens(db: DB, now = Date.now()): number {
+  if (!idTokens.size) return 0;
+  const live = new Set(all<{ sub: string }>(db, "SELECT sub FROM sessions WHERE expires > ?", now).map((r) => r.sub.split("|")[0]));
+  let n = 0;
+  for (const sub of idTokens.keys()) if (!live.has(sub)) { idTokens.delete(sub); n++; }
+  return n;
+}
+
+/** For tests: remember an id_token as a sign-in would. */
+export function rememberIdToken(sub: string, token: string) {
+  idTokens.set(sub, token);
+}
+/** For tests: how many id_tokens are held. */
+export function idTokenCount(): number {
+  return idTokens.size;
+}
 
 let oidcConfig: Promise<oidc.Configuration> | null = null;
 function discover() {
@@ -520,7 +538,7 @@ export function registerAuth(app: FastifyInstance, db: DB, opts: { reporters?: R
   // Decided on the matched route, not the raw URL, so encoding or extra slashes can't slip past.
   app.addHook("preHandler", async (req: FastifyRequest, reply: FastifyReply) => {
     if (!needsSession(req.routeOptions?.url)) return;
-    const user = sessionFor(db, req.cookies[COOKIE]);
+    const user = sessionForRequest(db, req);
     if (!user) return reply.code(401).send({ error: "Please sign in." });
     if (req.method !== "GET" && req.method !== "HEAD" && req.headers["x-kith"] !== "1") return reply.code(403).send({ error: "Missing X-Kith header." });
     // An app that says which one it is (X-Kith-App) only works with a session of its own role.
@@ -547,9 +565,21 @@ export function needsSession(route: string | undefined): boolean {
 export function rateLimitKey(db: DB) {
   return (req: FastifyRequest): string => {
     const sid = req.cookies?.[COOKIE];
-    if (sid && sessionFor(db, sid)) return `s:${hashId(sid).slice(0, 32)}`;
+    if (sid && sessionForRequest(db, req)) return `s:${hashId(sid).slice(0, 32)}`;
     return `ip:${req.ip}`;
   };
+}
+
+// One session lookup per request: the rate limit's key and the session check share it.
+const lookedUp = new WeakMap<FastifyRequest, SessionUser | null>();
+
+/** The request's session (or null), looked up once and remembered for the rest of the request. */
+export function sessionForRequest(db: DB, req: FastifyRequest): SessionUser | null {
+  if (lookedUp.has(req)) return lookedUp.get(req) ?? null;
+  const user = sessionFor(db, req.cookies?.[COOKIE]);
+  // Only remembered once the cookies have been parsed, so an early look can't stick as "signed out".
+  if (req.cookies) lookedUp.set(req, user);
+  return user;
 }
 
 // ── Sign out everywhere (parent) ─────────────────────────────────────────────────────────────

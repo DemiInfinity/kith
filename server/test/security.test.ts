@@ -171,6 +171,40 @@ describe("when the input safety check can't run", () => {
   });
 });
 
+// ── Parent settings: a partial change keeps the rest of each section ─────────────────────────
+describe("saving parent settings", () => {
+  it("deep-merges plain objects, replaces arrays, and ignores prototype keys", async () => {
+    const { deepMerge } = await import("../src/settings.js");
+    const merged = deepMerge({ a: { b: 1, c: 2 }, list: [1, 2], s: "x" }, { a: { c: 3 }, list: [9] });
+    expect(merged).toEqual({ a: { b: 1, c: 3 }, list: [9], s: "x" });
+    const evil = deepMerge({ a: {} }, JSON.parse('{"__proto__": {"polluted": true}, "a": {"constructor": {"x": 1}}}'));
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Object.keys((evil as { a: object }).a)).toEqual([]);
+  });
+  it("a PUT with one nested field keeps that section's other fields", async () => {
+    const app = Fastify();
+    await app.register(cookie);
+    registerAuth(app, db);
+    const llm = new TestLLM({});
+    const safety = new Safety(llm);
+    registerRoutes(app, { db, llm, safety, reporters: [], studio: new Studio(db, llm, safety) });
+    const before = loadParentSettings(db);
+    saveParentSettings(db, ParentSettings.parse({ ...before, quietHours: { start: "21:00", end: "06:30" } }));
+    const was = config.devLogin;
+    config.devLogin = true;
+    try {
+      const h = { cookies: { kith_sid: createSession(db, { sub: "dev:parent", role: "parent", name: "Mum" }) }, headers: { "x-kith": "1" } };
+      const r = await app.inject({ method: "PUT", url: "/api/parent/settings", ...h, payload: { quietHours: { start: "22:30" }, voice: { sttHost: "whisper.lan" } } });
+      expect(r.statusCode).toBe(200);
+      const after = loadParentSettings(db);
+      expect(after.quietHours).toEqual({ start: "22:30", end: "06:30" });
+      expect(after.voice.sttHost).toBe("whisper.lan");
+      expect(after.voice.ttsHost).toBe(before.voice.ttsHost);
+      expect(after.voice.voices).toEqual(before.voice.voices);
+    } finally { config.devLogin = was; }
+  });
+});
+
 // ── 5. The rolling summary and Google proposals pass the output check ───────────────────────
 describe("text the companion writes for later", () => {
   function longThread() {
@@ -260,6 +294,37 @@ describe("rate limits and the session check", () => {
       expect(key({ cookies: { kith_sid: "made-up" }, ip: "1.2.3.4" } as never)).toBe("ip:1.2.3.4");
       expect(key({ cookies: {}, ip: "5.6.7.8" } as never)).toBe("ip:5.6.7.8");
     } finally { config.people.child = []; }
+  });
+  it("looks the session up once per request, shared by the rate limit and the session check", async () => {
+    const { sessionForRequest } = await import("../src/auth.js");
+    const sid = createSession(db, { sub: "u|kid@example.com|", role: "child", name: "Sam" });
+    config.people.child = ["kid@example.com"];
+    try {
+      const req = { cookies: { kith_sid: sid }, ip: "1.2.3.4" } as never;
+      let lookups = 0;
+      const counting = { prepare: (sql: string) => { if (sql.includes("FROM sessions")) lookups++; return db.prepare(sql); } } as unknown as DB;
+      expect(rateLimitKey(counting)(req)).toMatch(/^s:/);
+      expect(sessionForRequest(counting, req)?.name).toBe("Sam");
+      expect(lookups).toBe(1);
+      // A request whose cookies aren't parsed yet isn't remembered as signed out.
+      const early = { ip: "1.2.3.4" } as { cookies?: Record<string, string>; ip: string };
+      expect(sessionForRequest(db, early as never)).toBeNull();
+      early.cookies = { kith_sid: sid };
+      expect(sessionForRequest(db, early as never)?.name).toBe("Sam");
+    } finally { config.people.child = []; }
+  });
+  it("forgets id_tokens once their sessions have expired", async () => {
+    const { pruneIdTokens, rememberIdToken, idTokenCount } = await import("../src/auth.js");
+    pruneIdTokens(db);
+    createSession(db, { sub: "alive|kid@example.com|", role: "child", name: "Sam" });
+    rememberIdToken("alive", "tok-a");
+    rememberIdToken("gone", "tok-b");
+    const before = idTokenCount();
+    expect(pruneIdTokens(db)).toBe(1);
+    expect(idTokenCount()).toBe(before - 1);
+    // When every session has expired, nothing is kept.
+    expect(pruneIdTokens(db, Date.now() + 365 * 86_400_000)).toBe(1);
+    expect(idTokenCount()).toBe(0);
   });
 });
 

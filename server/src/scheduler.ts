@@ -17,6 +17,7 @@ import type { SafetyChecker } from "./safety/check.js";
 import { deliverReport, releaseStuckReports, reportsToRetry, type Reporter } from "./reporting/reporter.js";
 import { allRollingKeys } from "./companion/context.js";
 import { purgeHistory } from "./companion/history.js";
+import { pruneIdTokens } from "./auth.js";
 import { logActivity } from "./desk/activity.js";
 import { dueSchedules, listSchedules, markRan } from "./companion/schedules.js";
 import type { Studio } from "./desk/studio.js";
@@ -153,6 +154,7 @@ export function retention(db: DB, now = Date.now()) {
   run(db, "UPDATE desk_jobs SET request = '{}' WHERE request != '{}' AND updated < ? AND status IN ('done','failed')", cutoff);
   run(db, "DELETE FROM report_deliveries WHERE report_id NOT IN (SELECT id FROM reports)");
   run(db, "DELETE FROM sessions WHERE expires < ?", now);
+  pruneIdTokens(db, now);
   run(db, "DELETE FROM oidc_state WHERE created < ?", now - 15 * MIN);
   run(db, "DELETE FROM auth_handoff WHERE created < ?", now - 2 * MIN);
   // Reports, summaries and the journal are kept for a year so both can look back.
