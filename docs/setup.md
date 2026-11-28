@@ -202,7 +202,15 @@ The desk's browser reads web pages only for tasks the child asked for:
   anything or downloads. When a person takes over they can click, type, scroll and use tabs, but signing in is
   blocked: password fields can't be typed into, and anything sent with a password in it is refused. No downloads,
   uploads, notifications, camera, microphone or location, ever.
-- **Windows** on the desk can be minimised (they wait on the taskbar), maximised or closed, like a normal desktop.
+- **A real desktop.** Windows move, resize, minimise to the taskbar, maximise and stack; there's a start menu,
+  notifications when Pip starts or finishes something, and a clock. The browser has real tabs, Files is the desk's
+  real file store (the child can open, rename and bin things; the parent can look), and each thing Pip made opens in
+  its own window, in the same locked sandbox as before. Each person's windows stay where they left them.
+- **Live, not snapshots.** The browser is streamed as it changes (Chromium's screencast, a few kilobytes per change)
+  over one WebSocket per viewer at `/api/desk/stream`, and input goes the same way, so typing shows up in about 10 ms
+  rather than half a second. Pictures only flow while someone has the browser window open. If you put Kith behind
+  a reverse proxy, let WebSockets through for `/api/desk/stream` (Caddy does by default; nginx needs
+  `proxy_http_version 1.1` and the `Upgrade`/`Connection` headers). See [desk.md](desk.md) for the protocol.
 - **Search** goes through Bing with SafeSearch strict (no key needed; a cookie keeps it strict in the browser too),
   the Brave Search API with SafeSearch strict if you set `KITH_BRAVE_API_KEY`, or Wikipedia's own search.
   DuckDuckGo is offered but usually answers servers with a robot check, so Pip stops there. Blocked results are dropped and favourites come
@@ -218,7 +226,8 @@ To switch browsing off, untick it in the parent view.
 
 **Sleeping:** on the desk page the screen goes black after two quiet minutes and wakes with a click. The desk's
 browser shuts down too, and starts again when someone (or Pip) uses it, so an idle desk uses about 20 MB of memory
-instead of about 200 MB. The desk container itself stays up, because Kith reads the desk's files from it, and starting
+instead of about 200 MB. Watching never wakes it. The number of tabs follows the desk's memory limit (6 at the default
+768 MB; `DESK_MAX_TABS` overrides it). The desk container itself stays up, because Kith reads the desk's files from it, and starting
 and stopping containers would mean giving Kith control of Docker (effectively root on the server).
 
 **If the desk can't save (an `EACCES` error in the desk's browser):** the `desk-data` volume was created by an older

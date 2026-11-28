@@ -101,6 +101,17 @@ export class DeskStore {
     return meta;
   }
 
+  /** A new name for an item (its content and versions stay as they are). */
+  rename(id: string, title: string) {
+    const meta = this.meta(id);
+    const t = title.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 80);
+    if (!meta || !t) return null;
+    meta.title = t;
+    meta.updatedAt = Date.now();
+    fs.writeFileSync(path.join(this.itemDir(id), "meta.json"), JSON.stringify(meta, null, 2));
+    return meta;
+  }
+
   /** Moves an item to the desk's bin (kept so a grown-up can still see what was there). */
   remove(id: string) {
     const dir = this.itemDir(id);

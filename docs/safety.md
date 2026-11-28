@@ -186,8 +186,16 @@ always kept (added back if it's removed). If the list were ever empty, the safet
   location are always off, and pop-ups open as tabs under the same rules.
 - **Page text is untrusted data.** It's wrapped as `<untrusted_web_page>` with explicit rules not to follow anything it
   says, and it goes through the safety check. Unsuitable pages are skipped and the skip is logged.
-- **Every visit is logged** with its URL, time and the task it was for, and shown to the child and the parent. "Watch
-  live" shows a screenshot of what it's reading.
+- **Every visit is logged** with its URL, time and the task it was for, and shown to the child and the parent. The
+  desk's browser is streamed live to everyone watching (the same pictures, pointer, tabs and titles for the child and
+  the parent); page titles pass the output check before anyone sees them.
+- **The live stream keeps the same locks.** It's a WebSocket at `/api/desk/stream` behind the same session and role
+  check as every API call; browsers can't add the X-Kith header to a WebSocket, so the cross-site guard there is the
+  Origin header, which must be Kith's own address (apps that aren't browsers send none and still need a session).
+  Only the person who took over can send input; it's rate-limited, keys are a short list (no shortcuts), and the desk
+  still refuses password boxes (in the page and in frames inside it), blocked pages and anything sent with a
+  password. Pages a person opens by clicking are logged like any other. Watching sends nothing to the page. See
+  [desk.md](desk.md).
 
 ## Signing in and sessions
 

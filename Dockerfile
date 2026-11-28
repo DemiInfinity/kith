@@ -13,8 +13,11 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 
-# Playwright's image ships Chromium and Node; the version must match playwright-core in desk/package.json.
-FROM mcr.microsoft.com/playwright:v1.65.0-noble AS desk
+# The desk: Debian slim with Node, and only the browser it uses (Chromium's headless shell and the
+# libraries and fonts it needs), installed by the playwright-core in desk/package.json so the
+# versions always match. (Playwright's own image carries Chromium, Firefox and WebKit, and a lot
+# more besides; this one is a fraction of the size.)
+FROM node:22-bookworm-slim AS desk
 WORKDIR /app
 ENV NODE_ENV=production DESK_DIR=/desk DESK_PORT=8790 PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 COPY package.json package-lock.json ./
@@ -22,9 +25,12 @@ COPY server/package.json server/
 COPY client/package.json client/
 COPY desk/package.json desk/
 COPY egress/package.json egress/
-RUN npm ci --omit=dev --workspace desk --no-audit --no-fund && npm cache clean --force
+RUN npm ci --omit=dev --workspace desk --no-audit --no-fund && npm cache clean --force \
+ && node node_modules/playwright-core/cli.js install --with-deps chromium-headless-shell \
+ && rm -rf /var/lib/apt/lists/* /tmp/* /root/.cache
 COPY --from=build /app/desk/dist desk/dist
-RUN mkdir -p /desk && chown pwuser:pwuser /desk
+# The same user id (1001) as the Playwright image used before, so existing desk volumes still belong to it.
+RUN useradd --uid 1001 --create-home --shell /usr/sbin/nologin pwuser && mkdir -p /desk && chown pwuser:pwuser /desk
 WORKDIR /app/desk
 USER pwuser
 EXPOSE 8790

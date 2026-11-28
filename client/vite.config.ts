@@ -7,7 +7,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: { "/api": "http://localhost:8787", "/auth": "http://localhost:8787", "/manifest.webmanifest": "http://localhost:8787" },
+    // ws: the desk's live desktop is a WebSocket at /api/desk/stream.
+    proxy: { "/api": { target: "http://localhost:8787", ws: true }, "/auth": "http://localhost:8787", "/manifest.webmanifest": "http://localhost:8787" },
   },
   build: {
     outDir: "dist", sourcemap: false,
