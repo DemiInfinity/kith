@@ -1,0 +1,11 @@
+// Art: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
+// stub with the real screen; keep the component name (ArtScreen) so the shell finds it.
+
+import { ComingSoon } from "../components/bits.slint";
+import { ShellStore } from "../shell-store.slint";
+
+export component ArtScreen inherits ComingSoon {
+    title: @tr("Art");
+    about: @tr("Challenges, sketchbook, mood board and feedback.");
+    open-web => { ShellStore.open-web("art"); }
+}

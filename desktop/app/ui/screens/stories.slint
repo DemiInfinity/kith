@@ -1,0 +1,11 @@
+// Stories with a friend: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
+// stub with the real screen; keep the component name (StoriesScreen) so the shell finds it.
+
+import { ComingSoon } from "../components/bits.slint";
+import { ShellStore } from "../shell-store.slint";
+
+export component StoriesScreen inherits ComingSoon {
+    title: @tr("Stories with a friend");
+    about: @tr("Write together; every part credited.");
+    open-web => { ShellStore.open-web("stories"); }
+}

@@ -1,0 +1,11 @@
+// Languages: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
+// stub with the real screen; keep the component name (LanguagesScreen) so the shell finds it.
+
+import { ComingSoon } from "../components/bits.slint";
+import { ShellStore } from "../shell-store.slint";
+
+export component LanguagesScreen inherits ComingSoon {
+    title: @tr("Languages");
+    about: @tr("Spanish, Japanese and more: cards, kana, starters and side chats in the language.");
+    open-web => { ShellStore.open-web("languages"); }
+}

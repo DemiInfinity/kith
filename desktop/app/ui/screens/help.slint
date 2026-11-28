@@ -1,0 +1,58 @@
+// "Grown-up?": always one tap away (sidebar and every screen's top bar), and opens by itself when
+// a turn asks for it (openHelp). The helplines are the ones the server sends in /api/me (the
+// parent can change them); the safety rules are in docs/safety.md.
+
+import { Theme } from "../theme.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { Card, Body, Small } from "../components/bits.slint";
+import { Sheet } from "../components/sheet.slint";
+
+export struct HelplineItem {
+    name: string,
+    number: string,
+    sub: string,
+    emergency: bool,
+}
+
+export global HelpStore {
+    in-out property <bool> open;
+    in property <[HelplineItem]> helplines;
+    /// What she calls her grown-up ("Mum").
+    in property <string> parent-label: "your grown-up";
+    in property <string> pip-name: "Pip";
+    /// Set when a turn opened it: Pip's words for why.
+    in property <string> notice;
+    callback copy-number(string);
+}
+
+export component HelpSheet inherits Sheet {
+    title: @tr("Need a grown-up?");
+    sheet-width: 560px;
+    close => { HelpStore.open = false; }
+    Body { text: @tr("You can always talk to {} or another grown-up you trust. If you need someone right now:", HelpStore.parent-label); }
+    if HelpStore.notice != "": Card {
+        raised: true;
+        VerticalLayout { padding: 12px; Body { text: HelpStore.notice; } }
+    }
+    for h in HelpStore.helplines: Card {
+        accessible-role: list-item;
+        accessible-label: h.name + ", " + h.number + (h.sub != "" ? ", " + h.sub : "");
+        HorizontalLayout {
+            padding: 14px; spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Text { text: h.name; color: h.emergency ? Theme.ember : Theme.text; font-family: Theme.sans; font-size: Theme.body + 1px; font-weight: 800; accessible-role: none; }
+                if h.sub != "": Small { text: h.sub; accessible-role: none; }
+            }
+            Text {
+                text: h.number;
+                font-family: Theme.serif; font-size: 22px; font-weight: 700;
+                color: Theme.text; vertical-alignment: center; horizontal-alignment: right;
+                accessible-role: none;
+            }
+            KButton { text: @tr("Copy"); label: @tr("Copy {} number", h.name); kind: ButtonKind.secondary; small: true; max-height: 30px; clicked => { HelpStore.copy-number(h.number); } }
+        }
+    }
+    Small { text: @tr("In an emergency, call 999."); }
+    HorizontalLayout { alignment: end; KButton { text: @tr("Close"); kind: ButtonKind.secondary; clicked => { HelpStore.open = false; } } }
+}

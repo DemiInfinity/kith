@@ -1,0 +1,11 @@
+// Connectors: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
+// stub with the real screen; keep the component name (ConnectorsScreen) so the shell finds it.
+
+import { ComingSoon } from "../components/bits.slint";
+import { ShellStore } from "../shell-store.slint";
+
+export component ConnectorsScreen inherits ComingSoon {
+    title: @tr("Connectors");
+    about: @tr("The things your grown-up has connected Pip to.");
+    open-web => { ShellStore.open-web("connectors"); }
+}

@@ -1,0 +1,11 @@
+// Call Pip: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
+// stub with the real screen; keep the component name (TalkScreen) so the shell finds it.
+
+import { ComingSoon } from "../components/bits.slint";
+import { ShellStore } from "../shell-store.slint";
+
+export component TalkScreen inherits ComingSoon {
+    title: @tr("Call Pip");
+    about: @tr("Talk out loud with Pip: hands-free or tap the mic. Pip's voice on this Mac.");
+    open-web => { ShellStore.open-web("talk"); }
+}

@@ -1,0 +1,56 @@
+// The left column: Pip's face, name, mood and energy, the sections, and "Grown-up?".
+
+import { Theme } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { Heading, Small, ListRow, EnergyBar } from "../components/bits.slint";
+import { PipFace } from "../components/pip-face.slint";
+import { ShellStore } from "../shell-store.slint";
+import { HelpStore } from "help.slint";
+
+export component Sidebar inherits Rectangle {
+    width: 264px;
+    background: Theme.side;
+    accessible-role: groupbox;
+    accessible-label: @tr("Sections");
+    VerticalLayout {
+        padding: 16px; spacing: 12px;
+        Text { text: ShellStore.app-name; font-family: Theme.serif; font-size: 20px; font-weight: 700; color: Theme.lilac-soft; accessible-role: none; }
+        if ShellStore.role == "child": VerticalLayout {
+            spacing: 6px;
+            vertical-stretch: 0;
+            HorizontalLayout { alignment: center; PipFace { width: 132px; height: 132px; look: ShellStore.look; mood: ShellStore.mood; reduce-motion: Theme.reduce-motion; } }
+            Heading { text: ShellStore.pip-name; level: 2; horizontal-alignment: center; }
+            Small { text: ShellStore.mood-words; horizontal-alignment: center; accessible-live-region: polite; }
+            EnergyBar { percent: ShellStore.energy; mode: ShellStore.energy-mode; }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            min-height: 120px;
+            VerticalLayout {
+                spacing: 2px;
+                accessible-role: list;
+                for n in ShellStore.nav: HorizontalLayout {
+                    padding-left: n.sub ? 18px : 0px;
+                    ListRow {
+                        glyph: n.glyph;
+                        title: n.label;
+                        selected: ShellStore.section == n.id;
+                        clicked => { ShellStore.navigate(n.id); }
+                    }
+                }
+            }
+        }
+        if ShellStore.role == "child": KButton {
+            text: @tr("Grown-up?");
+            label: @tr("Grown-up? Get help from a grown-up or a helpline");
+            kind: ButtonKind.ember;
+            clicked => { HelpStore.open = true; }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Small { text: ShellStore.name; vertical-alignment: center; overflow: elide; }
+            KButton { text: @tr("Sign out"); kind: ButtonKind.ghost; small: true; clicked => { ShellStore.sign-out(); } }
+        }
+    }
+}

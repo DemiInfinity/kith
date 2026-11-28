@@ -1,0 +1,121 @@
+// Kith for the desktop: the window. Three columns once signed in (the web app's desktop layout):
+// the sidebar (Pip, mood, energy, sections), the section in the middle, the desk on the right.
+//
+// Each feature area keeps its own screen file and its own global store under screens/; this file
+// only places them. To add a screen: docs/desktop.md › How to add a screen.
+
+import "../fonts/Nunito.ttf";
+import "../fonts/Nunito-Italic.ttf";
+import "../fonts/Fraunces.ttf";
+
+import { Theme } from "theme.slint";
+import { ShellStore, NavItem } from "shell-store.slint";
+import { KButton, ButtonKind } from "components/button.slint";
+import { Card, Heading, Body, Toast } from "components/bits.slint";
+import { SetupScreen, SetupStore } from "screens/setup.slint";
+import { SignInScreen, SignInStore } from "screens/signin.slint";
+import { ChatScreen, ChatStore, ChatMessage, ThreadItem } from "screens/chat.slint";
+import { HelpSheet, HelpStore, HelplineItem } from "screens/help.slint";
+import { DeskPanel, DeskStore, DeskItemRow, JobRow } from "screens/desk-panel.slint";
+import { UpdateSheet, UpdateStore } from "screens/updates.slint";
+import { Sidebar } from "screens/sidebar.slint";
+import { MdRow, MdCell } from "components/markdown.slint";
+
+import { TalkScreen } from "screens/talk.slint";
+import { StudyScreen } from "screens/study.slint";
+import { LanguagesScreen } from "screens/languages.slint";
+import { CreateScreen } from "screens/create.slint";
+import { StoriesScreen } from "screens/stories.slint";
+import { ArtScreen } from "screens/art.slint";
+import { OcScreen } from "screens/oc.slint";
+import { MyPipScreen } from "screens/my-pip.slint";
+import { DeskScreen } from "screens/desk.slint";
+import { SettingsScreen } from "screens/settings.slint";
+import { PersonalityScreen } from "screens/personality.slint";
+import { MemoryScreen } from "screens/memory.slint";
+import { SharedScreen } from "screens/shared.slint";
+import { GoogleScreen } from "screens/google.slint";
+import { NotificationsScreen } from "screens/notifications.slint";
+import { ConnectorsScreen } from "screens/connectors.slint";
+import { HelpCentreScreen } from "screens/help-centre.slint";
+import { ParentScreen } from "screens/parent.slint";
+
+export { Theme, ShellStore, NavItem, SetupStore, SignInStore, ChatStore, ChatMessage, ThreadItem, HelpStore, HelplineItem, DeskStore, DeskItemRow, JobRow, UpdateStore, MdRow, MdCell }
+
+component WrongApp inherits Rectangle {
+    background: Theme.hearth;
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Card {
+                width: 460px;
+                VerticalLayout {
+                    padding: 28px; spacing: 16px;
+                    Heading { text: @tr("Wrong app"); horizontal-alignment: center; }
+                    Body { text: ShellStore.wrong-words; horizontal-alignment: center; accessible-live-region: assertive; }
+                    HorizontalLayout { alignment: center; KButton { text: @tr("Sign out and switch"); clicked => { ShellStore.sign-out(); } } }
+                }
+            }
+        }
+    }
+}
+
+component Main inherits Rectangle {
+    background: Theme.hearth;
+    property <string> s: ShellStore.section;
+    if s == "chat": ChatScreen {}
+    if s == "talk": TalkScreen {}
+    if s == "study": StudyScreen {}
+    if s == "languages": LanguagesScreen {}
+    if s == "create": CreateScreen {}
+    if s == "stories": StoriesScreen {}
+    if s == "art": ArtScreen {}
+    if s == "oc": OcScreen {}
+    if s == "my-pip": MyPipScreen {}
+    if s == "desk": DeskScreen {}
+    if s == "settings": SettingsScreen {}
+    if s == "personality": PersonalityScreen {}
+    if s == "memory": MemoryScreen {}
+    if s == "shared": SharedScreen {}
+    if s == "google": GoogleScreen {}
+    if s == "notifications": NotificationsScreen {}
+    if s == "connectors": ConnectorsScreen {}
+    if s == "help-centre": HelpCentreScreen {}
+    if s == "parent": ParentScreen {}
+}
+
+export component AppWindow inherits Window {
+    title: ShellStore.app-name;
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 1100px;
+    min-height: 640px;
+    background: Theme.hearth;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.body;
+    icon: @image-url("../icons/icon-256.png");
+
+    if ShellStore.phase == "loading": Rectangle {
+        Text { text: @tr("Getting ready…"); color: Theme.muted; font-size: Theme.body; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    if ShellStore.phase == "setup": SetupScreen {}
+    if ShellStore.phase == "signin": SignInScreen {}
+    if ShellStore.phase == "wrong-app": WrongApp {}
+    if ShellStore.phase == "app": HorizontalLayout {
+        Sidebar {}
+        Main { horizontal-stretch: 1; }
+        if ShellStore.role == "child": DeskPanel { width: 320px; look: ShellStore.look; }
+    }
+
+    if HelpStore.open: HelpSheet {}
+    if UpdateStore.offered: UpdateSheet {}
+
+    Toast {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 20px;
+        message: ShellStore.toast;
+        error: ShellStore.toast-error;
+        dismissed => { ShellStore.dismiss-toast(); }
+    }
+}

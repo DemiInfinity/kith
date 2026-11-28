@@ -1,0 +1,11 @@
+// Google: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
+// stub with the real screen; keep the component name (GoogleScreen) so the shell finds it.
+
+import { ComingSoon } from "../components/bits.slint";
+import { ShellStore } from "../shell-store.slint";
+
+export component GoogleScreen inherits ComingSoon {
+    title: @tr("Google");
+    about: @tr("Drive and Docs: files you've shared and changes waiting for your yes.");
+    open-web => { ShellStore.open-web("google"); }
+}

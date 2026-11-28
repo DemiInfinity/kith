@@ -1,0 +1,268 @@
+// Chat: the reference feature (app/src/features/chat.rs drives it through ChatStore). Messages,
+// "Pip is thinking", Markdown replies, the composer (Return sends, Shift-Return a new line), what
+// she typed put back if sending fails, side chats.
+
+import { Theme } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { KButton, ButtonKind, IconButton } from "../components/button.slint";
+import { Heading, Small, ListRow } from "../components/bits.slint";
+import { MarkdownView, MdRow } from "../components/markdown.slint";
+import { PipFace } from "../components/pip-face.slint";
+
+export struct ChatMessage {
+    id: int,
+    mine: bool,
+    /// Sent, waiting for the turn (shown greyed).
+    pending: bool,
+    rows: [MdRow],
+    plain: string,
+    time: string,
+}
+
+export struct ThreadItem {
+    id: int,
+    title: string,
+    last: string,
+    badge: string,
+}
+
+export global ChatStore {
+    in property <[ChatMessage]> messages;
+    in property <bool> loaded;
+    in property <bool> busy;
+    in property <string> error;
+    in-out property <string> draft;
+    in property <string> pip-name: "Pip";
+    in property <string> look: "buddy";
+    in property <string> thread-title: "Chat";
+    in property <int> thread: 1;
+    in property <[ThreadItem]> threads;
+    in-out property <bool> show-threads;
+    /// Bumped when the list should scroll to the newest message.
+    in property <int> scroll-tick;
+    callback send(string);
+    callback dismiss-error();
+    callback open-link(string);
+    callback pick-thread(int);
+    callback new-thread();
+    callback split(int);
+    callback refresh-threads();
+    callback open-help();
+}
+
+component Bubble inherits HorizontalLayout {
+    in property <ChatMessage> m;
+    in property <string> look;
+    in property <string> pip-name;
+    callback open-link(string);
+    callback split(int);
+    alignment: m.mine ? end : start;
+    spacing: 10px;
+    if !m.mine: PipFace { width: 34px; height: 34px; look: root.look; reduce-motion: Theme.reduce-motion; accessible-role: none; }
+    Rectangle {
+        max-width: 620px;
+        background: m.mine ? Theme.plum.darker(0.1) : Theme.card;
+        opacity: m.pending ? 0.6 : 1;
+        border-radius: 18px;
+        border-width: m.mine ? 0 : 1px;
+        border-color: Theme.line-soft;
+        accessible-role: list-item;
+        accessible-label: (m.mine ? @tr("You: ") : root.pip-name + ": ") + m.plain;
+        VerticalLayout {
+            padding: 12px; padding-left: 16px; padding-right: 16px;
+            spacing: 4px;
+            if m.mine: Text {
+                text: m.plain;
+                color: Theme.text;
+                font-family: Theme.sans; font-size: Theme.body;
+                wrap: word-wrap;
+                accessible-role: none;
+            }
+            if !m.mine: MarkdownView { rows: m.rows; open-link(u) => { root.open-link(u); } }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                if !m.mine && m.id > 0: KButton {
+                    text: @tr("Side chat"); label: @tr("Start a side chat from this message");
+                    kind: ButtonKind.ghost; small: true;
+                    clicked => { root.split(m.id); }
+                }
+                Small { text: m.pending ? @tr("Sending…") : m.time; vertical-alignment: center; }
+            }
+        }
+    }
+}
+
+component Thinking inherits HorizontalLayout {
+    in property <string> look;
+    in property <string> pip-name;
+    alignment: start;
+    spacing: 10px;
+    accessible-role: text;
+    accessible-label: @tr("{} is thinking", pip-name);
+    accessible-live-region: polite;
+    PipFace { width: 34px; height: 34px; look: root.look; mood: "thinking"; reduce-motion: Theme.reduce-motion; accessible-role: none; }
+    Rectangle {
+        width: 74px; height: 40px;
+        background: Theme.card;
+        border-radius: 18px;
+        HorizontalLayout {
+            alignment: center; spacing: 6px;
+            for i in [0, 1, 2]: Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 8px; height: 8px; border-radius: 4px;
+                background: Theme.lilac;
+                opacity: Theme.reduce-motion ? 0.9 : 0.35 + 0.65 * abs(Math.sin(animation-tick() / 1s * 180deg + i * 50deg));
+            }
+        }
+    }
+}
+
+component Composer inherits Rectangle {
+    callback send(string);
+    in property <bool> busy;
+    in property <string> pip-name;
+    forward-focus: input;
+    public function focus-input() { input.focus(); }
+    min-height: max(52px, input.preferred-height + 22px);
+    background: Theme.card-2;
+    border-radius: 22px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.lilac : Theme.field-line;
+    HorizontalLayout {
+        padding: 6px; padding-left: 18px; spacing: 8px;
+        FocusScope {
+            // Return sends; Shift-Return makes a new line.
+            capture-key-pressed(e) => {
+                if (e.text == Key.Return && !e.modifiers.shift) {
+                    root.send(ChatStore.draft);
+                    return accept;
+                }
+                reject
+            }
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            input := TextInput {
+                y: (parent.height - self.height) / 2;
+                text <=> ChatStore.draft;
+                single-line: false;
+                wrap: word-wrap;
+                font-family: Theme.sans; font-size: Theme.body;
+                color: Theme.text;
+                selection-background-color: Theme.plum;
+                accessible-label: @tr("Message {}", root.pip-name);
+                accessible-placeholder-text: @tr("Message {}…", root.pip-name);
+            }
+            if ChatStore.draft == "" && !input.has-focus: Text {
+                width: parent.width;
+                horizontal-alignment: left;
+                text: @tr("Message {}…", root.pip-name);
+                color: Theme.faint;
+                font-family: Theme.sans; font-size: Theme.body;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+        }
+        VerticalLayout {
+            alignment: end;
+            KButton {
+                text: @tr("Send");
+                label: @tr("Send message");
+                enabled: !root.busy && ChatStore.draft != "";
+                clicked => { root.send(ChatStore.draft); }
+            }
+        }
+    }
+}
+
+component Threads inherits Rectangle {
+    width: 240px;
+    background: Theme.aside;
+    border-width: 1px;
+    border-color: Theme.line-soft;
+    accessible-role: list;
+    accessible-label: @tr("Side chats");
+    VerticalLayout {
+        padding: 12px; spacing: 8px;
+        HorizontalLayout {
+            Heading { text: @tr("Side chats"); level: 3; vertical-alignment: center; }
+            IconButton { glyph: "+"; label: @tr("New side chat"); clicked => { ChatStore.new-thread(); } }
+        }
+        ScrollView {
+            VerticalLayout {
+                spacing: 4px;
+                for t in ChatStore.threads: ListRow {
+                    title: (t.badge != "" ? t.badge + " " : "") + t.title;
+                    subtitle: t.last;
+                    selected: t.id == ChatStore.thread;
+                    clicked => { ChatStore.pick-thread(t.id); }
+                }
+            }
+        }
+    }
+}
+
+export component ChatScreen inherits Rectangle {
+    background: Theme.hearth;
+    forward-focus: composer;
+    public function scroll-to-end() {
+        scroller.content-y = min(0px, scroller.visible-height - scroller.content-height);
+    }
+    property <int> tick: ChatStore.scroll-tick;
+    changed tick => { root.scroll-to-end(); }
+    HorizontalLayout {
+        if ChatStore.show-threads: Threads {}
+        VerticalLayout {
+            padding: 18px; padding-top: 10px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 8px;
+                IconButton {
+                    glyph: "≡"; label: ChatStore.show-threads ? @tr("Hide side chats") : @tr("Show side chats");
+                    on: ChatStore.show-threads;
+                    clicked => { ChatStore.show-threads = !ChatStore.show-threads; if (ChatStore.show-threads) { ChatStore.refresh-threads(); } }
+                }
+                Heading { text: ChatStore.thread-title; level: 2; vertical-alignment: center; }
+                if ChatStore.thread != 1: KButton { text: @tr("Back to main chat"); kind: ButtonKind.ghost; small: true; clicked => { ChatStore.pick-thread(1); } }
+            }
+            scroller := ScrollView {
+                vertical-stretch: 1;
+                accessible-role: list;
+                accessible-label: @tr("Messages");
+                VerticalLayout {
+                    padding: 4px;
+                    spacing: 14px;
+                    alignment: end;
+                    if ChatStore.loaded && ChatStore.messages.length == 0 && !ChatStore.busy: Small {
+                        text: @tr("Say hi to {}!", ChatStore.pip-name);
+                        horizontal-alignment: center;
+                    }
+                    if !ChatStore.loaded: Small { text: @tr("Loading…"); horizontal-alignment: center; }
+                    for m in ChatStore.messages: Bubble {
+                        m: m; look: ChatStore.look; pip-name: ChatStore.pip-name;
+                        open-link(u) => { ChatStore.open-link(u); }
+                        split(id) => { ChatStore.split(id); }
+                    }
+                    if ChatStore.busy: Thinking { look: ChatStore.look; pip-name: ChatStore.pip-name; }
+                }
+            }
+            if ChatStore.error != "": Rectangle {
+                background: Theme.card-hi;
+                border-radius: 12px;
+                accessible-role: text;
+                accessible-label: ChatStore.error;
+                accessible-live-region: assertive;
+                HorizontalLayout {
+                    padding: 10px; spacing: 10px;
+                    Text { text: ChatStore.error; color: Theme.ember-2; wrap: word-wrap; font-family: Theme.sans; font-size: Theme.body; vertical-alignment: center; accessible-role: none; }
+                    KButton { text: @tr("OK"); kind: ButtonKind.ghost; small: true; clicked => { ChatStore.dismiss-error(); } }
+                }
+            }
+            composer := Composer {
+                busy: ChatStore.busy;
+                pip-name: ChatStore.pip-name;
+                send(t) => { ChatStore.send(t); }
+            }
+        }
+    }
+}

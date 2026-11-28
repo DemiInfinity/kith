@@ -1,0 +1,39 @@
+// The shell's state: which phase the app is in, who's signed in, the section on show, Pip's face,
+// mood and energy for the sidebar, and the toast. Driven by app/src/features/shell.rs.
+
+export struct NavItem {
+    id: string,
+    label: string,
+    glyph: string,
+    /// Indented under the one above (Create's parts).
+    sub: bool,
+}
+
+export global ShellStore {
+    /// loading, setup, signin, app, wrong-app
+    in property <string> phase: "loading";
+    in-out property <string> section: "chat";
+    in property <[NavItem]> nav;
+    /// child or parent
+    in property <string> role: "child";
+    in property <string> app-name: "Kith";
+    in property <string> name;
+    in property <string> pip-name: "Pip";
+    in property <string> look: "buddy";
+    in property <string> mood: "happy";
+    in property <string> mood-words;
+    in property <float> energy: 100;
+    in property <string> energy-mode: "full";
+    in property <string> server;
+    in property <string> version;
+    in property <string> toast;
+    in property <bool> toast-error;
+    /// Shown on the wrong-app screen.
+    in property <string> wrong-words;
+    callback navigate(string);
+    callback sign-out();
+    callback dismiss-toast();
+    /// Opens a section in the web app (for screens not built here yet).
+    callback open-web(string);
+    callback open-help();
+}

@@ -1,0 +1,11 @@
+// What's shared: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
+// stub with the real screen; keep the component name (SharedScreen) so the shell finds it.
+
+import { ComingSoon } from "../components/bits.slint";
+import { ShellStore } from "../shell-store.slint";
+
+export component SharedScreen inherits ComingSoon {
+    title: @tr("What's shared");
+    about: @tr("What your grown-up can see, and what's been passed on.");
+    open-web => { ShellStore.open-web("shared"); }
+}

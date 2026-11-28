@@ -1,0 +1,11 @@
+// The desk: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
+// stub with the real screen; keep the component name (DeskScreen) so the shell finds it.
+
+import { ComingSoon } from "../components/bits.slint";
+import { ShellStore } from "../shell-store.slint";
+
+export component DeskScreen inherits ComingSoon {
+    title: @tr("The desk");
+    about: @tr("Everything Pip has made: quizzes, games, comics, slides and more, and its browser, live.");
+    open-web => { ShellStore.open-web("desk"); }
+}

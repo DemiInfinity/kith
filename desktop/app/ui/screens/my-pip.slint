@@ -1,0 +1,11 @@
+// My Pip: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
+// stub with the real screen; keep the component name (MyPipScreen) so the shell finds it.
+
+import { ComingSoon } from "../components/bits.slint";
+import { ShellStore } from "../shell-store.slint";
+
+export component MyPipScreen inherits ComingSoon {
+    title: @tr("My Pip");
+    about: @tr("Make Pip in 3D: there's only one.");
+    open-web => { ShellStore.open-web("my-pip"); }
+}

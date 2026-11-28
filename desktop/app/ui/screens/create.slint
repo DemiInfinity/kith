@@ -1,0 +1,11 @@
+// Create: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
+// stub with the real screen; keep the component name (CreateScreen) so the shell finds it.
+
+import { ComingSoon } from "../components/bits.slint";
+import { ShellStore } from "../shell-store.slint";
+
+export component CreateScreen inherits ComingSoon {
+    title: @tr("Create");
+    about: @tr("Ask Pip to make something, or open Stories, Art, the OC workshop and My Pip.");
+    open-web => { ShellStore.open-web("create"); }
+}

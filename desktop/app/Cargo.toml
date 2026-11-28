@@ -1,0 +1,32 @@
+[package]
+name = "kith-desktop"
+description = "Kith for the desktop: native Rust and Slint, no web view."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "kith"
+path = "src/main.rs"
+
+[dependencies]
+kith-core = { path = "../core" }
+# Slint under its GPLv3 option (compatible with Kith's AGPL-3.0-only); see docs/desktop.md › Licence.
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7"
+mac-notification-sys = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[dev-dependencies]
+tempfile.workspace = true

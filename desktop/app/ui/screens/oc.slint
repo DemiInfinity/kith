@@ -1,0 +1,11 @@
+// OC workshop: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
+// stub with the real screen; keep the component name (OcScreen) so the shell finds it.
+
+import { ComingSoon } from "../components/bits.slint";
+import { ShellStore } from "../shell-store.slint";
+
+export component OcScreen inherits ComingSoon {
+    title: @tr("OC workshop");
+    about: @tr("Your characters and their world.");
+    open-web => { ShellStore.open-web("oc"); }
+}

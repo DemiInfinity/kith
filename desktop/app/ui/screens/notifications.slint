@@ -1,0 +1,11 @@
+// Notifications: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
+// stub with the real screen; keep the component name (NotificationsScreen) so the shell finds it.
+
+import { ComingSoon } from "../components/bits.slint";
+import { ShellStore } from "../shell-store.slint";
+
+export component NotificationsScreen inherits ComingSoon {
+    title: @tr("Notifications");
+    about: @tr("Check-ins, reminders and \"your thing is ready\".");
+    open-web => { ShellStore.open-web("notifications"); }
+}
