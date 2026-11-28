@@ -8,7 +8,8 @@ import crypto from "node:crypto";
 import { loadParentSettings } from "./settings.js";
 import { config } from "./config.js";
 import { openDb, get } from "./db.js";
-import { AnthropicLLM } from "./llm.js";
+import { AnthropicLLM, type LLM } from "./llm.js";
+import { ClaudeCliLLM } from "./llmCli.js";
 import { Safety } from "./safety/check.js";
 import { makeReporters } from "./reporting/reporter.js";
 import { Studio } from "./desk/studio.js";
@@ -56,8 +57,17 @@ async function main() {
   if (!config.oidc.issuer && !config.devLogin) console.warn("Sign-in isn't configured (KITH_OIDC_ISSUER); nobody can sign in yet.");
   const db = openDb(path.join(config.dataDir, "kith.sqlite"));
   const key = currentKey(db);
-  if (!key.key) console.warn("No Anthropic API key yet (set it in the parent view, or ANTHROPIC_API_KEY): the companion will say it isn't switched on yet. Everything else works.");
-  const llm = new AnthropicLLM(db, key.key);
+  let llm: LLM;
+  if (config.anthropic.backend === "claude-cli") {
+    // Local testing only: the claude CLI on this computer, with its own sign-in (see llmCli.ts).
+    if (process.env.NODE_ENV === "production") throw new Error("KITH_LLM=claude-cli is for local testing only and can't be used with NODE_ENV=production.");
+    llm = new ClaudeCliLLM(db);
+    if (!llm.available) console.warn("KITH_LLM=claude-cli, but the claude CLI wasn't found (install Claude Code and sign in, or set KITH_CLAUDE_BIN).");
+    else console.warn("⚠️  Thinking with the local claude CLI (KITH_LLM=claude-cli). Local testing only.");
+  } else {
+    if (!key.key) console.warn("No Anthropic API key yet (set it in the parent view, or ANTHROPIC_API_KEY): the companion will say it isn't switched on yet. Everything else works.");
+    llm = new AnthropicLLM(db, key.key);
+  }
   const safety = new Safety(llm);
   const reporters = makeReporters(config.reporting.reporters, db);
   const storage = new Storage(db, [new GoogleBackend(db)]);

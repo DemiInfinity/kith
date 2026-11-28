@@ -50,7 +50,9 @@ export function gather(db: DB, now: number) {
   const memories = listMemories(db).slice(0, 8).map((m) => m.text);
   const lastChild = get<{ ts: number }>(db, "SELECT MAX(ts) AS ts FROM messages WHERE role = 'child'")?.ts ?? null;
   const checkinsToday = get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM checkins WHERE ts >= ?", startOfDay(now, tz))?.n ?? 0;
-  return { reminders, exams, made, memories, lastChildMinutesAgo: lastChild ? Math.round((now - lastChild) / MIN) : null, checkinsToday };
+  // What it already nudged about lately, so it doesn't bring the same subject up again and again.
+  const recentCheckins = all<{ text: string }>(db, "SELECT text FROM checkins WHERE ts > ? ORDER BY ts DESC LIMIT 6", now - 3 * 24 * 60 * MIN).map((c) => c.text);
+  return { reminders, exams, made, memories, recentCheckins, lastChildMinutesAgo: lastChild ? Math.round((now - lastChild) / MIN) : null, checkinsToday };
 }
 
 export type Decision = { action: "nothing" | "checkin" | "journal"; message: string; why: string };
@@ -90,7 +92,7 @@ export async function heartbeat(deps: HeartbeatDeps, now = Date.now()): Promise<
       bucket: "desk", kind: "heartbeat",
       params: {
         model: config.anthropic.lowModel, max_tokens: 400, output_config: { effort: "low" },
-        system: `You are ${profile.name}, a friendly AI companion for a teenager, doing a quiet heartbeat check (nobody is talking to you). Look at what's coming up and the checklist, and decide if anything needs doing. Usually the answer is "nothing". Only "checkin" if a short, kind message would genuinely help right now (no guilt, no "I miss you", no pressure, never just to chat; ${state.checkinsToday >= settings.maxCheckinsPerDay ? "you've already used today's check-ins, so not a checkin" : `at most ${settings.maxCheckinsPerDay} check-ins a day, ${state.checkinsToday} used`}${state.lastChildMinutesAgo !== null && state.lastChildMinutesAgo < 60 ? "; they're chatting with you right now, so not a checkin" : ""}). "journal" for a one-line note to yourself when something's worth remembering on your desk (cheerful, topic-level, nothing private).\n\nChecklist from their grown-up:\n${hb.checklist}`,
+        system: `You are ${profile.name}, a friendly AI companion for a teenager, doing a quiet heartbeat check (nobody is talking to you). Look at what's coming up and the checklist, and decide if anything needs doing. Usually the answer is "nothing". Only "checkin" if a short, kind message would genuinely help right now (no guilt, no "I miss you", no pressure, never just to chat; never about a subject already in recentCheckins (you've raised it in the last few days, so leave it to them to bring up); ${state.checkinsToday >= settings.maxCheckinsPerDay ? "you've already used today's check-ins, so not a checkin" : `at most ${settings.maxCheckinsPerDay} check-ins a day, ${state.checkinsToday} used`}${state.lastChildMinutesAgo !== null && state.lastChildMinutesAgo < 60 ? "; they're chatting with you right now, so not a checkin" : ""}). "journal" for a one-line note to yourself when something's worth remembering on your desk (cheerful, topic-level, nothing private).\n\nChecklist from their grown-up:\n${hb.checklist}`,
         messages: [{ role: "user", content: `Now: ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][p.weekday]} ${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}\n${JSON.stringify(state)}` }],
       } as never,
       schema: SCHEMA,

@@ -36,5 +36,5 @@ export function deleteMemory(db: DB, id: number) {
 export function memoriesForPrompt(db: DB): string {
   const ms = listMemories(db).slice(0, 40);
   if (!ms.length) return "You don't remember anything about them yet.";
-  return "What you remember (they can see and delete these):\n" + ms.map((m) => `- ${m.text}${m.about_date ? ` (${m.about_date})` : ""}`).join("\n");
+  return "What you remember (they can see and delete these). This is background, not a list of things to bring up: use a memory only when it fits what they're talking about now, and don't keep returning to the same one:\n" + ms.map((m) => `- ${m.text}${m.about_date ? ` (${m.about_date})` : ""}`).join("\n");
 }

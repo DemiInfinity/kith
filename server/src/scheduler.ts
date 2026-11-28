@@ -24,6 +24,7 @@ import { heartbeat } from "./companion/heartbeat.js";
 import { flushHeld, notifyParent } from "./checkins/parentPush.js";
 import { diskUsage } from "./disk.js";
 import { failStuckApplying } from "./storage/googleWork.js";
+import { ensureAuthTables, expireHandoffs } from "./auth.js";
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -145,7 +146,10 @@ export function retention(db: DB, now = Date.now()) {
   run(db, "DELETE FROM report_deliveries WHERE report_id NOT IN (SELECT id FROM reports)");
   run(db, "DELETE FROM sessions WHERE expires < ?", now);
   run(db, "DELETE FROM oidc_state WHERE created < ?", now - 15 * MIN);
-  run(db, "DELETE FROM auth_handoff WHERE created < ?", now - 2 * MIN);
+  // Sign-in handoffs live 15 minutes (the home-screen app may be paused while Safari signs in);
+  // expireHandoffs also ends any session a handoff made that nobody collected.
+  ensureAuthTables(db);
+  expireHandoffs(db, now);
   // Reports, summaries and the journal are kept for a year so both can look back.
   run(db, "DELETE FROM reports WHERE ts < ?", now - 365 * DAY);
   run(db, "DELETE FROM summaries WHERE created < ?", now - 365 * DAY);

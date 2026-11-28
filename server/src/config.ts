@@ -68,6 +68,8 @@ export const config = {
 
   anthropic: {
     apiKey: env.ANTHROPIC_API_KEY ?? "",
+    // "api" (the default), or "claude-cli" to think with the local claude CLI while testing (never in production).
+    backend: (env.KITH_LLM === "claude-cli" ? "claude-cli" : "api") as "api" | "claude-cli",
     fullModel: env.KITH_MODEL_FULL ?? "claude-sonnet-5-5",
     lowModel: env.KITH_MODEL_LOW ?? "claude-haiku-5-5",
     safetyModel: env.KITH_MODEL_SAFETY ?? "claude-haiku-5-5",

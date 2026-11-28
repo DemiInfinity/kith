@@ -93,6 +93,14 @@ against a stand-in shaped like [Pocket ID](https://pocket-id.org).
 
 `KITH_DEV_LOGIN=true` adds "Try as the child / parent" buttons with no sign-in. Use it only on your own machine.
 
+**Testing without spending the API key:** `KITH_LLM=claude-cli` makes the server think with the `claude` CLI on the same
+computer (Claude Code, signed in with your own account) instead of the Anthropic API key. Run the server outside Docker
+(`npm run dev`), since the CLI isn't in the container. The CLI runs with its own tools, settings, MCP servers and saved
+sessions switched off, in an empty folder. `ANTHROPIC_API_KEY` is never passed to it, so it never bills the API.
+Kith's own tools, the safety check and structured answers still work. Images, web search, thinking settings and
+streaming don't. Spend is still booked at API prices, so the energy bar behaves as it normally would. The server
+refuses to start with it when `NODE_ENV=production`. `KITH_CLAUDE_BIN` points at a different `claude` binary.
+
 ## 3. Secrets you generate
 
 ```bash
