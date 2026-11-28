@@ -8,9 +8,8 @@ pub const ROUTES: &[&str] = &[
     "POST /api/memories",
     "DELETE /api/memories/:id",
     "GET /api/pip/changes",
-    "POST /api/pip/changes/:id/accept",
-    "POST /api/pip/changes/:id/decline",
-    "POST /api/pip/changes/:id/undo",
+    // :action is accept, decline or undo
+    "POST /api/pip/changes/:id/:action",
     "PUT /api/pip/identity",
     "PUT /api/pip/soul",
     "GET /api/pip/look",

@@ -3,7 +3,7 @@
 //
 // Shapes that carry the 3D look (Sheet, Character, Described) stay in the web client for now: they
 // depend on the three.js maker's Look type, which moves when the 3D engine does (see
-// docs/react-native.md, "The 3D Pip").
+// docs/desktop.md, "The 3D Pip").
 
 export type Look = "buddy" | "fox" | "cat" | "dragon" | "robot" | "star" | "frog" | "owl" | "panda";
 export type Mood = "happy" | "thinking" | "sleepy" | "resting" | "concerned";
