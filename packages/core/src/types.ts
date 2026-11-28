@@ -65,7 +65,7 @@ export interface DeskView {
 export interface CloudLink { item_id: string; version: number; provider: string; url: string; extra: string | null }
 export const OC_TRAITS = ["kind", "brave", "shy", "funny", "clever", "curious", "dreamy", "loyal", "calm", "chaotic", "stubborn", "grumpy", "creative", "sporty"] as const;
 export type OcTrait = (typeof OC_TRAITS)[number];
-export interface WorldEntry { id: number; kind: "place" | "event" | "group"; name: string; note: string; when: string }
+export interface WorldEntry { id: number; kind: "place" | "event" | "group"; name: string; note: string; when: string; x?: number; y?: number }
 export interface Transparency {
   reports: { id: number; ts: number; level: string; childNotice: string; parentText: string; status: string }[];
   summaries: { week_start: string; text: string }[];

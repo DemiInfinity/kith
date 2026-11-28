@@ -44,6 +44,7 @@ export class DeskClient {
   update(id: string, item: { title?: string; summary?: string; content: string }) {
     return this.req<ItemMeta>("PUT", `/items/${encodeURIComponent(id)}`, item);
   }
+  rename(id: string, title: string) { return this.req<ItemMeta>("PUT", `/items/${encodeURIComponent(id)}/title`, { title }); }
   favourite(id: string, favourite: boolean) { return this.req<ItemMeta>("PUT", `/items/${encodeURIComponent(id)}/favourite`, { favourite }); }
   remove(id: string) { return this.req<{ ok: boolean }>("DELETE", `/items/${encodeURIComponent(id)}`); }
   browse(url: string, why: string, jobId: number | null, rules: DeskRules) {

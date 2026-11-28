@@ -8,6 +8,7 @@ import crypto from "node:crypto";
 import { DeskStore, type Format } from "./store.js";
 import { usage, tidy } from "./disk.js";
 import { act, browse, clearStorage, closeBrowser, sleep, liveView, release, takeOver, takenOver } from "./browser.js";
+import { handleLive } from "./live.js";
 
 const PORT = Number(process.env.DESK_PORT ?? 8790);
 const TOKEN = process.env.KITH_DESK_TOKEN ?? "";
@@ -83,6 +84,8 @@ const server = http.createServer(async (req, res) => {
         return send(res, 422, { error: (err as Error).message });
       }
     }
+    // The live stream and fast input (live.ts).
+    if (await handleLive(req, res, parts, url, send, readJson)) return;
     if (parts[0] === "browser" && parts[1] === "live" && req.method === "GET") return send(res, 200, { ...liveView(), takenOverBy: takenOver() });
     if (parts[0] === "browser" && req.method === "POST") {
       const b = await readJson(req);
@@ -114,6 +117,11 @@ const server = http.createServer(async (req, res) => {
       if (id && parts[2] === "favourite" && req.method === "PUT") {
         const b = await readJson(req);
         const m = store.setFavourite(id, Boolean(b.favourite));
+        return m ? send(res, 200, m) : send(res, 404, { error: "not found" });
+      }
+      if (id && parts[2] === "title" && req.method === "PUT") {
+        const b = await readJson(req);
+        const m = store.rename(id, String(b.title ?? ""));
         return m ? send(res, 200, m) : send(res, 404, { error: "not found" });
       }
       if (id && req.method === "GET") {

@@ -61,6 +61,10 @@ CREATE TABLE IF NOT EXISTS desk_jobs (
 CREATE TABLE IF NOT EXISTS characters (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, updated INTEGER NOT NULL, sheet TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS character_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, character_id INTEGER NOT NULL, ts INTEGER NOT NULL, sheet TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS character_versions_char ON character_versions(character_id, id);
 CREATE TABLE IF NOT EXISTS cloud_links (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, item_id TEXT NOT NULL, version INTEGER NOT NULL,
   provider TEXT NOT NULL, url TEXT NOT NULL, extra TEXT
@@ -231,6 +235,29 @@ export const MIGRATIONS: ((db: DB) => void)[] = [
         db.prepare("INSERT OR IGNORE INTO convo_summary(thread_id, up_to_id, ts, json) VALUES (?,?,?,?)").run(thread, v.upToId, Number(v.ts) || 0, r.json);
       }
       db.prepare("DELETE FROM settings WHERE key = ?").run(r.key);
+    }
+  },
+  // 6: a relationship on an OC sheet can link to another of her OCs (`withId`). Older sheets name
+  // them only in words: where the words are exactly one other OC's name, the link is added. The
+  // words stay as they were, and nothing else in the sheet changes.
+  (db) => {
+    const rows = db.prepare("SELECT id, sheet FROM characters").all() as { id: number; sheet: string }[];
+    const sheets = new Map<number, { name?: unknown; relationships?: { with?: unknown; withId?: unknown }[] }>();
+    for (const r of rows) { try { sheets.set(r.id, JSON.parse(r.sheet)); } catch { /* unreadable: left alone */ } }
+    const byName = new Map<string, number>();
+    for (const [id, s] of sheets) {
+      const n = typeof s.name === "string" ? s.name.trim().toLowerCase() : "";
+      if (n) byName.set(n, byName.has(n) ? -1 : id); // two OCs with one name: no guessing
+    }
+    for (const [id, s] of sheets) {
+      if (!Array.isArray(s.relationships)) continue;
+      let changed = false;
+      for (const rel of s.relationships) {
+        if (rel.withId !== undefined || typeof rel.with !== "string") continue;
+        const other = byName.get(rel.with.trim().toLowerCase());
+        if (other && other > 0 && other !== id) { rel.withId = other; changed = true; }
+      }
+      if (changed) db.prepare("UPDATE characters SET sheet = ? WHERE id = ?").run(JSON.stringify(s), id);
     }
   },
 ];

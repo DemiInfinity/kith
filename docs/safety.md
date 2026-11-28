@@ -84,7 +84,13 @@ applied.
 model to pick from those lists only (its answer is checked again), and turns down romantic or grown-up looks before
 asking; when the model can't be used, simple word matching does the same. Pictures are made in the browser from the
 3D look and only accepted as small PNGs. "Help me write it" drafts a short, kind backstory and gets the output check
-before she sees it.
+before she sees it. The OC workshop's interview works the same way: what she has typed is checked first (a worry
+is reported), and its three ideas per question (on the desk budget) each go through the fixed rules and the sheet rules
+(no romance, nothing sexual, no personal details), then the output check, before she sees them. An idea only goes into
+her sheet when she takes it, and the sheet keeps which words were the companion's, so it can credit every part.
+"Three story seeds" for a character are checked the same way (each seed, then all three together). A character's
+moodboard is an SVG drawn from the saved sheet with shapes and her escaped words only (no pictures, scripts or links),
+and goes through the fixed output rules and the desk's own scan before it's kept.
 
 **What the companion's tools would save waits for its reply.** Memories, reminders and other schedules, desk projects,
 OC sheets and world entries, language requests, Google proposals, and actions through the parent's connections or the
@@ -135,6 +141,9 @@ always kept (added back if it's removed). If the list were ever empty, the safet
   the message a side chat was split from, the details of Google changes once they're done or declined, and the
   request behind each desk job once it's finished. If chats are kept for less than a week, the weekly summary says it
   only covers the days kept.
+- **Her OCs** (character sheets, their world, and each character's version history of its last 20 saves) are her
+  own work: they're kept until she deletes them, and deleting a character deletes its history too. The history
+  keeps the words and the 3D look, not the picture.
 - **Kept longer:** reports, weekly summaries and the journal are kept for a year, so both can look back, then
   deleted. So is the coursework help log: it's what the child shows their teacher for the coursework declaration, so
   it has to last the school year.
@@ -251,8 +260,16 @@ always kept (added back if it's removed). If the list were ever empty, the safet
   as are errors and timeouts (20 seconds to load). The links a page offers come back with it, already filtered by the
   family's rules and checked with the page, so Pip can follow them; each one it opens is a new visit under every rule
   above.
-- **Every visit is logged** with its URL, time and the task it was for, and shown to the child and the parent. "Watch
-  live" shows a screenshot of what it's reading.
+- **Every visit is logged** with its URL, time and the task it was for, and shown to the child and the parent. The
+  desk's browser is streamed live to everyone watching (the same pictures, pointer, tabs and titles for the child and
+  the parent); page titles pass the output check before anyone sees them.
+- **The live stream keeps the same locks.** It's a WebSocket at `/api/desk/stream` behind the same session and role
+  check as every API call; browsers can't add the X-Kith header to a WebSocket, so the cross-site guard there is the
+  Origin header, which must be Kith's own address (apps that aren't browsers send none and still need a session).
+  Only the person who took over can send input; it's rate-limited, keys are a short list (no shortcuts), and the desk
+  still refuses password boxes (in the page and in frames inside it), blocked pages and anything sent with a
+  password. Pages a person opens by clicking are logged like any other. Watching sends nothing to the page. See
+  [desk.md](desk.md).
 
 ## Looking things up in chat
 

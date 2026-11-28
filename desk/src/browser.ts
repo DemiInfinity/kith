@@ -19,13 +19,15 @@ import { looksLikeRobotCheck, pageAllowed, resourceAllowed, type BrowseRules } f
 import { homePage } from "./home.js";
 import { clearBrowserCaches } from "./disk.js";
 import { friendlyError, HIDE_OVERLAYS, keepLinks, looksLikeConsentWall, READER_SCRIPT, readableType, statusMessage, tidyText, type PageLink } from "./read.js";
+import { CHROMIUM_ARGS, maxTabs } from "./chromium.js";
+import { cast, changed } from "./events.js";
 
 export interface Visit { url: string; title: string; text: string; links: PageLink[]; reader: boolean; why: string; jobId: number | null; ts: number }
 /** How many screens Pip scrolls through while reading (so lazy-loaded text appears). */
 const READ_SCREENS = 6;
 /** A standard 16:9 desktop. */
 export const VIEW = { width: 1280, height: 720 };
-const MAX_TABS = 8;
+const MAX_TABS = maxTabs(); // as many as fit the container's memory (see chromium.ts)
 const IDLE_MINUTES = Math.max(1, Number(process.env.DESK_BROWSER_IDLE_MINUTES ?? 2));
 const PROFILE = path.join(process.env.DESK_DIR ?? "./desk-data", "browser");
 
@@ -84,7 +86,7 @@ async function context(): Promise<BrowserContext> {
     const c = await chromium.launchPersistentContext(PROFILE, {
       headless: true,
       proxy: { server: process.env.DESK_EGRESS_PROXY ?? "http://egress:3128" },
-      args: ["--disable-extensions", "--disable-sync", "--no-first-run", "--disable-background-networking", "--deny-permission-prompts"],
+      args: CHROMIUM_ARGS,
       javaScriptEnabled: true, acceptDownloads: false, serviceWorkers: "block", viewport: VIEW, locale: "en-GB",
       permissions: [],
     });
@@ -95,7 +97,7 @@ async function context(): Promise<BrowserContext> {
     for (const p of c.pages()) await p.close().catch(() => undefined);
     tabs = [];
     ctx = c;
-    c.on("close", () => { ctx = null; tabs = []; });
+    c.on("close", () => { ctx = null; tabs = []; changed(); });
     return c;
   })();
   try { return await starting; } finally { starting = null; }
@@ -109,12 +111,14 @@ function adopt(p: Page) {
   p.on("close", () => {
     const i = tabs.indexOf(p);
     if (i >= 0) { tabs.splice(i, 1); if (active >= tabs.length) active = Math.max(0, tabs.length - 1); }
+    changed();
   });
   tabs.push(p);
   // Too many tabs: the oldest go. They're taken off the strip straight away (their close events
   // arrive later, and find nothing left to remove).
   for (const old of capTabs(tabs)) void old.close().catch(() => undefined);
   active = tabs.length - 1;
+  changed();
 }
 
 /** Takes the oldest tabs off `list` (in place) so at most `max` stay, and returns the ones removed. */
@@ -146,6 +150,7 @@ async function shutdown() {
   const c = ctx;
   ctx = null; tabs = []; driver = null;
   live = { ...live, busy: false, tabs: [], active: 0 };
+  changed();
   await c?.close().catch(() => undefined);
   // Free the disk: Chromium's caches go (cookies and site data stay).
   try { clearBrowserCaches(PROFILE); } catch { /* fine */ }
@@ -165,14 +170,17 @@ async function snap(why: string, extra: Partial<Live> = {}) {
   const infos = await Promise.all(tabs.map(async (t) => ({ title: (await t.title().catch(() => "")).slice(0, 80) || "New tab", url: t.url() === "about:blank" ? "" : t.url() })));
   if (!page) {
     live = { ...live, busy: false, url: "", title: "", why, ts: Date.now(), frame: "", tabs: infos, active: 0, ...extra };
+    changed();
     return live;
   }
-  const shot = await page.screenshot({ type: "jpeg", quality: 55 }).catch(() => null);
+  // While the live stream is running, its latest picture is used (no extra screenshot).
+  const shot = cast.on ? null : await page.screenshot({ type: "jpeg", quality: 55 }).catch(() => null);
   live = {
     ...live, busy: false, url: page.url() === "about:blank" ? "" : page.url(), title: (await page.title().catch(() => "")).slice(0, 200), why, ts: Date.now(),
-    frame: shot ? `data:image/jpeg;base64,${shot.toString("base64")}` : live.frame,
+    frame: shot ? `data:image/jpeg;base64,${shot.toString("base64")}` : cast.on && cast.frame ? `data:image/jpeg;base64,${cast.frame}` : live.frame,
     robotCheck: await robotCheck(page), signIn: await asksForPassword(page), tabs: infos, active, ...extra,
   };
+  changed();
   return live;
 }
 
@@ -185,6 +193,16 @@ const blockedMsg = () => (rules.mode === "blocklist" ? "That site is blocked." :
 
 export const takenOver = () => driver;
 
+// ── Hooks for the live stream and fast input (screencast.ts, input.ts) ──────────────────────
+/** What the stream needs to see: the active tab, every tab, who's driving and the rules in force. */
+export const internals = () => ({ page: (tabs[active] ?? null) as Page | null, tabs: [...tabs], active, driver, rules, running: !!ctx });
+/** A person did something: keep the browser (and their turn at driving) from timing out. */
+export const touch = () => keepAlive();
+/** Refreshes the saved live view (titles, tabs, robot check, password box) after a page changed. */
+export const refreshLive = () => (driver ? snap(`taken over by ${driver}`) : Promise.resolve(live));
+/** Records where the person's pointer is, so everyone sees it. */
+export const setCursor = (x: number, y: number) => { live = { ...live, cursor: { x, y } }; };
+
 // While someone drives, the live picture refreshes every second, so pages that finish loading (or
 // change on their own) show up for everyone watching without waiting for the next click.
 let busyActing = 0;
@@ -194,6 +212,8 @@ function startRefresher() {
   refresher = setInterval(() => {
     if (!driver || !ctx) { if (refresher) clearInterval(refresher); refresher = null; return; }
     if (busyActing) return;
+    // With the live stream on, pictures come by themselves: titles and tabs are refreshed every 3 s.
+    if (cast.on && Date.now() - live.ts < 3000) return;
     void snap(`taken over by ${driver}`).catch(() => undefined);
   }, 1000);
 }
@@ -204,6 +224,7 @@ export async function takeOver(who: string, r: BrowseRules, startUrl?: string, n
   await context();
   driver = who;
   keepAlive();
+  changed();
   if (!tabs.length) {
     const p = await newTab();
     if (startUrl && pageAllowed(startUrl, rules)) await p.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 20_000 }).catch(() => undefined);
@@ -238,6 +259,7 @@ async function doAct(a: Action & { x?: number; y?: number; url?: string; dy?: nu
     // Just the pointer, so everyone watching sees it move. No screenshot.
     const x = clamp(a.x, VIEW.width), y = clamp(a.y, VIEW.height);
     live = { ...live, cursor: { x, y }, ts: Date.now() };
+    changed();
     void tabs[active]?.mouse.move(x, y).catch(() => undefined);
     return { ...live, navigated: false };
   }
@@ -291,6 +313,7 @@ export async function release() {
   driver = null;
   if (releaseTimer) clearTimeout(releaseTimer);
   live = { ...live, why: "", busy: false };
+  changed();
 }
 
 /** The desk is stopping: close Chromium whatever it's doing (cookies and site data stay on disk). */
@@ -331,6 +354,7 @@ async function visit(url: string, why: string, jobId: number | null, r: BrowseRu
   // Pip reads in its own tab, which stays open so people can see what it read.
   const page = await newTab();
   live = { ...live, busy: true, url, title: "", why, jobId, ts: Date.now() };
+  changed();
   try {
     const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20_000 });
     await page.waitForLoadState("networkidle", { timeout: 4000 }).catch(() => undefined);
