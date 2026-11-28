@@ -283,6 +283,20 @@ pub fn characters(c: &Client) -> Result<Vec<CharacterRow>> {
     Ok(c.get::<R>("/api/oc")?.characters)
 }
 
+/// A phrase from a practice reply saved as a flashcard ("From chat"): how many were new.
+pub fn save_phrase(c: &Client, lang: &str, front: &str, back: &str, reading: &str) -> Result<i64> {
+    #[derive(Deserialize)]
+    struct R {
+        #[serde(default)]
+        added: i64,
+    }
+    let mut card = json!({ "front": front, "back": back });
+    if !reading.is_empty() {
+        card["reading"] = json!(reading);
+    }
+    Ok(c.post::<R>(&format!("/api/languages/{}/cards", super::enc(lang)), json!({ "topic": "From chat", "cards": [card] }))?.added)
+}
+
 /// What came back from sharing a file: a document's text, or a photo held for the next message.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]

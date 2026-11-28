@@ -15,7 +15,7 @@ import { Card, Heading, Body, Toast } from "components/bits.slint";
 import { SetupScreen, SetupStore } from "screens/setup.slint";
 import { SignInScreen, SignInStore } from "screens/signin.slint";
 import { ChatScreen, ChatStore, ChatMessage, ThreadItem } from "screens/chat.slint";
-import { HelpSheet, HelpStore, HelplineItem } from "screens/help.slint";
+import { HelpSheet, WorrySheet, HelpStore, HelplineItem } from "screens/help.slint";
 import { DeskPanel, DeskPanelStore, DeskItemRow, JobRow } from "screens/desk-panel.slint";
 import { UpdateSheet, UpdateStore } from "screens/updates.slint";
 import { Sidebar } from "screens/sidebar.slint";
@@ -110,6 +110,7 @@ export component AppWindow inherits Window {
         if ShellStore.role == "child": DeskPanel { width: 320px; look: ShellStore.look; }
     }
 
+    if HelpStore.worry-open: WorrySheet {}
     if HelpStore.open: HelpSheet {}
     if UpdateStore.offered: UpdateSheet {}
 

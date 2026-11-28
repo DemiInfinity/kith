@@ -151,9 +151,96 @@ pub fn strip_leading_emoji(label: &str) -> String {
     rest.trim_start_matches('\u{FE0F}').trim_start().to_string()
 }
 
+/// A piece of a language practice reply (client/src/lib/kana.ts's parseLesson).
+#[derive(Clone, Debug, PartialEq)]
+pub enum LessonPiece {
+    Text(String),
+    /// ((an English hint))
+    Hint(String),
+    /// [[fix: wrote → better | why]]
+    Fix { wrote: String, better: String, why: String },
+    /// [[save: front | back | reading]]
+    Save { front: String, back: String, reading: String },
+}
+
+/// Splits a practice reply into its pieces.
+pub fn parse_lesson(text: &str) -> Vec<LessonPiece> {
+    let mut out = Vec::new();
+    let mut last = 0;
+    let mut i = 0;
+    let push_text = |out: &mut Vec<LessonPiece>, s: &str| {
+        if !s.is_empty() {
+            out.push(LessonPiece::Text(s.to_string()));
+        }
+    };
+    while i < text.len() {
+        let rest = &text[i..];
+        if let Some(inner) = rest.strip_prefix("((")
+            && let Some(end) = inner.get(1..).and_then(|s| s.find("))")).map(|e| e + 1)
+        {
+            push_text(&mut out, &text[last..i]);
+            out.push(LessonPiece::Hint(inner[..end].trim().to_string()));
+            i += 2 + end + 2;
+            last = i;
+            continue;
+        }
+        if let Some(inner) = rest.strip_prefix("[[") {
+            let body = inner.trim_start();
+            let kind = if body.starts_with("fix") { Some("fix") } else if body.starts_with("save") { Some("save") } else { None };
+            if let Some(k) = kind {
+                let after = body[k.len()..].trim_start();
+                if let Some(after) = after.strip_prefix(':')
+                    && let Some(end) = after.get(1..).and_then(|s| s.find("]]")).map(|e| e + 1)
+                {
+                    let content = &after[..end];
+                    push_text(&mut out, &text[last..i]);
+                    let parts: Vec<&str> = content.split('|').map(str::trim).collect();
+                    if k == "fix" {
+                        let pair = parts[0];
+                        let (wrote, better) = match pair.split_once('→').or_else(|| pair.split_once("->")) {
+                            Some((a, b)) => (a.trim().to_string(), b.trim().to_string()),
+                            None => (pair.trim().to_string(), String::new()),
+                        };
+                        out.push(LessonPiece::Fix { wrote, better, why: parts.get(1).unwrap_or(&"").to_string() });
+                    } else {
+                        let front = parts[0].to_string();
+                        let back = parts.get(1).unwrap_or(&"").to_string();
+                        if !front.is_empty() && !back.is_empty() {
+                            out.push(LessonPiece::Save { front, back, reading: parts.get(2).unwrap_or(&"").to_string() });
+                        }
+                    }
+                    // Past the content and its "]]".
+                    i = (after.as_ptr() as usize - text.as_ptr() as usize) + end + 2;
+                    last = i;
+                    continue;
+                }
+            }
+        }
+        i += rest.chars().next().map_or(1, char::len_utf8);
+    }
+    push_text(&mut out, &text[last..]);
+    out
+}
+
+pub fn has_kana(s: &str) -> bool {
+    s.chars().any(|c| ('\u{3041}'..='\u{30FF}').contains(&c))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lessons_split_like_the_web() {
+        let p = parse_lesson("¡Hola! ((Hello!)) Yo [[fix: soy bien → estoy bien | feelings use estar]] ok [[save: el dragón | the dragon]] [[save: x]]");
+        assert_eq!(p[0], LessonPiece::Text("¡Hola! ".into()));
+        assert_eq!(p[1], LessonPiece::Hint("Hello!".into()));
+        assert_eq!(p[3], LessonPiece::Fix { wrote: "soy bien".into(), better: "estoy bien".into(), why: "feelings use estar".into() });
+        assert_eq!(p[5], LessonPiece::Save { front: "el dragón".into(), back: "the dragon".into(), reading: String::new() });
+        assert_eq!(p.len(), 7);
+        assert_eq!(parse_lesson("plain"), vec![LessonPiece::Text("plain".into())]);
+        assert!(has_kana("こんにちは") && !has_kana("hola"));
+    }
 
     #[test]
     fn meta_shows_what_the_web_shows() {

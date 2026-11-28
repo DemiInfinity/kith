@@ -1,0 +1,244 @@
+// The cards under Pip's replies (client/src/components/ChangeCard.tsx, ConfirmCard.tsx,
+// CharacterCard.tsx and Chat.tsx's report card, sources and "making it now" file cards), and the
+// small pieces the chat screen shares (chips, the "x" button, diff lines).
+
+import { Theme } from "../theme.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+
+export struct DiffRow {
+    /// + - ~ ·
+    op: string,
+    text: string,
+}
+
+/// Pip's change (soul, memory: waits for her yes; personality, check-ins: Undo), or a Google confirm.
+export struct ChatCard {
+    /// change, tweak, confirm
+    kind: string,
+    id: int,
+    glyph: string,
+    title: string,
+    lines: [DiffRow],
+    why: string,
+    /// A tweak's lines, joined with " · ".
+    summary: string,
+    /// Waiting for her yes / no.
+    asking: bool,
+    busy: bool,
+    yes: string,
+    no: string,
+    can-undo: bool,
+    /// What happened, in a few words.
+    said: string,
+    error: string,
+}
+
+export struct CharCard {
+    id: int,
+    name: string,
+    /// "dragon · she/her"
+    sub: string,
+    glyph: string,
+    /// Still loading, or gone since.
+    loading: bool,
+}
+
+export struct JobCard {
+    id: int,
+    title: string,
+}
+
+export struct SourceChip {
+    url: string,
+    title: string,
+    host: string,
+}
+
+/// The web's .x: a small round close (or icon) button with a label.
+export component XButton inherits Rectangle {
+    in property <string> glyph: "✕";
+    in property <string> label;
+    in property <length> size: 40px;
+    in property <length> glyph-size: 15px;
+    in property <color> ink: Theme.faint;
+    callback clicked;
+    width: size; height: size;
+    border-radius: 10px;
+    background: ta.has-hover ? Theme.card : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Text { text: root.glyph; font-size: root.glyph-size; color: ta.has-hover ? Theme.text-2 : root.ink; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: 10px; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+}
+
+/// The web's .chip: a pill with text (and "on" when chosen).
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <string> label: text;
+    in property <bool> on: false;
+    in property <bool> enabled: true;
+    in property <length> height-min: 40px;
+    in property <length> font-size: 14px;
+    in property <color> ink: Theme.text-2;
+    callback clicked;
+    min-height: height-min;
+    min-width: t.preferred-width + 28px;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    border-width: on ? 0px : 1px;
+    border-color: Theme.line;
+    background: on ? Theme.lilac : ta.has-hover ? Theme.card-hi : Theme.card;
+    opacity: enabled ? 1 : 0.6;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-checkable: on;
+    accessible-checked: on;
+    accessible-action-default => { if (enabled) { root.clicked(); } }
+    t := Text { text: root.text; font-size: root.font-size; font-weight: 800; color: root.on ? Theme.ink : root.ink; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { enabled: root.enabled; key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px; border-radius: self.height / 2; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+}
+
+export component DiffLines inherits VerticalLayout {
+    in property <[DiffRow]> lines;
+    spacing: 2px;
+    accessible-role: list;
+    accessible-label: lines.length == 1 ? @tr("The words: 1 line") : @tr("The words: {} lines", lines.length);
+    for l in lines: Rectangle {
+        border-radius: 6px;
+        background: l.op == "+" ? #78c88c24 : l.op == "-" ? #f5786e24 : l.op == "~" ? #d9a3e024 : transparent;
+        opacity: l.op == "-" ? 0.85 : 1;
+        accessible-role: list-item;
+        accessible-label: (l.op == "+" ? @tr("added: ") : l.op == "-" ? @tr("removed: ") : l.op == "~" ? @tr("changed: ") : "") + l.text;
+        HorizontalLayout {
+            padding: 4px; padding-left: 8px; padding-right: 8px; spacing: 8px;
+            Text { width: 10px; text: l.op == "-" ? "−" : l.op == "+" ? "+" : l.op == "~" ? "~" : ""; font-weight: 900; font-size: 13px; color: Theme.text; accessible-role: none; }
+            Text { text: l.text; font-size: 13px; wrap: word-wrap; color: l.op == "·" ? Theme.muted : Theme.text; font-italic: l.op == "·"; horizontal-stretch: 1; accessible-role: none; }
+        }
+    }
+}
+
+/// ChangeCard and ConfirmCard: .confirmcard (lilac border).
+export component ChangeCardView inherits Rectangle {
+    in property <ChatCard> c;
+    callback act(int, string);
+    max-width: 520px;
+    horizontal-stretch: 0;
+    border-radius: 16px;
+    background: Theme.card;
+    border-width: 1.5px;
+    border-color: Theme.lilac;
+    accessible-role: groupbox;
+    accessible-label: c.title;
+    VerticalLayout {
+        padding: 12px; padding-left: 14px; padding-right: 14px;
+        spacing: 8px;
+        // A tweak: one line, and Undo.
+        if c.kind == "tweak": HorizontalLayout {
+            spacing: 8px;
+            Text { text: c.glyph; font-size: 15px; color: Theme.text; vertical-alignment: center; accessible-role: none; }
+            Text {
+                horizontal-stretch: 1;
+                text: c.title + ": " + c.summary;
+                font-size: 14px; color: Theme.text; wrap: word-wrap; vertical-alignment: center;
+            }
+            if c.can-undo: KButton { text: @tr("Undo"); kind: ButtonKind.secondary; small: true; enabled: !c.busy; clicked => { root.act(c.id, "undo"); } }
+        }
+        if c.kind != "tweak": HorizontalLayout {
+            spacing: 6px;
+            Text { text: c.glyph; font-size: 15px; color: Theme.text; vertical-alignment: center; accessible-role: none; }
+            Text { text: c.title; font-size: 14px; font-weight: 800; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+        if c.kind != "tweak": DiffLines { lines: c.lines; }
+        if c.kind == "change" && c.why != "": Text { text: @tr("Why: {}", c.why); font-size: 12.5px; color: Theme.faint; wrap: word-wrap; }
+        if c.asking: HorizontalLayout {
+            spacing: 8px; alignment: start;
+            KButton { text: c.yes; small: true; enabled: !c.busy; clicked => { root.act(c.id, c.kind == "confirm" ? "apply" : "accept"); } }
+            KButton { text: c.no; kind: ButtonKind.secondary; small: true; enabled: !c.busy; clicked => { root.act(c.id, "decline"); } }
+        }
+        if c.kind == "confirm" && c.busy: Text { text: @tr("Doing it…"); font-size: 12.5px; color: Theme.faint; }
+        if !c.asking && c.said != "": Text { text: c.said; font-size: 12.5px; color: Theme.faint; wrap: word-wrap; accessible-live-region: polite; }
+        if c.error != "": Text { text: c.error; font-size: 12.5px; color: Theme.ember-2; wrap: word-wrap; accessible-live-region: assertive; }
+    }
+}
+
+/// "Pip is letting your grown-up know" (.reportcard, ember).
+export component ReportCard inherits Rectangle {
+    in property <string> pip-name;
+    in property <string> parent-label;
+    in property <string> parent-text;
+    max-width: 520px;
+    horizontal-stretch: 0;
+    border-radius: 16px;
+    background: #f596461f;
+    border-width: 1.5px;
+    border-color: #f5964680;
+    accessible-role: groupbox;
+    accessible-label: @tr("{} is letting {} know", pip-name, parent-label);
+    VerticalLayout {
+        padding: 12px; padding-left: 14px; padding-right: 14px; spacing: 4px;
+        Text { text: "🧡 " + @tr("{} is letting {} know", root.pip-name, root.parent-label); font-size: 14px; font-weight: 800; color: Theme.text; wrap: word-wrap; }
+        Text { text: "“" + root.parent-text + "”"; font-size: 14px; color: Theme.text; wrap: word-wrap; }
+        Text { text: @tr("You’re not in trouble. You can see everything that’s shared in “What {} sees”.", root.parent-label); font-size: 12.5px; color: Theme.text-3; wrap: word-wrap; }
+    }
+}
+
+/// A character Pip made or changed (.charcard). The web's live 3D preview isn't drawn here: the
+/// stage shows the character's icon.
+export component CharacterCardView inherits Rectangle {
+    in property <CharCard> c;
+    callback open(int);
+    width: 320px;
+    border-radius: 20px;
+    clip: true;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+    accessible-role: groupbox;
+    accessible-label: c.name;
+    VerticalLayout {
+        Rectangle {
+            height: c.loading ? 120px : 170px;
+            background: @linear-gradient(180deg, #2a1830 0%, #160c14 100%);
+            Rectangle { background: @radial-gradient(circle, #e7b4ee38 0%, #e7b4ee00 60%); }
+            if !c.loading: Text { text: c.glyph; font-size: 72px; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+        }
+        if !c.loading: VerticalLayout {
+            padding: 14px; padding-top: 10px; spacing: 4px;
+            Text { text: c.name; font-family: Theme.serif; font-size: 20px; font-weight: 600; color: Theme.text; }
+            if c.sub != "": Text { text: c.sub; font-size: 13px; font-weight: 800; color: Theme.muted; }
+            HorizontalLayout { alignment: start; padding-top: 4px; KButton { text: @tr("Open in the workshop"); kind: ButtonKind.secondary; small: true; clicked => { root.open(c.id); } } }
+        }
+    }
+}
+
+/// "on Pip's desk · making it now" (.filecard).
+export component JobCardView inherits Rectangle {
+    in property <JobCard> j;
+    in property <string> pip-name;
+    callback clicked;
+    horizontal-stretch: 0;
+    min-width: row.preferred-width;
+    border-radius: 16px;
+    background: ta.has-hover ? Theme.card-hi : Theme.card;
+    border-width: fs.has-focus ? Theme.focus-width : 1px;
+    border-color: fs.has-focus ? Theme.lilac : Theme.line;
+    accessible-role: button;
+    accessible-label: j.title + ", " + @tr("on {}’s desk · making it now", pip-name);
+    accessible-action-default => { root.clicked(); }
+    row := HorizontalLayout {
+        padding: 10px; padding-left: 14px; padding-right: 14px; spacing: 10px;
+        Text { text: "📝"; font-size: 20px; vertical-alignment: center; accessible-role: none; }
+        VerticalLayout {
+            alignment: center;
+            Text { text: j.title; font-size: 14px; font-weight: 800; color: Theme.text; accessible-role: none; }
+            Text { text: @tr("on {}’s desk · making it now", root.pip-name); font-size: 12px; color: Theme.muted; accessible-role: none; }
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+}

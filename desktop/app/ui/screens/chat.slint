@@ -1,204 +1,500 @@
-// Chat: the reference feature (app/src/features/chat.rs drives it through ChatStore). Messages,
-// "Pip is thinking", Markdown replies, the composer (Return sends, Shift-Return a new line), what
-// she typed put back if sending fails, side chats.
+// Chat (client/src/screens/Chat.tsx, with App.tsx's chat bits): app/src/features/chat.rs drives it
+// through ChatStore (chat-store.slint). Messages with day marks and the session notice, Pip's
+// Markdown replies and the cards under them, "Pip is thinking", the "…" menu (side chat from
+// here), the context chip and quick prompts, "/" commands and their cards, sharing a document or
+// photo, the composer (Return sends, Shift-Return a new line), the docked side chats, the side
+// chat's bar with its language, and one quiet status line for screen readers.
 
 import { Theme } from "../theme.slint";
 import { ScrollView } from "std-widgets.slint";
-import { KButton, ButtonKind, IconButton } from "../components/button.slint";
-import { Heading, Small, ListRow } from "../components/bits.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
 import { MarkdownView, MdRow } from "../components/markdown.slint";
 import { PipFace } from "../components/pip-face.slint";
+import { ChatStore, ChatMessage, ThreadItem, LessonPiece, SlashItem, CmdRow } from "chat-store.slint";
+import { ChangeCardView, ReportCard, CharacterCardView, JobCardView, XButton, Chip, ChatCard, SourceChip } from "chat-cards.slint";
+import { SideChatsDock, ReadingDialog } from "side-chats.slint";
 
-export struct ChatMessage {
-    id: int,
-    mine: bool,
-    /// Sent, waiting for the turn (shown greyed).
-    pending: bool,
-    rows: [MdRow],
-    plain: string,
-    time: string,
+export { ChatStore, ChatMessage, ThreadItem }
+
+/// The web's .roundbtn (50px circle): +, the mic, send.
+component RoundButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> send: false;
+    in property <bool> enabled: true;
+    in property <length> glyph-size: 21px;
+    in property <bool> expanded: false;
+    callback clicked;
+    width: 50px; height: 50px;
+    border-radius: 25px;
+    background: send ? (enabled ? (ta.has-hover ? Theme.lilac-soft : Theme.lilac) : Theme.lilac.with-alpha(0.5)) : ta.has-hover ? Theme.card-hi : Theme.card;
+    border-width: send ? 0px : 1px;
+    border-color: Theme.line;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-expandable: !send;
+    accessible-expanded: expanded;
+    accessible-action-default => { if (enabled) { root.clicked(); } }
+    Text { text: root.glyph; font-size: root.glyph-size; font-weight: 900; color: root.send ? Theme.ink : Theme.text-2; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { enabled: root.enabled; key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px; border-radius: self.height / 2; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
 }
 
-export struct ThreadItem {
-    id: int,
-    title: string,
-    last: string,
-    badge: string,
-}
-
-export global ChatStore {
-    in property <[ChatMessage]> messages;
-    in property <bool> loaded;
-    in property <bool> busy;
-    in property <string> error;
-    in-out property <string> draft;
-    in property <string> pip-name: "Pip";
-    in property <string> look: "buddy";
-    in property <string> thread-title: "Chat";
-    in property <int> thread: 1;
-    in property <[ThreadItem]> threads;
-    in-out property <bool> show-threads;
-    /// Bumped when the list should scroll to the newest message.
-    in property <int> scroll-tick;
-    callback send(string);
-    callback dismiss-error();
-    callback open-link(string);
-    callback pick-thread(int);
-    callback new-thread();
-    callback split(int);
-    callback refresh-threads();
-    callback open-help();
-}
-
-component Bubble inherits HorizontalLayout {
-    in property <ChatMessage> m;
-    in property <string> look;
-    in property <string> pip-name;
-    callback open-link(string);
-    callback split(int);
-    alignment: m.mine ? end : start;
-    spacing: 10px;
-    if !m.mine: PipFace { width: 34px; height: 34px; look: root.look; reduce-motion: Theme.reduce-motion; accessible-role: none; }
-    Rectangle {
-        max-width: 620px;
-        background: m.mine ? Theme.plum.darker(0.1) : Theme.card;
-        opacity: m.pending ? 0.6 : 1;
-        border-radius: 18px;
-        border-width: m.mine ? 0 : 1px;
-        border-color: Theme.line-soft;
-        accessible-role: list-item;
-        accessible-label: (m.mine ? @tr("You: ") : root.pip-name + ": ") + m.plain;
-        VerticalLayout {
-            padding: 12px; padding-left: 16px; padding-right: 16px;
-            spacing: 4px;
-            if m.mine: Text {
-                text: m.plain;
-                color: Theme.text;
-                font-family: Theme.sans; font-size: Theme.body;
-                wrap: word-wrap;
-                accessible-role: none;
-            }
-            if !m.mine: MarkdownView { rows: m.rows; open-link(u) => { root.open-link(u); } }
+/// A practice-chat reply: hints shown (or one tap away), gentle tweaks, phrases to save as cards.
+component Lesson inherits VerticalLayout {
+    in property <int> msg;
+    in property <[LessonPiece]> pieces;
+    spacing: 6px;
+    for p in pieces: HorizontalLayout {
+        alignment: start;
+        if p.kind == "text": Text { text: p.text; font-size: 15.5px; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; }
+        if p.kind == "hint" && (ChatStore.hints || p.done != ""): Text { text: p.text; font-size: 13.5px; font-italic: true; color: Theme.muted; wrap: word-wrap; horizontal-stretch: 1; }
+        if p.kind == "hint" && !ChatStore.hints && p.done == "": Chip {
+            text: "EN"; label: @tr("Show the English hint");
+            height-min: 26px; font-size: 11.5px;
+            clicked => { ChatStore.reveal-hint(root.msg, p.index); }
+        }
+        if p.kind == "fix": Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 10px;
+            background: #d9a3e01f;
             HorizontalLayout {
-                alignment: end;
-                spacing: 8px;
-                if !m.mine && m.id > 0: KButton {
-                    text: @tr("Side chat"); label: @tr("Start a side chat from this message");
-                    kind: ButtonKind.ghost; small: true;
-                    clicked => { root.split(m.id); }
-                }
-                Small { text: m.pending ? @tr("Sending…") : m.time; vertical-alignment: center; }
+                padding: 6px; padding-left: 10px; padding-right: 10px;
+                Text { text: @tr("One tweak: {} → {}", p.a, p.b) + (p.why != "" ? " · " + p.why : ""); font-size: 13.5px; color: Theme.text-2; wrap: word-wrap; }
+            }
+        }
+        if p.kind == "save": Chip {
+            text: p.done != "" ? "✓ " + p.a + " · " + p.done : "+ " + p.a + "  (" + p.b + ")";
+            label: p.done != "" ? p.a + ", " + p.done : @tr("Save {} as a card", p.a);
+            enabled: p.done == "";
+            height-min: 32px; font-size: 13px;
+            clicked => { ChatStore.save-phrase(root.msg, p.index); }
+        }
+    }
+}
+
+component Bubble inherits VerticalLayout {
+    in property <ChatMessage> m;
+    in property <length> list-width;
+    spacing: 8px;
+    if m.day != "": Text { text: m.day; font-size: 12px; font-weight: 800; color: Theme.faint; horizontal-alignment: center; accessible-role: text; }
+    HorizontalLayout {
+        alignment: m.mine ? end : start;
+        spacing: 4px;
+        if m.mine && m.id > 0: VerticalLayout {
+            alignment: center;
+            more1 := XButton { glyph: "…"; glyph-size: 16px; size: 32px; label: @tr("More for this message"); ink: ChatStore.picked == root.m.id ? Theme.lilac-soft : Theme.faint; clicked => { ChatStore.picked = ChatStore.picked == root.m.id ? 0 : root.m.id; } }
+        }
+        Rectangle {
+            max-width: min(560px, root.list-width * 0.84);
+            horizontal-stretch: 0;
+            min-width: 20px;
+            background: m.mine ? Theme.lilac : Theme.card;
+            opacity: m.pending ? 0.6 : 1;
+            border-top-left-radius: 20px;
+            border-top-right-radius: 20px;
+            border-bottom-right-radius: m.mine ? 6px : 20px;
+            border-bottom-left-radius: m.mine ? 20px : 6px;
+            border-width: m.mine ? 0 : 1px;
+            border-color: Theme.line;
+            accessible-role: list-item;
+            accessible-label: (m.mine ? @tr("You: ") : ChatStore.pip-name + ": ") + m.plain;
+            VerticalLayout {
+                padding: 11px; padding-left: 15px; padding-right: 15px;
+                if m.lesson.length == 0: MarkdownView { rows: m.rows; ink: m.mine ? Theme.ink : Theme.text; open-link(u) => { ChatStore.open-link(u); } }
+                if m.lesson.length > 0: Lesson { msg: m.id; pieces: m.lesson; }
+            }
+            TouchArea {
+                // A tap on the bubble opens its menu (links inside still work: they're above this).
+                enabled: m.id > 0;
+                clicked => { ChatStore.picked = ChatStore.picked == root.m.id ? 0 : root.m.id; }
+            }
+        }
+        if !m.mine && m.id > 0: VerticalLayout {
+            alignment: center;
+            XButton { glyph: "…"; glyph-size: 16px; size: 32px; label: @tr("More for this message"); ink: ChatStore.picked == root.m.id ? Theme.lilac-soft : Theme.faint; clicked => { ChatStore.picked = ChatStore.picked == root.m.id ? 0 : root.m.id; } }
+        }
+    }
+    if ChatStore.picked == m.id && m.id > 0: HorizontalLayout {
+        alignment: m.mine ? end : start;
+        padding-left: 4px; padding-right: 4px;
+        Chip { text: "⑂  " + @tr("Side chat from here"); label: @tr("Side chat from here"); height-min: 36px; font-size: 13px; clicked => { ChatStore.picked = 0; ChatStore.split(root.m.id); } }
+    }
+    if m.report != "": HorizontalLayout { alignment: start; ReportCard { pip-name: ChatStore.pip-name; parent-label: ChatStore.parent-label; parent-text: root.m.report; } }
+    for c in m.characters: HorizontalLayout { alignment: start; CharacterCardView { c: c; open(id) => { ChatStore.open-character(id); } } }
+    for c in m.cards: HorizontalLayout { alignment: start; ChangeCardView { c: c; act(id, what) => { ChatStore.card-act(id, c.kind, what); } } }
+    if m.sources.length > 0: HorizontalLayout {
+        alignment: start; spacing: 6px;
+        accessible-role: list;
+        accessible-label: @tr("Where this came from");
+        for s in m.sources: Chip {
+            text: "🧭 " + (s.title != "" ? s.title : s.host) + "  " + s.host;
+            label: @tr("{}, {} (opens in {}’s browser on the desk)", s.title, s.host, ChatStore.pip-name);
+            height-min: 34px; font-size: 13px;
+            clicked => { ChatStore.open-source(s.url); }
+        }
+    }
+    for j in m.jobs: HorizontalLayout { alignment: start; JobCardView { j: j; pip-name: ChatStore.pip-name; clicked => { ChatStore.go("desk"); } } }
+}
+
+component Thinking inherits HorizontalLayout {
+    alignment: start;
+    Rectangle {
+        width: 70px; height: 44px;
+        background: Theme.card;
+        border-top-left-radius: 20px; border-top-right-radius: 20px; border-bottom-right-radius: 20px; border-bottom-left-radius: 6px;
+        border-width: 1px; border-color: Theme.line;
+        accessible-role: image;
+        accessible-label: @tr("{} is thinking", ChatStore.pip-name);
+        HorizontalLayout {
+            alignment: center; spacing: 4px;
+            for i in [0, 1, 2]: Rectangle {
+                y: (parent.height - self.height) / 2 - (Theme.reduce-motion ? 0px : 3px * max(0, Math.sin(animation-tick() / 1.2s * 360deg - i * 45deg)));
+                width: 7px; height: 7px; border-radius: 3.5px;
+                background: Theme.lilac;
+                opacity: Theme.reduce-motion ? 0.9 : 0.5 + 0.5 * max(0, Math.sin(animation-tick() / 1.2s * 360deg - i * 45deg));
             }
         }
     }
 }
 
-component Thinking inherits HorizontalLayout {
-    in property <string> look;
-    in property <string> pip-name;
-    alignment: start;
-    spacing: 10px;
-    accessible-role: text;
-    accessible-label: @tr("{} is thinking", pip-name);
-    accessible-live-region: polite;
-    PipFace { width: 34px; height: 34px; look: root.look; mood: "thinking"; reduce-motion: Theme.reduce-motion; accessible-role: none; }
+/// The web's .notice: a soft dashed-looking box in the middle.
+component Notice inherits HorizontalLayout {
+    in property <string> words;
+    in property <bool> ember: false;
+    alignment: center;
     Rectangle {
-        width: 74px; height: 40px;
-        background: Theme.card;
-        border-radius: 18px;
+        max-width: 520px;
+        border-radius: 14px;
+        background: #d9a3e014;
+        border-width: 1px;
+        border-color: root.ember ? Theme.ember : Theme.line;
+        accessible-role: text;
+        accessible-label: root.words;
         HorizontalLayout {
-            alignment: center; spacing: 6px;
-            for i in [0, 1, 2]: Rectangle {
-                y: (parent.height - self.height) / 2;
-                width: 8px; height: 8px; border-radius: 4px;
-                background: Theme.lilac;
-                opacity: Theme.reduce-motion ? 0.9 : 0.35 + 0.65 * abs(Math.sin(animation-tick() / 1s * 180deg + i * 50deg));
+            padding: 10px; padding-left: 14px; padding-right: 14px;
+            Text { text: root.words; font-size: 13px; color: Theme.muted; wrap: word-wrap; horizontal-alignment: center; accessible-role: none; }
+        }
+    }
+}
+
+/// The side chat's language (the web's <select>): English or a language she's learning.
+component LangPicker inherits Rectangle {
+    min-width: lbl.preferred-width + 40px;
+    height: 32px;
+    border-radius: 10px;
+    background: ta.has-hover ? Theme.card-hi : Theme.card;
+    border-width: fs.has-focus ? Theme.focus-width : 1.5px;
+    border-color: fs.has-focus ? Theme.lilac : Theme.field-line;
+    property <string> current: ChatStore.thread-lang;
+    accessible-role: button;
+    accessible-label: @tr("Language for this side chat");
+    accessible-value: lbl.text;
+    accessible-action-default => { popup.show(); }
+    lbl := Text {
+        x: 10px;
+        text: root.current == "" ? @tr("English") : ChatStore.thread-lang-native;
+        font-size: 14px; font-weight: 700; color: Theme.text;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    Text { x: parent.width - 20px; text: "▾"; font-size: 12px; color: Theme.faint; vertical-alignment: center; accessible-role: none; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); popup.show(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return || e.text == Key.DownArrow) { popup.show(); return accept; } reject } }
+    popup := PopupWindow {
+        x: 0; y: root.height + 4px;
+        width: max(root.width, 160px);
+        Rectangle {
+            background: Theme.card;
+            border-radius: 12px;
+            border-width: 1px; border-color: Theme.line;
+            drop-shadow-blur: 20px; drop-shadow-color: #00000080;
+            VerticalLayout {
+                padding: 4px;
+                Rectangle {
+                    height: 34px; border-radius: 8px;
+                    background: e.has-hover || root.current == "" ? Theme.card-hi : transparent;
+                    accessible-role: list-item; accessible-label: @tr("English");
+                    Text { x: 10px; text: @tr("English"); font-size: 14px; color: Theme.text; vertical-alignment: center; }
+                    e := TouchArea { clicked => { ChatStore.set-thread-lang(""); } }
+                }
+                for l in ChatStore.langs: Rectangle {
+                    height: 34px; border-radius: 8px;
+                    background: o.has-hover || root.current == l.code ? Theme.card-hi : transparent;
+                    accessible-role: list-item; accessible-label: l.native;
+                    Text { x: 10px; text: l.native; font-size: 14px; color: Theme.text; vertical-alignment: center; }
+                    o := TouchArea { clicked => { ChatStore.set-thread-lang(l.code); } }
+                }
             }
         }
     }
 }
 
 component Composer inherits Rectangle {
-    callback send(string);
-    in property <bool> busy;
-    in property <string> pip-name;
     forward-focus: input;
     public function focus-input() { input.focus(); }
-    min-height: max(52px, input.preferred-height + 22px);
-    background: Theme.card-2;
-    border-radius: 22px;
-    border-width: input.has-focus ? 2px : 1px;
-    border-color: input.has-focus ? Theme.lilac : Theme.field-line;
-    HorizontalLayout {
-        padding: 6px; padding-left: 18px; spacing: 8px;
-        FocusScope {
-            // Return sends; Shift-Return makes a new line.
-            capture-key-pressed(e) => {
-                if (e.text == Key.Return && !e.modifiers.shift) {
-                    root.send(ChatStore.draft);
-                    return accept;
+    property <bool> can-send: !ChatStore.busy && ChatStore.uploading == "" && (ChatStore.draft != "" || ChatStore.file-name != "");
+    min-height: row.preferred-height;
+    accessible-role: groupbox;
+    Rectangle { y: 0; height: 1px; background: Theme.line-soft; }
+    row := HorizontalLayout {
+        padding: 12px; padding-left: 16px; padding-right: 16px; padding-bottom: 14px;
+        spacing: 10px;
+        alignment: stretch;
+        box := Rectangle {
+            horizontal-stretch: 1;
+            height: clamp(input.preferred-height + 26px, 50px, 220px);
+            border-radius: 26px;
+            background: Theme.card;
+            border-width: 1.5px;
+            border-color: input.has-focus || ChatStore.dragging ? Theme.lilac : Theme.field-line;
+            FocusScope {
+                x: 18px; width: parent.width - 36px;
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                capture-key-pressed(e) => {
+                    if (ChatStore.slash.length > 0) {
+                        if (e.text == Key.DownArrow) { ChatStore.slash-pick = Math.mod(ChatStore.slash-pick + 1, ChatStore.slash.length); return accept; }
+                        if (e.text == Key.UpArrow) { ChatStore.slash-pick = Math.mod(ChatStore.slash-pick + ChatStore.slash.length - 1, ChatStore.slash.length); return accept; }
+                        if (e.text == Key.Tab) { ChatStore.slash-choose(ChatStore.slash-pick, false); return accept; }
+                        if (e.text == Key.Return && !e.modifiers.shift) { ChatStore.slash-choose(ChatStore.slash-pick, true); return accept; }
+                        if (e.text == Key.Escape) { ChatStore.draft = ""; ChatStore.edited(""); return accept; }
+                    }
+                    if (e.text == Key.Escape && (ChatStore.card-cmd != "" || ChatStore.attach-open)) {
+                        ChatStore.attach-open = false; ChatStore.close-card(); return accept;
+                    }
+                    // Return sends; Shift-Return makes a new line.
+                    if (e.text == Key.Return && !e.modifiers.shift) {
+                        ChatStore.send(ChatStore.draft);
+                        return accept;
+                    }
+                    reject
                 }
-                reject
-            }
-            focus-on-click: false;
-            focus-on-tab-navigation: false;
-            input := TextInput {
-                y: (parent.height - self.height) / 2;
-                text <=> ChatStore.draft;
-                single-line: false;
-                wrap: word-wrap;
-                font-family: Theme.sans; font-size: Theme.body;
-                color: Theme.text;
-                selection-background-color: Theme.plum;
-                accessible-label: @tr("Message {}", root.pip-name);
-                accessible-placeholder-text: @tr("Message {}…", root.pip-name);
-            }
-            if ChatStore.draft == "" && !input.has-focus: Text {
-                width: parent.width;
-                horizontal-alignment: left;
-                text: @tr("Message {}…", root.pip-name);
-                color: Theme.faint;
-                font-family: Theme.sans; font-size: Theme.body;
-                vertical-alignment: center;
-                accessible-role: none;
+                input := TextInput {
+                    y: 13px;
+                    height: parent.height - 26px;
+                    text <=> ChatStore.draft;
+                    single-line: false;
+                    wrap: word-wrap;
+                    font-size: 16px;
+                    color: Theme.text;
+                    selection-background-color: Theme.plum;
+                    accessible-label: @tr("Message {}", ChatStore.pip-name);
+                    accessible-placeholder-text: @tr("Message {}…", ChatStore.pip-name);
+                    edited => { ChatStore.edited(self.text); }
+                }
+                if ChatStore.draft == "": Text {
+                    y: 13px;
+                    width: parent.width;
+                    text: @tr("Message {}…", ChatStore.pip-name);
+                    color: Theme.faint;
+                    font-size: 16px;
+                    accessible-role: none;
+                }
             }
         }
         VerticalLayout {
             alignment: end;
-            KButton {
-                text: @tr("Send");
-                label: @tr("Send message");
-                enabled: !root.busy && ChatStore.draft != "";
-                clicked => { root.send(ChatStore.draft); }
+            RoundButton { glyph: "+"; glyph-size: 26px; label: @tr("Show {} a document or photo", ChatStore.pip-name); expanded: ChatStore.attach-open; clicked => { ChatStore.close-card(); ChatStore.attach-open = !ChatStore.attach-open; } }
+        }
+        VerticalLayout {
+            alignment: end;
+            RoundButton { glyph: "🎙"; glyph-size: 19px; label: @tr("Talk instead"); clicked => { ChatStore.go("talk"); } }
+        }
+        VerticalLayout {
+            alignment: end;
+            RoundButton { glyph: "↑"; glyph-size: 22px; send: true; label: @tr("Send"); enabled: root.can-send; clicked => { ChatStore.send(ChatStore.draft); } }
+        }
+    }
+}
+
+/// Floats above the composer: a built-in's card (.cmdpop).
+component CommandCard inherits Rectangle {
+    max-width: 560px;
+    border-radius: 18px;
+    background: Theme.card;
+    border-width: 1px; border-color: Theme.line;
+    drop-shadow-blur: 40px; drop-shadow-color: #00000073; drop-shadow-offset-y: -14px;
+    accessible-role: groupbox;
+    accessible-label: ChatStore.card-title;
+    VerticalLayout {
+        padding: 14px; padding-left: 16px; padding-right: 16px; spacing: 10px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: ChatStore.card-glyph; font-size: 14px; color: Theme.text; vertical-alignment: center; accessible-role: none; }
+            Rectangle {
+                width: tag.preferred-width + 16px; height: 22px; border-radius: 6px; background: #d9a3e024;
+                y: (parent.height - self.height) / 2;
+                tag := Text { text: "/" + ChatStore.card-cmd; font-family: "Menlo"; font-size: 12.5px; font-weight: 700; color: Theme.lilac; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+            }
+            Text { text: ChatStore.card-title; font-size: 13px; font-weight: 900; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+            XButton { size: 32px; glyph-size: 13px; label: @tr("Close"); clicked => { ChatStore.close-card(); } }
+        }
+        if ChatStore.card-energy: HorizontalLayout {
+            spacing: 12px;
+            Text { text: ChatStore.card-energy-mode == "full" ? "🔥" : ChatStore.card-energy-mode == "low" ? "🔋" : "🌙"; font-size: 28px; vertical-alignment: center; accessible-role: none; }
+            VerticalLayout {
+                spacing: 6px; horizontal-stretch: 1;
+                accessible-role: text;
+                accessible-label: ChatStore.card-energy-title + ", " + ChatStore.card-energy-pct + ". " + ChatStore.card-energy-sub;
+                HorizontalLayout {
+                    Text { text: ChatStore.card-energy-title; font-size: 16px; font-weight: 800; color: Theme.text; horizontal-stretch: 1; accessible-role: none; }
+                    Text { text: ChatStore.card-energy-pct; font-size: 12px; font-weight: 800; color: Theme.lilac-soft; accessible-role: none; }
+                }
+                Rectangle {
+                    height: 10px; border-radius: 5px; background: Theme.card-hi;
+                    Rectangle {
+                        x: 0; height: parent.height; border-radius: 5px;
+                        width: parent.width * clamp(ChatStore.card-energy-percent, 0, 100) / 100;
+                        background: ChatStore.card-energy-mode == "full" ? @linear-gradient(90deg, Theme.lilac 0%, Theme.ember-2 100%) : ChatStore.card-energy-mode == "low" ? Theme.ember : Theme.plum;
+                    }
+                }
+                Text { text: ChatStore.card-energy-sub; font-size: 12.5px; color: Theme.text-3; wrap: word-wrap; accessible-role: none; }
+            }
+        }
+        if ChatStore.card-rows.length > 0: ScrollView {
+            max-height: 300px;
+            min-height: min(300px, rows.preferred-height);
+            rows := VerticalLayout {
+                spacing: 6px;
+                for r in ChatStore.card-rows: HorizontalLayout {
+                    spacing: 8px;
+                    if r.tag != "" && r.tag != "💡": Rectangle {
+                        width: rt.preferred-width + 16px; height: 22px; border-radius: 6px; background: #d9a3e024;
+                        rt := Text { text: r.tag; font-family: "Menlo"; font-size: 12.5px; font-weight: 700; color: Theme.lilac; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                    if r.tag == "💡": Text { text: r.tag; font-size: 14px; vertical-alignment: center; }
+                    if r.title != "": Text { text: r.title; font-size: 14px; font-weight: 800; color: Theme.text; vertical-alignment: center; horizontal-stretch: r.text == "" ? 1 : 0; }
+                    if r.text != "": Text { text: r.text; font-size: 13px; color: r.title == "" && r.tag == "" ? Theme.text : Theme.faint; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                    if r.pill != "": Rectangle {
+                        width: pt.preferred-width + 16px; height: 22px; border-radius: 11px;
+                        background: r.pill-act ? #f5964629 : #d9a3e024;
+                        pt := Text { text: r.pill; font-size: 12px; font-weight: 800; color: r.pill-act ? Theme.ember-2 : Theme.lilac; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+            }
+        }
+        if ChatStore.card-text != "": Text { text: ChatStore.card-text; font-size: 13.5px; color: Theme.text-2; wrap: word-wrap; }
+        if ChatStore.card-button != "": KButton { text: ChatStore.card-button; kind: ButtonKind.secondary; small: true; clicked => { ChatStore.card-button-clicked(); } }
+        Text { text: @tr("Only you see this. {} wasn’t asked, so no energy was used.", ChatStore.pip-name); font-size: 12.5px; color: Theme.faint; wrap: word-wrap; }
+    }
+}
+
+/// The "/" menu (.slashmenu): built-ins, then the grown-up's skills.
+component SlashMenu inherits Rectangle {
+    border-radius: 16px;
+    background: Theme.card;
+    border-width: 1px; border-color: Theme.line;
+    drop-shadow-blur: 30px; drop-shadow-color: #00000059; drop-shadow-offset-y: -10px;
+    accessible-role: list;
+    accessible-label: @tr("Commands");
+    height: min(320px, msglist.preferred-height + 12px);
+    sv := ScrollView {
+        msglist := VerticalLayout {
+            padding: 6px; spacing: 2px;
+            for k[i] in ChatStore.slash: VerticalLayout {
+                if k.head != "": Text { text: k.head; font-size: 11px; font-weight: 900; letter-spacing: 0.7px; color: Theme.faint; accessible-role: none; }
+                Rectangle {
+                    border-radius: 10px;
+                    background: i == ChatStore.slash-pick || ta.has-hover ? Theme.card-hi : transparent;
+                    accessible-role: list-item;
+                    accessible-label: "/" + k.cmd + ", " + k.name + ", " + k.desc;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: i == ChatStore.slash-pick;
+                    accessible-action-default => { ChatStore.slash-choose(i, false); }
+                    HorizontalLayout {
+                        padding: 8px; padding-left: 10px; padding-right: 10px; spacing: 10px;
+                        Text { width: 18px; text: k.glyph; font-size: 14px; color: Theme.text-2; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                        Rectangle {
+                            width: ct.preferred-width + 16px; height: 22px; border-radius: 6px; background: #d9a3e024;
+                            y: (parent.height - self.height) / 2;
+                            ct := Text { text: "/" + k.cmd; font-family: "Menlo"; font-size: 12.5px; font-weight: 700; color: Theme.lilac; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                        }
+                        Text { text: k.name; font-size: 14px; font-weight: 800; color: Theme.text; vertical-alignment: center; accessible-role: none; }
+                        Text { text: " · " + k.desc; font-size: 12.5px; color: Theme.faint; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-role: none; }
+                    }
+                    ta := TouchArea { mouse-cursor: pointer; clicked => { ChatStore.slash-choose(i, false); } }
+                }
             }
         }
     }
 }
 
-component Threads inherits Rectangle {
-    width: 240px;
-    background: Theme.aside;
-    border-width: 1px;
-    border-color: Theme.line-soft;
-    accessible-role: list;
-    accessible-label: @tr("Side chats");
+/// "Show Pip something" (.attachpop): a document, or a photo when photos are on.
+component AttachMenu inherits Rectangle {
+    width: 420px;
+    border-radius: 18px;
+    background: Theme.card;
+    border-width: 1px; border-color: Theme.line;
+    drop-shadow-blur: 40px; drop-shadow-color: #00000073; drop-shadow-offset-y: -14px;
+    accessible-role: groupbox;
+    accessible-label: @tr("Share something");
     VerticalLayout {
-        padding: 12px; spacing: 8px;
+        padding: 14px; padding-left: 16px; padding-right: 16px; spacing: 10px;
         HorizontalLayout {
-            Heading { text: @tr("Side chats"); level: 3; vertical-alignment: center; }
-            IconButton { glyph: "+"; label: @tr("New side chat"); clicked => { ChatStore.new-thread(); } }
+            Text { text: @tr("Show {} something", ChatStore.pip-name); font-size: 14px; font-weight: 800; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+            XButton { size: 32px; glyph-size: 13px; label: @tr("Close"); clicked => { ChatStore.attach-open = false; } }
         }
-        ScrollView {
-            VerticalLayout {
-                spacing: 4px;
-                for t in ChatStore.threads: ListRow {
-                    title: (t.badge != "" ? t.badge + " " : "") + t.title;
-                    subtitle: t.last;
-                    selected: t.id == ChatStore.thread;
-                    clicked => { ChatStore.pick-thread(t.id); }
+        for o[i] in [
+            { glyph: "📄", title: @tr("A document"), text: @tr("PDF, Word, OpenDocument, RTF, text, Markdown, CSV or a web page. {} reads the words.", ChatStore.pip-name), on: true },
+            { glyph: "📷", title: @tr("A photo"), text: ChatStore.images-on ? @tr("JPEG, PNG, WebP, GIF or an iPhone photo (HEIC). Each one is checked for safety first.") : ChatStore.images-reason, on: ChatStore.images-on },
+        ]: Rectangle {
+            border-radius: 14px;
+            border-width: ofs.has-focus ? Theme.focus-width : 1px;
+            border-color: ofs.has-focus ? Theme.lilac : Theme.line;
+            background: ota.has-hover ? Theme.card-hi : transparent;
+            opacity: o.on ? 1 : 0.6;
+            accessible-role: button;
+            accessible-label: o.title + ". " + o.text;
+            accessible-enabled: o.on;
+            accessible-action-default => { if (i == 0) { ChatStore.pick-document(); } else { ChatStore.pick-photo(); } }
+            HorizontalLayout {
+                padding: 10px; padding-left: 12px; padding-right: 12px; spacing: 12px;
+                Text { text: o.glyph; font-size: 18px; accessible-role: none; }
+                VerticalLayout {
+                    spacing: 2px; horizontal-stretch: 1;
+                    Text { text: o.title; font-size: 15px; font-weight: 800; color: Theme.text; accessible-role: none; }
+                    Text { text: o.text; font-size: 12.5px; color: Theme.faint; wrap: word-wrap; accessible-role: none; }
+                }
+            }
+            ota := TouchArea { mouse-cursor: o.on ? pointer : default; clicked => { if (i == 0) { ChatStore.pick-document(); } else { ChatStore.pick-photo(); } } }
+            ofs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { if (i == 0) { ChatStore.pick-document(); } else { ChatStore.pick-photo(); } return accept; } reject } }
+        }
+    }
+}
+
+/// The chip above the composer: what's shared with the next message, or on its way.
+component FileChip inherits Rectangle {
+    border-radius: 16px;
+    background: Theme.card;
+    border-width: 1px; border-color: Theme.line;
+    accessible-role: text;
+    accessible-live-region: polite;
+    accessible-label: ChatStore.uploading != "" ? ChatStore.uploading + @tr(", reading it…") : ChatStore.file-name;
+    HorizontalLayout {
+        padding: 8px; padding-left: 14px; padding-right: 10px; spacing: 8px;
+        Text { text: ChatStore.uploading != "" ? "⏳" : ChatStore.file-image ? "🖼" : "📄"; font-size: 15px; vertical-alignment: center; accessible-role: none; }
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 1;
+            HorizontalLayout {
+                Text { text: ChatStore.uploading != "" ? ChatStore.uploading : (ChatStore.file-image ? "🖼️ " : "📄 ") + ChatStore.file-name; font-size: 14px; font-weight: 800; color: Theme.text; overflow: elide; accessible-role: none; }
+                if ChatStore.uploading != "": Text { text: @tr(" · reading it…"); font-size: 12.5px; color: Theme.faint; accessible-role: none; }
+                if ChatStore.uploading == "" && ChatStore.file-truncated: Text { text: @tr(" · {} will read the first part", ChatStore.pip-name); font-size: 12.5px; color: Theme.faint; accessible-role: none; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if ChatStore.uploading != "": Rectangle {
+                height: 4px; border-radius: 2px; background: Theme.line;
+                Rectangle {
+                    height: 100%; border-radius: 2px; background: Theme.lilac;
+                    width: parent.width * 0.35;
+                    x: Theme.reduce-motion ? 0px : (parent.width - self.width) * (0.5 + 0.5 * Math.sin(animation-tick() / 1.6s * 360deg));
                 }
             }
         }
+        if ChatStore.uploading != "": XButton { size: 32px; glyph-size: 13px; label: @tr("Stop sending the file"); clicked => { ChatStore.stop-upload(); } }
+        if ChatStore.uploading == "": XButton { size: 32px; glyph-size: 13px; label: ChatStore.file-image ? @tr("Remove the photo") : @tr("Remove the document"); clicked => { ChatStore.remove-file(); } }
     }
 }
 
@@ -210,59 +506,140 @@ export component ChatScreen inherits Rectangle {
     }
     property <int> tick: ChatStore.scroll-tick;
     changed tick => { root.scroll-to-end(); }
+    // The status line for screen readers: only the newest reply, or what went wrong.
+    Text { x: -10000px; width: 1px; height: 1px; text: ChatStore.announce; accessible-role: text; accessible-label: ChatStore.announce; accessible-live-region: polite; }
     HorizontalLayout {
-        if ChatStore.show-threads: Threads {}
-        VerticalLayout {
-            padding: 18px; padding-top: 10px;
-            spacing: 10px;
-            HorizontalLayout {
-                spacing: 8px;
-                IconButton {
-                    glyph: "≡"; label: ChatStore.show-threads ? @tr("Hide side chats") : @tr("Show side chats");
-                    on: ChatStore.show-threads;
-                    clicked => { ChatStore.show-threads = !ChatStore.show-threads; if (ChatStore.show-threads) { ChatStore.refresh-threads(); } }
-                }
-                Heading { text: ChatStore.thread-title; level: 2; vertical-alignment: center; }
-                if ChatStore.thread != 1: KButton { text: @tr("Back to main chat"); kind: ButtonKind.ghost; small: true; clicked => { ChatStore.pick-thread(1); } }
-            }
-            scroller := ScrollView {
-                vertical-stretch: 1;
-                accessible-role: list;
-                accessible-label: @tr("Messages");
-                VerticalLayout {
-                    padding: 4px;
-                    spacing: 14px;
-                    alignment: end;
-                    if ChatStore.loaded && ChatStore.messages.length == 0 && !ChatStore.busy: Small {
-                        text: @tr("Say hi to {}!", ChatStore.pip-name);
-                        horizontal-alignment: center;
+        if ChatStore.show-threads: SideChatsDock {}
+        main := Rectangle {
+            horizontal-stretch: 1;
+            col := VerticalLayout {
+                // The top bar: side chats (when the dock is closed), Pip, and Call.
+                Rectangle {
+                    height: 76px;
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line-soft; }
+                    HorizontalLayout {
+                        padding-left: 16px; padding-right: 16px;
+                        HorizontalLayout {
+                            horizontal-stretch: 1; alignment: start;
+                            if !ChatStore.show-threads: VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 40px; height: 40px; border-radius: 20px;
+                                    background: Theme.card; border-width: 1px; border-color: Theme.line;
+                                    XButton { size: 40px; glyph: "🗨"; glyph-size: 18px; ink: ChatStore.thread != 1 ? Theme.lilac : Theme.text-2; label: @tr("Show side chats"); clicked => { ChatStore.show-threads = true; ChatStore.dock-changed(true); } }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 60px; height: 60px; border-radius: 30px;
+                                background: Theme.card-hi;
+                                border-width: 2px; border-color: Theme.lilac.with-alpha(0.6);
+                                accessible-role: button;
+                                accessible-label: @tr("Open {}’s profile", ChatStore.pip-name);
+                                accessible-action-default => { ChatStore.go("desk"); }
+                                PipFace { width: 44px; height: 44px; look: ChatStore.look; mood: ChatStore.mood; reduce-motion: Theme.reduce-motion; accessible-role: none; }
+                                TouchArea { mouse-cursor: pointer; clicked => { ChatStore.go("desk"); } }
+                            }
+                        }
+                        HorizontalLayout {
+                            horizontal-stretch: 1; alignment: end;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 44px; height: 44px; border-radius: 22px;
+                                    background: cta.has-hover ? Theme.lilac-soft : Theme.lilac;
+                                    accessible-role: button;
+                                    accessible-label: @tr("Call {}", ChatStore.pip-name);
+                                    accessible-action-default => { ChatStore.go("talk"); }
+                                    Text { text: "📞"; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                                    cta := TouchArea { mouse-cursor: pointer; clicked => { ChatStore.go("talk"); } }
+                                }
+                            }
+                        }
                     }
-                    if !ChatStore.loaded: Small { text: @tr("Loading…"); horizontal-alignment: center; }
-                    for m in ChatStore.messages: Bubble {
-                        m: m; look: ChatStore.look; pip-name: ChatStore.pip-name;
-                        open-link(u) => { ChatStore.open-link(u); }
-                        split(id) => { ChatStore.split(id); }
+                }
+                // A side chat's bar: its name and its language.
+                if ChatStore.thread != 1: Rectangle {
+                    height: 50px;
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line-soft; }
+                    HorizontalLayout {
+                        padding-left: 16px; padding-right: 16px; spacing: 10px;
+                        alignment: start;
+                        Text { text: "🗨"; font-size: 16px; color: Theme.text-2; vertical-alignment: center; accessible-role: none; }
+                        Text { text: ChatStore.thread-title; font-size: 14px; font-weight: 800; color: Theme.text-2; vertical-alignment: center; }
+                        VerticalLayout { alignment: center; LangPicker {} }
                     }
-                    if ChatStore.busy: Thinking { look: ChatStore.look; pip-name: ChatStore.pip-name; }
                 }
-            }
-            if ChatStore.error != "": Rectangle {
-                background: Theme.card-hi;
-                border-radius: 12px;
-                accessible-role: text;
-                accessible-label: ChatStore.error;
-                accessible-live-region: assertive;
-                HorizontalLayout {
-                    padding: 10px; spacing: 10px;
-                    Text { text: ChatStore.error; color: Theme.ember-2; wrap: word-wrap; font-family: Theme.sans; font-size: Theme.body; vertical-alignment: center; accessible-role: none; }
-                    KButton { text: @tr("OK"); kind: ButtonKind.ghost; small: true; clicked => { ChatStore.dismiss-error(); } }
+                scroller := ScrollView {
+                    vertical-stretch: 1;
+                    accessible-role: list;
+                    accessible-label: @tr("Messages");
+                    msglist := VerticalLayout {
+                        padding: 18px; padding-bottom: 12px;
+                        spacing: 10px;
+                        alignment: end;
+                        if ChatStore.notice: Notice { words: @tr("I’m {}, an AI, not a person. I live on your family’s home server. Our everyday chats stay between us; if something worries me, I’ll tell you first before I tell {}.", ChatStore.pip-name, ChatStore.parent-label); }
+                        if !ChatStore.loaded && ChatStore.error == "": Text { text: "…"; font-size: 12px; font-weight: 800; color: Theme.faint; horizontal-alignment: center; }
+                        for m in ChatStore.messages: Bubble { m: m; list-width: scroller.visible-width - 36px; }
+                        if ChatStore.busy: Thinking {}
+                        if ChatStore.error != "": Notice { words: ChatStore.error; ember: true; }
+                    }
                 }
+                if ChatStore.has-context: HorizontalLayout {
+                    padding-left: 16px; padding-top: 6px; alignment: start;
+                    Rectangle {
+                        border-radius: 999px;
+                        background: Theme.card-hi;
+                        border-width: 1px; border-color: Theme.line;
+                        HorizontalLayout {
+                            padding: 4px; padding-left: 12px; padding-right: 6px; spacing: 8px;
+                            Text { text: ChatStore.context-glyph + " " + ChatStore.context-label; font-size: 13.5px; font-weight: 800; color: Theme.text; vertical-alignment: center; }
+                            if ChatStore.context-coursework: Text { text: @tr("tutor only"); font-size: 12.5px; color: Theme.ember; vertical-alignment: center; }
+                            if ChatStore.context-language: VerticalLayout { alignment: center; Chip { text: @tr("English hints"); on: ChatStore.hints; height-min: 32px; font-size: 13px; clicked => { ChatStore.toggle-hints(); } } }
+                            XButton { size: 32px; glyph-size: 14px; label: @tr("Back to everyday chat"); clicked => { ChatStore.clear-context(); } }
+                        }
+                    }
+                }
+                if ChatStore.context-coursework: HorizontalLayout {
+                    padding-left: 16px; padding-right: 16px; padding-top: 6px;
+                    Notice { words: @tr("Coursework: I’ll explain, ask questions and give feedback, but I won’t write or make any of it. Tell your teacher about any AI help; this chat goes in your help log."); }
+                }
+                if ChatStore.quick.length > 0: HorizontalLayout {
+                    padding-left: 16px; padding-right: 16px; padding-top: 8px; spacing: 8px;
+                    alignment: start;
+                    for q in ChatStore.quick: Chip { text: q.glyph + " " + q.text; label: q.text; height-min: 36px; font-size: 13px; clicked => { ChatStore.send(q.text); } }
+                }
+                if ChatStore.uploading != "" || ChatStore.file-name != "": HorizontalLayout {
+                    padding-left: 16px; padding-right: 16px; padding-top: 8px;
+                    FileChip {}
+                }
+                composer := Composer {}
             }
-            composer := Composer {
-                busy: ChatStore.busy;
-                pip-name: ChatStore.pip-name;
-                send(t) => { ChatStore.send(t); }
+            // Floating above the composer: a "/" command's card, the slash menu, or the share menu.
+            if ChatStore.slash.length > 0: SlashMenu {
+                x: 16px; width: parent.width - 32px;
+                y: composer.y - self.height + 6px;
+            }
+            if ChatStore.slash.length == 0 && ChatStore.card-cmd != "": CommandCard {
+                x: 16px; width: min(560px, parent.width - 32px);
+                y: composer.y - self.preferred-height + 6px;
+                height: self.preferred-height;
+            }
+            if ChatStore.attach-open: AttachMenu {
+                x: parent.width - self.width - 16px;
+                y: composer.y - self.preferred-height + 6px;
+                height: self.preferred-height;
+            }
+            // A file held over the window.
+            if ChatStore.dragging: Rectangle {
+                x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
+                border-radius: 16px;
+                border-width: 2px; border-color: Theme.lilac;
+                background: #d9a3e00f;
             }
         }
     }
+    if ChatStore.reading-title != "": ReadingDialog {}
 }
