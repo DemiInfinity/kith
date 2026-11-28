@@ -238,6 +238,8 @@ Building for Apple silicon fetches ONNX Runtime's prebuilt library once (the `or
 its maintainers' CDN), for Pip's Mac voice; it's linked into the app. The Kokoro model itself is never in the app (see
 "Pip and the Mac").
 
+The shell's Rust tests run with `cargo test` in `mac/src-tauri` (CI runs them on a macOS runner on every push).
+
 For a quick run while working on the shell, use `cargo tauri dev` from the same folder. To see where each page goes
 (window or browser), start the app with `KITH_DEBUG=1`. It logs origins only, never paths or query strings, since
 sign-in URLs carry one-time codes and handoff ids:

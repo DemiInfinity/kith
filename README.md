@@ -152,10 +152,15 @@ To look around without a sign-in provider, set `KITH_DEV_LOGIN=true` in `.env`. 
 
 ```bash
 npm install
-npm test          # server, desk and client tests
+npm test          # server, desk, egress, client and connect tests
 npm run typecheck
+npm run lint      # Biome (biome.jsonc); formatting isn't checked yet
 npm run build
+(cd mac/src-tauri && cargo test)   # the Mac app's Rust tests (macOS, with Rust installed)
 ```
+
+CI (`.github/workflows/ci.yml`) runs all of these on every push and pull request, plus
+`npm audit --omit=dev --audit-level=high`; the Rust tests run on a macOS runner.
 
 Kith needs Node 22.13 or newer (it uses the built-in `node:sqlite`). `npm run dev` gives hot reload (Vite on :5173, the server on :8787). `scripts/dev-local.sh` runs the desk and server with dev sign-in, without Docker.
 

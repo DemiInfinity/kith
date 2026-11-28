@@ -8,7 +8,7 @@
 import type { DB } from "../db.js";
 import { config } from "../config.js";
 import { loadParentSettings, loadProfile } from "../settings.js";
-import { DEFAULT_SOUL, safeguards, type PromptCtx, coreRules, fixedCore } from "./prompt.js";
+import { DEFAULT_SOUL, type PromptCtx, coreRules, fixedCore } from "./prompt.js";
 import { listMemories } from "./memory.js";
 import { loadRolling } from "./context.js";
 
