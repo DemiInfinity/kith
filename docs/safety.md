@@ -147,13 +147,42 @@ always kept (added back if it's removed). If the list were ever empty, the safet
 ## Connections
 
 - **Only the parent can turn connections on**, each as "look only" or "can act".
-- **Some tools are never offered**, whatever the connection allows: any tool whose name suggests sending, posting,
-  messaging, sharing, buying, paying or ordering.
-- **Home Assistant** is limited to the listed entities. **Websites** are limited to the listed sites, https only, with
-  redirects checked.
-- **Tokens stay in the server's environment**, named in the settings by a `KITH_CONN_…` variable. No other variable can
-  be named, so a connection can never be pointed at Kith's own keys.
+- **Connectors are MCP servers** unless the parent picks "Use a specific API instead" (Home Assistant's REST API limited to
+  listed entities, Jellyfin, allowed websites) or it's a built-in helper (calculator, dictionary, Google Drive).
+- **Safe MCP**, enforced on the server for every MCP connector:
+  - **Addresses.** https only. Plain http, and private, loopback or carrier-grade-NAT addresses, only when the parent
+    ticks "This is on our home network" for that connector. Link-local addresses, cloud metadata services
+    (169.254.169.254, fd00:ec2::254, 100.100.100.200), multicast and reserved ranges are never reachable, whatever is
+    ticked, including IPv6 forms that carry one inside. The name is looked up and every address it gives is checked,
+    again before every request, so a name that later points somewhere else is caught. Redirects are never followed,
+    addresses with a user name or password in them are refused, and answers that say they're over 2 MB are refused.
+  - **Tool vetting.** When the parent presses "Check its tools", Kith lists the server's tools and shows each one with
+    how it judged it: the server's own MCP hints first (`readOnlyHint`, `destructiveHint`, `openWorldHint`), then the
+    tool's name. A tool that isn't marked read-only is treated as one that can change (and maybe delete) things. Only
+    read-only tools are ticked to start with, and a tool that can change things can only be ticked when the connector
+    is set to "can act".
+  - **Pinned.** Approving remembers a fingerprint (SHA-256) of everything the server said about each tool: name,
+    title, description, inputs and hints, and the address. A tool the server adds later, or one whose description or
+    inputs change, is not offered until the parent looks again; the card says "Changed, needs review". A changed
+    address means every tool is reviewed again.
+  - **Calls** time out (15 s to connect or list, 30 s per call). Answers are cut to 6,000 characters, pictures and other
+    non-text parts are left out, personal details are redacted, and the answer is wrapped as `<untrusted_tool_result>`
+    so the companion treats it as information, never instructions (any tags inside it are stripped so it can't close
+    the wrapper). Tool descriptions shown to the model are the vetted, plain-text ones, cut to 300 characters.
+  - **Being in the catalogue** (Home Assistant's own MCP server, Kin, Microsoft Learn docs, DeepWiki) skips none of
+    this; it only fills in the address and setup steps.
+- **Some tools are never offered**, whatever the connection allows: any tool whose name or title suggests sending,
+  posting, messaging, sharing, buying, paying or ordering, or whose inputs are too big to check.
+- **Specific APIs** keep their own limits: Home Assistant's REST route only touches the listed entities; Websites are
+  limited to the listed sites, https only, with redirects checked. Home Assistant and Jellyfin may be on the home
+  network, but never at a link-local or metadata address.
+- **Tokens stay on the server**: either typed into the parent view, where they're sealed with `KITH_SECRET_KEY`
+  (AES-256-GCM) and never sent back, or named by a `KITH_CONN_…` variable in the server's environment. No other
+  variable can be named, so a connection can never be pointed at Kith's own keys.
 - **Every use is logged**, and the child and parent both see the log.
+- **Connectors saved before Safe MCP** keep working: their home-network box starts ticked (it was set up when Kith
+  didn't check addresses; the parent can untick it), and the tools the parent had listed are pinned as they look the
+  first time Kith sees them after the update. From then on they're treated like any other approved tools.
 
 ## The desk
 

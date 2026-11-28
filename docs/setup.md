@@ -161,20 +161,35 @@ Reports that fail are retried every few minutes for a week.
 
 ## 7. Connections (parent-approved, all off by default)
 
-Set these up in the parent view › Settings › Connections. Tokens go in `.env` under the variable name shown there (for
-example `KITH_CONN_HA_TOKEN`); the parent view never stores them.
+Set these up in the parent view › Connectors. A connector is an **MCP server** unless you choose "Use a specific API
+instead". For an MCP server:
 
-- **Bedroom lights (Home Assistant)**:
-  - URL `http://homeassistant.local:8123`.
-  - List only the child's room entities, e.g. `light.bedroom`.
-  - Use a token from a separate, non-admin HA user.
-  - Kith uses HA's REST API rather than its MCP server, because the MCP server exposes everything exposed to Assist and
-    can't be narrowed to one room.
+1. Add it: "An MCP server" for any server, or one from the short catalogue (Home Assistant, Kin, Microsoft Learn docs,
+   DeepWiki), which fills in the address and shows the setup steps.
+2. Put in its address. It must be `https://`, unless it's at home: then tick **This is on our home network**, which also
+   allows plain `http://` to a home address. Kith never connects to link-local or cloud metadata addresses.
+3. Give it a token, if it needs one: paste it into the token box (it's sealed on the server with `KITH_SECRET_KEY` and
+   never shown again), or under Advanced name a `KITH_CONN_…` variable from `.env`. Advanced also has the header the
+   token goes in (default `Authorization: Bearer …`) and the transport (automatic: Streamable HTTP, then the older SSE).
+4. Press **Check its tools**. Each tool is shown as "look only" or "can act", with why. Read-only tools are ticked;
+   tools that can change things need the connector set to "can act"; anything that could send, post, share or buy is
+   never allowed. Press **Approve**: that saves the connector and pins exactly what each tool looks like.
+5. Switch it on. If the server later adds or changes a tool, the card says "Changed, needs review" and that tool isn't
+   used until you check and approve again.
+
+- **Home Assistant (MCP, the default for new setups)**:
+  - In Home Assistant add the **Model Context Protocol Server** integration. The address is
+    `http://homeassistant.local:8123/api/mcp` (tick "This is on our home network"), or your https address.
+  - It offers whatever is exposed to Assist (Settings › Voice assistants › Expose), so expose only the child's room.
+  - Use a long-lived token from a separate, non-admin HA user.
+  - `GetLiveContext` (reading device states) is a good first tool. Turning things on and off needs "can act".
+- **Home Assistant (specific API)**: under "Use a specific API instead". It uses HA's REST API and only ever touches the
+  entities you list, e.g. `light.bedroom`, whatever is exposed to Assist. Connectors set up this way before keep working.
 - **Kin**:
-  - The MCP endpoint URL and its token.
-  - List the tools to allow, e.g. `get_today, list_events, list_chores, list_reminders`. Add `add_reminder` and set
-    "can act" if the child may add their own reminders.
-- **Jellyfin**:
+  - Kin's MCP address and its token.
+  - Check its tools and approve, e.g. `get_today`, `list_events`, `list_chores`, `list_reminders`. Add `add_reminder` and
+    set "can act" if the child may add their own reminders.
+- **Jellyfin** (specific API):
   - The URL and an API key.
   - "Can act" plus a user id lets the companion make playlists.
 - **Calculator / dictionary**: homework helpers.
