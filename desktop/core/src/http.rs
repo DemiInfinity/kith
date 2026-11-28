@@ -75,7 +75,15 @@ fn slow(path: &str) -> bool {
 }
 
 pub fn timeout_for(path: &str, method: &str) -> Duration {
-    if method != "GET" && slow(path) { Duration::from_secs(60) } else { Duration::from_secs(15) }
+    let p = path.split('?').next().unwrap_or("");
+    // An app build for the parent's App updates can be hundreds of MB.
+    if method == "POST" && p == "/api/parent/updates/upload" {
+        return Duration::from_secs(600);
+    }
+    // The parent's connectors and voice check wait on other servers (MCP servers, the registry, Wyoming).
+    let slow_get = method == "GET" && matches!(p, "/api/parent/connections/status" | "/api/parent/connections/registry" | "/api/parent/voice");
+    let slow_parent = method != "GET" && (p == "/api/parent/connections/inspect" || p == "/api/parent/connections/approve");
+    if (method != "GET" && slow(path)) || slow_get || slow_parent { Duration::from_secs(60) } else { Duration::from_secs(15) }
 }
 
 /// What to send.
@@ -84,6 +92,8 @@ pub enum Body<'a> {
     Json(Value),
     /// Audio, a file: sent as it is with this Content-Type.
     Raw(&'a [u8], &'a str),
+    /// The same, with extra headers (an app update's X-Kith-Signature).
+    RawWith(&'a [u8], &'a str, &'a [(&'a str, String)]),
 }
 
 /// A plain answer: the status, its Content-Type and the bytes.
@@ -224,6 +234,13 @@ impl Client {
                     Body::None => rb.header("Content-Type", "application/json").send("{}"),
                     Body::Json(v) => rb.header("Content-Type", "application/json").send(v.to_string()),
                     Body::Raw(b, ct) => rb.header("Content-Type", *ct).send(*b),
+                    Body::RawWith(b, ct, extra) => {
+                        let mut rb = rb.header("Content-Type", *ct);
+                        for (k, v) in extra.iter() {
+                            rb = rb.header(*k, v);
+                        }
+                        rb.send(*b)
+                    }
                 }
             }
         };
