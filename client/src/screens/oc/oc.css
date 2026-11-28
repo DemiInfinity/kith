@@ -1,0 +1,29 @@
+/* The OC workshop's interview, sheet, world and history. Everything here is .oc-* so it can't reach
+   other screens. Phones (360–430 px) first; wider screens get more columns. */
+
+/* ── "you wrote N%" and the credit on each field ────────────────────────────────────────── */
+.oc-wrote { display: inline-flex; align-items: center; min-height: 28px; padding: 0 12px; border-radius: 999px; background: var(--gradient); color: var(--ink); font-size: 0.8125rem; font-weight: 900; white-space: nowrap; }
+.oc-credit { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.6875rem; font-weight: 900; letter-spacing: 0.02em; background: rgba(231,180,238,0.14); color: var(--lilac-soft); white-space: nowrap; }
+.oc-credit.pip { background: rgba(156,194,232,0.16); color: var(--cool); }
+.oc-credit.both { background: rgba(247,160,85,0.14); color: var(--ember-2); }
+
+/* ── The interview's card stack ─────────────────────────────────────────────────────────── */
+.oc-iv { gap: 12px; }
+.oc-iv-stack { position: relative; padding-bottom: 12px; }
+.oc-iv-stack::before, .oc-iv-stack::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 6px; height: 40px; border-radius: 22px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-soft); z-index: 0; }
+.oc-iv-stack::after { left: 28px; right: 28px; bottom: 0; opacity: 0.6; }
+.oc-iv-card { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 22px; background: var(--card-hi); box-shadow: inset 0 0 0 1px var(--line), 0 10px 24px rgba(0,0,0,0.25); animation: ocCardIn 0.25s ease-out; }
+.oc-iv-card h3 { margin: 0; font-family: var(--serif); font-size: 1.25rem; font-weight: 600; line-height: 1.25; }
+.oc-iv-done { align-items: center; text-align: center; }
+@keyframes ocCardIn { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+.oc-ideas { gap: 8px; }
+.oc-idea { height: auto; min-height: 40px; padding: 8px 14px; text-align: left; line-height: 1.3; white-space: normal; max-width: 100%; }
+.oc-idea.ask { color: var(--lilac-soft); border-style: dashed; }
+.oc-idea.mine { border-style: dashed; }
+.oc-ghostwrap { position: relative; }
+.oc-answer { position: relative; z-index: 1; background: transparent; font-size: max(16px, 1rem); }
+.oc-ghostwrap::before { content: ""; position: absolute; inset: 0; border-radius: 16px; background: var(--card); z-index: 0; }
+.oc-ghost { position: absolute; inset: 0; z-index: 1; padding: 11.5px 17.5px; font-size: max(16px, 1rem); line-height: 1.5; color: var(--faint); font-style: italic; pointer-events: none; overflow: hidden; white-space: pre-wrap; }
+.oc-ghostbar { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 16px; border: 1px dashed var(--line); }
+.oc-iv-nav { display: flex; justify-content: space-between; gap: 10px; }
+@media (prefers-reduced-motion: reduce) { .oc-iv-card { animation: none; } }

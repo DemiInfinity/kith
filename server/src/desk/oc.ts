@@ -16,6 +16,14 @@ export const OC_TRAITS = ["kind", "brave", "shy", "funny", "clever", "curious", 
 
 export const RELATIONSHIPS = ["friend", "best friend", "rival", "family", "mentor", "teammate", "nemesis", "pet", "sidekick"] as const;
 
+/**
+ * The written fields the guided interview asks about. For each, `pipText` keeps the last idea of
+ * the companion's she took, so the sheet can credit every part (her words or the companion's) and
+ * show how much she wrote herself.
+ */
+export const CREDIT_FIELDS = ["species", "look", "personality", "powers", "likes", "dislikes", "catchphrase", "backstory", "themeSong"] as const;
+export type CreditField = (typeof CREDIT_FIELDS)[number];
+
 export const Sheet = z.object({
   name: z.string().trim().min(1).max(40),
   icon: z.string().max(8).default("⭐"),
@@ -41,6 +49,8 @@ export const Sheet = z.object({
   model: Look.optional(),
   /** A small round picture of them, made in the browser from the 3D look. */
   thumb: pngDataUrl(THUMB_MAX_BYTES).optional(),
+  /** Per field: the companion's idea she accepted (what's left of it in the field is the companion's share). */
+  pipText: z.partialRecord(z.enum(CREDIT_FIELDS), z.string().max(1200)).optional(),
 });
 export type Sheet = z.infer<typeof Sheet>;
 

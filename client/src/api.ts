@@ -8,6 +8,7 @@ import { createApi, type OcTrait, type RequestOpts } from "@kith/core";
 import { appHint } from "./lib/appHint";
 import { announceToldGrownUp } from "./lib/worry";
 import type { Look as Look3D } from "./pip3d/look";
+import type { CreditField } from "./lib/authorship";
 
 export { ApiError, OFFLINE_WORDS, timeoutFor, isAbort } from "@kith/core";
 
@@ -44,6 +45,8 @@ export interface Sheet {
   model?: Look3D;
   /** A small PNG data URL, made in the browser from the 3D look. */
   thumb?: string;
+  /** Per written field: the companion's idea she took (see lib/authorship). */
+  pipText?: Partial<Record<CreditField, string>>;
 }
 /** What "Describe" gives back. */
 export interface Described { look: Look3D; understood: string[]; notYet: string[]; refused: boolean; source: "claude" | "words" }

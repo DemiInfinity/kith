@@ -1,0 +1,63 @@
+// More of the OC workshop: the guided interview's ideas. The companion's calls here are priced on
+// the desk budget, like the rest of the workshop's making, and every word it suggests gets the same
+// output check as chat before she sees it. What she types is checked like anywhere outside chat (a
+// worry is reported, she's told first); romance and personal details are turned down.
+
+import type { FastifyInstance, FastifyReply } from "fastify";
+import { config } from "./config.js";
+import { childName, requireRole } from "./auth.js";
+import { callJson, OfflineError } from "./llm.js";
+import { screenInput } from "./reporting/outside.js";
+import { IDEAS_SCHEMA, IDEAS_SYSTEM, IdeasBody, ideasInput, ideasPrompt, QUESTIONS, safeIdeas } from "./desk/ocInterview.js";
+import { z } from "zod";
+import type { AppDeps } from "./routes.js";
+
+const COSY = "Let's keep it cosy and friendly: no romance or grown-up stuff.";
+const ROMANCE_WORDS = /\b(girlfriend|boyfriend|crush|dating|in love)\b/i;
+const child = requireRole("child");
+
+export function registerOc(app: FastifyInstance, d: AppDeps) {
+  const { db, llm, safety, studio } = d;
+
+  /** Her words, checked before anything is asked of the model. */
+  const okText = async (reply: FastifyReply, text: string, where: string) => {
+    const ok = await screenInput({ db, reporters: d.reporters, safety, childName: childName(db) }, reply, text, where, {
+      categories: ["sexual", "romance", "personal_info"],
+      message: (bad) => (bad.includes("personal_info") ? "Leave out personal details like your address or school." : COSY),
+    });
+    if (ok && ROMANCE_WORDS.test(text)) { reply.code(422).send({ error: COSY }); return false; }
+    return ok;
+  };
+
+  /** A small JSON call on the desk budget. Null (and a reply sent) when it can't run. */
+  async function deskJson<T>(reply: FastifyReply, system: string, prompt: string, schema: Record<string, unknown>, parse: (v: unknown) => T, maxTokens = 1200): Promise<T | null> {
+    if (!llm.available) { reply.code(409).send({ error: "Ideas need the API key to be set up first. Your own ideas always work." }); return null; }
+    if (!studio.deskEnergy().canWork) { reply.code(409).send({ error: "The desk's energy for today is used up. It tops up tomorrow; your own ideas always work." }); return null; }
+    try {
+      return await callJson(llm, {
+        bucket: "desk", kind: "oc",
+        params: { model: config.anthropic.lowModel, max_tokens: maxTokens, output_config: { effort: "low" }, system, messages: [{ role: "user", content: prompt }] } as never,
+        schema, parse,
+      });
+    } catch (err) {
+      if (err instanceof OfflineError) { reply.code(503).send({ error: err.message }); return null; }
+      reply.code(502).send({ error: "I couldn't think of ideas just now. Try again in a moment, or use your own." });
+      return null;
+    }
+  }
+
+  // ── The guided interview ───────────────────────────────────────────────────────────────
+  app.get("/api/oc/interview", { preHandler: child }, async () => ({ questions: QUESTIONS }));
+
+  app.post("/api/oc/ideas", { preHandler: child, config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const b = IdeasBody.parse(req.body);
+    if (!(await okText(reply, ideasInput(b), "the OC interview"))) return;
+    const prompt = ideasPrompt(b);
+    const out = await deskJson(reply, IDEAS_SYSTEM, prompt, IDEAS_SCHEMA, (v) => z.object({ ideas: z.array(z.string()) }).parse(v));
+    if (!out) return;
+    const ideas = safeIdeas(b.field, out.ideas);
+    const check = ideas.length ? await safety.checkOutput(ideas.join("\n"), prompt.slice(0, 2000), "desk") : { ok: false };
+    if (!check.ok) return reply.code(422).send({ error: "I couldn't come up with ideas that are okay just now. Your own idea is the best one anyway!" });
+    return { ideas };
+  });
+}

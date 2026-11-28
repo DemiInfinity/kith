@@ -10,6 +10,8 @@ import { ago, DescribePanel, fileName, LookPanel, MakerStage, MakerTabs, MoodPan
 import { characterCard } from "../pip3d/card";
 import { ensureThumb } from "../pip3d/thumbs";
 import { refreshCharacters } from "../lib/characters";
+import { CreditTag, Interview, YouWrote } from "./oc/Interview";
+import type { CreditField } from "../lib/authorship";
 
 const EMPTY: Sheet = { name: "", icon: "⭐", look: "", personality: "", powers: "", backstory: "", likes: "", dislikes: "", palette: [], themeSong: "", relationships: [] };
 const REL = ["friend", "best friend", "rival", "family", "mentor", "teammate", "nemesis", "pet", "sidekick"];
@@ -27,7 +29,7 @@ function takePending(): number | null {
   return id;
 }
 
-type MakerTab = "story" | "describe" | "look" | "mood";
+type MakerTab = "interview" | "story" | "describe" | "look" | "mood";
 const thumbOk = (u?: string) => typeof u === "string" && u.startsWith("data:image/png;base64,");
 
 /** A round picture of a character: their saved thumbnail, or their icon until one is made. */
@@ -60,6 +62,7 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
   const [writing, setWriting] = useState(false);
   const [before, setBefore] = useState<string | null>(null);
   const set = (patch: Partial<Sheet>) => { setSheet((s) => ({ ...s, ...patch })); setDirty(true); };
+  const replaceSheet = (s: Sheet) => { setSheet(s); setDirty(true); };
   const setLook = (l: Look) => { setLookRaw(l); setDirty(true); };
   const title = sheet.name.trim() || "New character";
 
@@ -99,7 +102,9 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
         },
       });
       setBefore(was);
-      set({ backstory: r.text.slice(0, 1200) });
+      // The draft is the companion's idea: every word she changes after this counts as hers.
+      const text = r.text.slice(0, 1200);
+      setSheet((s) => ({ ...s, backstory: text, pipText: { ...(s.pipText ?? {}), backstory: text } })); setDirty(true);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -108,13 +113,14 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
   };
 
   const card = stage ? () => characterCard(stage, look, sheet.name, { ...sheet, traits: sheet.traits }) : undefined;
+  const credit = (k: string) => (["species", "catchphrase", "likes", "dislikes", "look", "personality", "powers"].includes(k) ? <> <CreditTag sheet={sheet} field={k as CreditField} companion={companion} /></> : null);
   const text = (k: "pronouns" | "age" | "species" | "catchphrase" | "likes" | "dislikes", label: string, max: number, placeholder: string) => (
-    <label className="field">{label}
+    <label className="field"><span>{label}{credit(k)}</span>
       <input className="input" value={(sheet[k] as string | undefined) ?? ""} maxLength={max} placeholder={placeholder} onChange={(e) => set({ [k]: e.target.value } as Partial<Sheet>)} />
     </label>
   );
   const long = (k: "look" | "personality" | "powers", label: string, placeholder: string) => (
-    <label className="field">{label}
+    <label className="field"><span>{label}{credit(k)}</span>
       <textarea className="textarea" value={sheet[k]} maxLength={400} placeholder={placeholder} onChange={(e) => set({ [k]: e.target.value } as Partial<Sheet>)} />
     </label>
   );
@@ -127,7 +133,7 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
         menu={<SnapMenu stage={stage} name={sheet.name} fallbackName="character" card={card} />} />
       <section className="mk-panel" aria-label={`${title}’s details`}>
         <MakerTabs label="Character sections" tab={tab} setTab={setTab}
-          tabs={[["story", "Story"], ["describe", "Describe"], ["look", "Look"], ["mood", "Mood"]]} />
+          tabs={[["interview", "Interview"], ["story", "Story"], ["describe", "Describe"], ["look", "Look"], ["mood", "Mood"]]} />
         <div className="mk-body" role="tabpanel">
           {tab === "story" && (
             <div className="mk-pane">
@@ -146,19 +152,19 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
                   return <button key={t} className={`chip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => set({ traits: on ? traits.filter((x) => x !== t) : [...traits, t] })}>{t}</button>;
                 })}
               </div>
-              <label className="field">BACKSTORY
+              <label className="field"><span>BACKSTORY <CreditTag sheet={sheet} field="backstory" companion={companion} /></span>
                 <textarea className="textarea" rows={6} value={sheet.backstory} maxLength={1200} placeholder="Where do they come from? What happened to them? What do they want?"
                   onChange={(e) => set({ backstory: e.target.value })} />
               </label>
               <div className="row" style={{ flexWrap: "wrap", alignItems: "center" }}>
                 <button className="btn ghost small" disabled={writing} onClick={helpWrite}><Icon name="sparkle" size={16} /> {writing ? "Writing…" : `Help me write it with ${companion}`}</button>
-                {before !== null && !writing && <button className="btn ghost small" onClick={() => { set({ backstory: before }); setBefore(null); }}>Put back what I had</button>}
+                {before !== null && !writing && <button className="btn ghost small" onClick={() => { setSheet((s) => { const pipText = { ...(s.pipText ?? {}) }; delete pipText.backstory; return { ...s, backstory: before, pipText }; }); setDirty(true); setBefore(null); }}>Put back what I had</button>}
                 <span className="small">{companion} suggests, you edit. It keeps stories kind.</span>
               </div>
               {long("powers", "POWERS OR TALENTS", "What can they do?")}
               {long("personality", "PERSONALITY, IN YOUR WORDS", "What are they like?")}
               {long("look", "LOOK NOTES", "Anything about how they look that the 3D parts can’t show")}
-              <label className="field">THEME SONG
+              <label className="field"><span>THEME SONG <CreditTag sheet={sheet} field="themeSong" companion={companion} /></span>
                 <input className="input" value={sheet.themeSong} maxLength={200} placeholder="An idea, or a song you love" onChange={(e) => set({ themeSong: e.target.value })} />
               </label>
               <div className="stack">
@@ -197,6 +203,7 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
               )}
             </div>
           )}
+          {tab === "interview" && <Interview sheet={sheet} setSheet={replaceSheet} companion={companion} onDone={() => setTab("story")} />}
           {tab === "describe" && <DescribePanel forWhat="oc" look={look} setLook={setLook} say={setSay} companion={companion} />}
           {tab === "look" && <LookPanel forWhat="oc" look={look} setLook={setLook} companion={companion} name={{ value: sheet.name, set: (v) => set({ name: v }) }} />}
           {tab === "mood" && <MoodPanel forWhat="oc" look={look} setLook={setLook} still={still} setStill={setStill} companion={companion} />}
@@ -204,6 +211,7 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
         {err && <span className="small mk-err" role="alert">{err}</span>}
         <div className="mk-foot">
           <span className="mk-status" role="status">{dirty ? "Not saved yet" : initial ? `Saved · ${ago(initial.updated)}` : ""}</span>
+          <YouWrote sheet={sheet} />
           {card && <button className="btn ghost" onClick={action(async () => savePng(await card(), fileName(sheet.name, "character", "card")), "make the card")}>Character card</button>}
           <button className="btn primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save character"}</button>
         </div>

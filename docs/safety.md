@@ -84,7 +84,10 @@ applied.
 model to pick from those lists only (its answer is checked again), and turns down romantic or grown-up looks before
 asking; when the model can't be used, simple word matching does the same. Pictures are made in the browser from the
 3D look and only accepted as small PNGs. "Help me write it" drafts a short, kind backstory and gets the output check
-before she sees it.
+before she sees it. The OC workshop's interview works the same way: what she has typed is checked first (a worry
+is reported), and its three ideas per question (on the desk budget) each go through the fixed rules and the sheet rules
+(no romance, nothing sexual, no personal details), then the output check, before she sees them. An idea only goes into
+her sheet when she takes it, and the sheet keeps which words were the companion's, so it can credit every part.
 
 **What the companion's tools would save waits for its reply.** Memories, reminders and other schedules, desk projects,
 OC sheets and world entries, language requests, Google proposals, and actions through the parent's connections or the

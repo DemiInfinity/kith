@@ -24,6 +24,7 @@ import { KIND_NAMES, SANDBOX_CSP, sandboxDocument, type Studio } from "./desk/st
 import { DeskError } from "./desk/deskClient.js";
 import { addWorld, deleteCharacter, deleteWorld, listCharacters, listWorld, saveCharacter, Sheet, sheetWords } from "./desk/oc.js";
 import { registerPip } from "./routes-pip.js";
+import { registerOc } from "./routes-oc.js";
 import { pipPictureVersion } from "./pip/look.js";
 import { createReport, deliverReport, listReports, type Reporter } from "./reporting/reporter.js";
 import { toolLog } from "./connections/connections.js";
@@ -600,6 +601,7 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
   app.delete("/api/oc/world/:id", { preHandler: child }, async (req) => ({ ok: deleteWorld(db, Number((req.params as { id: string }).id)) }));
 
   registerPip(app, d);
+  registerOc(app, d);
 
   // Hook for uploading the child's own drawings. Deliberately OFF: it stays disabled until a
   // child-safety image detector (e.g. Thorn Safer or IWF hash matching) is wired in here and
