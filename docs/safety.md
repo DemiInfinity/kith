@@ -171,6 +171,22 @@ always kept (added back if it's removed). If the list were ever empty, the safet
     the wrapper). Tool descriptions shown to the model are the vetted, plain-text ones, cut to 300 characters.
   - **Being in the catalogue** (Home Assistant's own MCP server, Kin, Microsoft Learn docs, DeepWiki) skips none of
     this; it only fills in the address and setup steps.
+  - **Find an MCP server** searches the public [MCP Registry](https://registry.modelcontextprotocol.io) (the same list
+    GitHub shows at github.com/mcp), through the Kith server, parent only. Every result is labelled "Community listing,
+    not checked by Kith". Only entries that are active, the latest version, and hosted (a Streamable HTTP or SSE
+    address over https) are shown. Servers that only come as a package to download and run (npm, PyPI, Docker, stdio)
+    are never offered: Kith only connects to hosted servers and never runs downloaded code. A listing whose name or
+    description points at payments, shopping, messaging, email, social posting, dating, gambling, adult content, or
+    crypto and trading is marked "Not suitable for a child's companion" and can't be added; so can't one that needs a
+    sign-in Kith can't do yet (OAuth: Kith only sends a token in a header) or more than one header. Picking a listing
+    only fills in the usual form (address, transport, the token header it declares) and notes the registry name and
+    version on the card. Everything after that is the same as any server: the address rules, "Check its tools",
+    read-only tools ticked first, never-allowed tools never offered, and the pin. Nothing is on until the parent
+    approves tools. The registry is asked through the same address rules as a connector (public https only, no
+    redirects, 2 MB at most), with a 10 s time limit; answers are kept for an hour, and if it can't be reached the page
+    says so (or shows the last answer it had).
+- **A server that answers "401"** when its tools are checked, with no token set, is shown as wanting a sign-in Kith
+  can't do yet, rather than a raw error.
 - **Some tools are never offered**, whatever the connection allows: any tool whose name or title suggests sending,
   posting, messaging, sharing, buying, paying or ordering, or whose inputs are too big to check.
 - **Specific APIs** keep their own limits: Home Assistant's REST route only touches the listed entities; Websites are

@@ -164,8 +164,15 @@ Reports that fail are retried every few minutes for a week.
 Set these up in the parent view › Connectors. A connector is an **MCP server** unless you choose "Use a specific API
 instead". For an MCP server:
 
-1. Add it: "An MCP server" for any server, or one from the short catalogue (Home Assistant, Kin, Microsoft Learn docs,
-   DeepWiki), which fills in the address and shows the setup steps.
+1. Add it: "An MCP server" for any server, one from the short **Suggested** list (Home Assistant, Kin, Microsoft Learn
+   docs, DeepWiki), which fills in the address and shows the setup steps, or **Find an MCP server**, which searches
+   the public MCP Registry (the list on github.com/mcp) by name. Registry results are community listings Kith hasn't
+   checked; each links to its github.com/mcp page and its website or source code. Only hosted servers (https,
+   Streamable HTTP or SSE) are shown, since Kith never runs downloaded code. Ones marked "Not suitable for a child's
+   companion" (payments, shopping, messaging, email, social posting, dating, gambling, adult, crypto and trading) or
+   "Needs a sign-in Kith can't do yet" can't be added. "Use this server" fills in the address, transport and token
+   header; the card notes the registry name and version. If the address has parts in `{ }`, fill those in. The
+   Kith server needs to reach `https://registry.modelcontextprotocol.io` for the search; answers are kept for an hour.
 2. Put in its address. It must be `https://`, unless it's at home: then tick **This is on our home network**, which also
    allows plain `http://` to a home address. Kith never connects to link-local or cloud metadata addresses.
 3. Give it a token, if it needs one: paste it into the token box (it's sealed on the server with `KITH_SECRET_KEY` and

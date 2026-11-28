@@ -9,7 +9,7 @@ import { usePoll } from "../lib/poll";
 import { isMacApp } from "../lib/native";
 import { parentStatusWords } from "../lib/worry";
 import { ParentHelp } from "./HelpCentre";
-import { AddConnector, isMcp, McpSettings, statusWords, type CatalogueEntry, type Connection, type ConnStatus, type TokenState } from "./ParentConnectors";
+import { AddConnector, isMcp, McpSettings, sourceWords, statusWords, type CatalogueEntry, type Connection, type ConnStatus, type TokenState } from "./ParentConnectors";
 import { AppUpdatesCard } from "../components/AppUpdates";
 
 // The desk is big (a whole little computer), so it loads the first time it's opened.
@@ -795,7 +795,7 @@ function SettingsForm({ initial, onSaved, onDirty, section = "settings", compani
               <Toggle label="" checked={c.enabled} onChange={(v) => setC(i, { enabled: v })} />
             </div>
             {(() => { const w = statusWords(c, connStatus[c.id]); return w && <span className="small" style={{ fontWeight: 800, color: w.warn ? "var(--ember)" : "var(--text-3)" }}>{w.text}</span>; })()}
-            <span className="small">{(c.preset && PRESET_HELP[c.preset]) || catalogue.find((e) => e.preset === c.preset)?.about || KIND_HELP[c.kind]}</span>
+            <span className="small">{sourceWords(c) || (c.preset && PRESET_HELP[c.preset]) || catalogue.find((e) => e.preset === c.preset)?.about || KIND_HELP[c.kind]}</span>
             <div className="chips" role="radiogroup" aria-label="What it may do">
               <button role="radio" aria-checked={c.level === "look"} className={`chip ${c.level === "look" ? "on" : ""}`} onClick={() => setC(i, { level: "look" })}><IL i="eye">Look only</IL></button>
               <button role="radio" aria-checked={c.level === "act"} className={`chip ${c.level === "act" ? "on" : ""}`} onClick={() => setC(i, { level: "act" })}><IL i="sparkle">Can act</IL></button>

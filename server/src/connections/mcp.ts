@@ -131,6 +131,7 @@ async function open(c: Connection, token: string, deps: McpDeps): Promise<Open> 
   } catch (err) {
     // The address rules apply to both; only fall back when the server may simply be an older one.
     if (/never connects|home network|http:\/\/ isn't|redirect|too big|Couldn't find/.test((err as Error).message)) throw err;
+    if (isUnauthorised(err)) throw err; // it answered, and wants a sign-in: SSE won't change that
     return attempt("sse");
   }
 }
@@ -190,7 +191,19 @@ export function compareWithPin(c: Connection, vetted: VettedTool[], pin: Pin | n
   };
 }
 
+/** The server answered "401 Unauthorised": it wants a token, or a sign-in. */
+export function isUnauthorised(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  return e?.code === 401 || /\b401\b|unauthori[sz]ed/i.test(String(e?.message ?? ""));
+}
+
+export const SIGN_IN_NEEDED = "It wants a sign-in Kith can't do yet. Kith only sends a token in a header (no OAuth sign-ins); if the server's instructions give you a token or API key, paste it into the token box and check again.";
+
 const plain = (err: unknown) => cleanText((err as Error)?.message ?? String(err), 240) || "It didn't answer.";
+const reachError = (db: DB, c: Connection, err: unknown) =>
+  isUnauthorised(err)
+    ? (tokenFor(db, c) ? "The server turned the token down (401). Check the token, and the header it goes in under Advanced." : SIGN_IN_NEEDED)
+    : `Couldn't reach it: ${plain(err)}`;
 
 export async function inspectMcp(db: DB, c: Connection, deps: McpDeps = {}): Promise<Inspection> {
   if (!c.url) return { ok: false, error: "Add the server's address first." };
@@ -203,7 +216,7 @@ export async function inspectMcp(db: DB, c: Connection, deps: McpDeps = {}): Pro
       await o.client.close().catch(() => undefined);
     }
   } catch (err) {
-    return { ok: false, error: `Couldn't reach it: ${plain(err)}` };
+    return { ok: false, error: reachError(db, c, err) };
   }
 }
 
@@ -219,7 +232,7 @@ export async function approveMcp(db: DB, c: Connection, names: string[], deps: M
     const o = await clientFor(db, c, deps, true);
     try { vetted = (await listAll(o.client)).map(vetTool); transport = o.transport; } finally { await o.client.close().catch(() => undefined); }
   } catch (err) {
-    return { ok: false, error: `Couldn't reach it: ${plain(err)}` };
+    return { ok: false, error: reachError(db, c, err) };
   }
   const byName = new Map(vetted.map((t) => [t.name, t]));
   const unknown = names.filter((n) => !byName.has(n));
