@@ -21,7 +21,12 @@ export interface StageOptions {
   maxFps?: number;
   /** Start with music playing (see setMusic). */
   music?: boolean;
+  /** Pip's room behind the character (see setRoom). */
+  room?: RoomSpec | null;
 }
+
+/** Pip's room: the light follows `hour` (default: the local clock); dim on Low power; up to two pictures on the wall (image URLs). */
+export interface RoomSpec { hour?: number; lowPower?: boolean; pictures?: string[] }
 
 /** One character on a stage (createStage().addActor). PipStage is a stage with one of these. */
 export interface Actor {
@@ -58,6 +63,7 @@ export interface Actor {
 
 export interface PipStage extends Actor {
   setStill(still: boolean): void;
+  setRoom(room: RoomSpec | null): void;
   setActive(active: boolean): void;
   /** Frees every GL resource and stops listening. The stage can't be used afterwards. */
   dispose(): void;
@@ -74,7 +80,9 @@ export interface StageWithActors {
   setView(view: { angle: ViewAngle } | null): void;
   setStill(still: boolean): void;
   setActive(active: boolean): void;
-  /** Where the top of an actor’s head is on screen, as fractions (x from the left, y from the top). */
+  setRoom(room: RoomSpec | null): void;
+  /** Where the top of an actor
+’s head is on screen, as fractions (x from the left, y from the top). */
   headOf(actor: Actor): { x: number; y: number } | null;
   /** The scene as the scene camera sees it, w × h, see-through by default (for drawing over a backdrop). */
   sceneSnapshot(w: number, h: number, clear?: boolean): HTMLCanvasElement;

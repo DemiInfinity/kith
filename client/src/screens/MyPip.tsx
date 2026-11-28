@@ -13,7 +13,23 @@ import { useMusic } from "../lib/music";
 
 type Tab = "describe" | "look" | "mood" | "chat";
 
-export function MyPip({ me, onSaved }: { me: Me; onSaved?: (p: Profile) => void }) {
+const ROOM_KEY = "kith-pip-room";
+/** Up to two comic panels from the desk, newest first, as pictures for the room's wall. */
+async function wallPictures(): Promise<string[]> {
+  try {
+    const d = await api<{ items: { id: string; kind: string; updatedAt: number }[] }>("/api/desk");
+    const panels = d.items.filter((i) => i.kind === "panel").sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 2);
+    const svgs = await Promise.all(panels.map((p) => api<{ content: string }>(`/api/desk/items/${encodeURIComponent(p.id)}`).then((r) => r.content).catch(() => "")));
+    // shown as an image (an SVG in an <img> can't run anything)
+    return svgs.filter((s) => s.startsWith("<svg")).map((s) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s)}`);
+  } catch { return []; }
+}
+
+export function MyPip({ me, onSaved, lowPower = false }: { me: Me; onSaved?: (p: Profile) => void; lowPower?: boolean }) {
+  const [roomOn, setRoomOn] = useState(() => { try { return localStorage.getItem(ROOM_KEY) !== "off"; } catch { return true; } });
+  const [pictures, setPictures] = useState<string[]>([]);
+  useEffect(() => { if (roomOn) void wallPictures().then(setPictures); }, [roomOn]);
+  const toggleRoom = () => setRoomOn((on) => { try { localStorage.setItem(ROOM_KEY, on ? "off" : "on"); } catch { /* fine */ } return !on; });
   const companion = me.profile.name;
   const [look, setLook] = useState<Look | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
@@ -86,6 +102,8 @@ export function MyPip({ me, onSaved }: { me: Me; onSaved?: (p: Profile) => void 
       <div className="mk-head"><h2 className="screen-title">My {companion}</h2><span className="hand">there’s only one {companion}: the friend you chat with. Make it look however you like.</span></div>
       <div className="maker">
         <MakerStage look={look} still={still} onStage={setStage} music={music} title={look.name || companion} say={say} fallback={fallback}
+          room={{ spec: roomOn ? { lowPower, pictures } : null, toggle: toggleRoom }}
+
           menu={<SnapMenu stage={stage} name={look.name || companion} fallbackName="pip" />} />
         <section className="mk-panel" aria-label={`Make your ${companion}`}>
           <MakerTabs label="Maker sections" tab={tab} setTab={setTab} tabs={[["describe", "Describe"], ["look", "Look"], ["mood", "Mood"], ["chat", "Chat picture"]]} />

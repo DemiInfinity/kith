@@ -325,7 +325,7 @@ function ChildApp({ me: initialMe }: { me: Me }) {
   let screen: React.ReactNode;
   if (path === "/talk") screen = energy ? <Talk me={me} energy={energy} go={go} leave={() => go(beforeTalk.current)} /> : <TalkLoading name={name} openHelp={openHelp} go={go} />;
   else if (path === "/oc") screen = <OC me={me} onTurn={onTurn} onMood={setMood} openHelp={openHelp} go={go} />;
-  else if (path === "/my-pip") screen = <MyPip me={me} onSaved={onSaved} />;
+  else if (path === "/my-pip") screen = <MyPip me={me} onSaved={onSaved} lowPower={energy?.mode === "low"} />;
   else if (path === "/scene") screen = <Scene me={me} />;
   else if (path === "/memory") screen = <Remembers me={me} onSaved={onSaved} />;
   else if (path === "/me") screen = <Personality me={me} onSaved={onSaved} go={go} />;

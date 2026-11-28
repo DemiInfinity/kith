@@ -20,6 +20,8 @@ import { DEFAULT_LOOK, PALETTES, SKIN, eyeColour, hairColour, musicWear, normali
 import { mergeRigid, mergedOutlineMaterial } from "./merge";
 import { faceStep, frameDelay, wakeAt } from "./frameBudget";
 import { drawDecal } from "./decal";
+import { makeRamp, SKIN_STEPS, TOON_STEPS, toonMat } from "./toon";
+import { createRoom } from "./room";
 import { SPRINGS, spring, squashStretch, stepSpring } from "./springs";
 import { isGesture } from "./reactions";
 
@@ -97,6 +99,25 @@ function relight() {
   key.intensity = allChibi ? 2.2 : 1.6; rim.intensity = allChibi ? 0 : 1.2; hemi.intensity = allChibi ? 1.1 : .5; hemi.groundColor.set(allChibi ? "#6a4a78" : "#2a1020");
   // a chibi next to a blob keeps its flat toon colours
   for (const a of actors) a.toneMapped(!allChibi && a.kind() !== "chibi");
+  // in Pip's room the light follows the clock (and dims on Low power)
+  const m = room?.mood;
+  key.color.set(m ? m.keyColour : "#FFFFFF");
+  if (m) { key.intensity *= m.key; rim.intensity *= m.key; hemi.intensity *= m.hemi; }
+}
+// ── Pip's room (room.js): built on first use, its light updated every ten minutes ──
+let room = null, roomTimer = 0, roomSpec = null, roomPics = "";
+function setRoom(spec) {
+  if (!spec) { if (room) { scene.remove(room.group); room.dispose(); room = null; } clearInterval(roomTimer); roomTimer = 0; roomSpec = null; roomPics = ""; relight(); poke(); return; }
+  roomSpec = spec;
+  if (!room) { room = createRoom(); scene.add(room.group); roomTimer = setInterval(() => { if (!room || !roomSpec) return; room.update(roomSpec.hour ?? new Date().getHours(), !!roomSpec.lowPower); relight(); invalidate(); }, 600_000); }
+  room.update(spec.hour ?? new Date().getHours(), !!spec.lowPower);
+  const pics = (spec.pictures ?? []).slice(0, 2), key = pics.join("|");
+  if (key !== roomPics) {
+    roomPics = key;
+    Promise.all(pics.map((src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; })))
+      .then((imgs) => { if (room && roomPics === key) { room.setPictures(imgs.filter(Boolean)); invalidate(); } });
+  }
+  relight(); poke();
 }
 function reframe() {
   if (!view && actors[0] && (opts.framing === "portrait" || opts.framing === "full")) frameBox = actors[0].framingBox(opts.framing);
@@ -155,6 +176,8 @@ function loopOnce() { const a = active, n = need; active = false; need = true; c
 function capture(boxFn, framing = "portrait", px = 1024, clear = false, size = null) {
   const w = size ? size[0] : px, h = size ? size[1] : framing === "full" ? Math.round(px * 1.25) : px;
   const pr = renderer.getPixelRatio(), pos = camera.position.clone(), quat = camera.quaternion.clone(), aspect = camera.aspect;
+  // pictures never include the room or its time-of-day light
+  const hadRoom = room; if (hadRoom) { hadRoom.group.visible = false; room = null; relight(); }
   loopOnce();
   const box = boxFn ? boxFn() : null;
   const shadows = actors.map(a => a.shadowShown(clear ? false : null)); // no floor shadow on a see-through picture
@@ -165,6 +188,8 @@ function capture(boxFn, framing = "portrait", px = 1024, clear = false, size = n
   if (!clear) { g.fillStyle = "#211520"; g.fillRect(0, 0, w, h); const r = g.createRadialGradient(w / 2, h * .42, 0, w / 2, h * .42, Math.max(w, h) * .7); r.addColorStop(0, "rgba(231,180,238,.30)"); r.addColorStop(1, "rgba(231,180,238,0)"); g.fillStyle = r; g.fillRect(0, 0, w, h); }
   g.drawImage(renderer.domElement, 0, 0, w, h);
   actors.forEach((a, i) => a.shadowShown(shadows[i]));
+  if (hadRoom) { room = hadRoom; hadRoom.group.visible = true; relight(); }
+
   renderer.setPixelRatio(pr); camera.position.copy(pos); camera.quaternion.copy(quat); camera.aspect = box ? 1 : aspect; resize(); invalidate();
   return out;
 }
@@ -186,6 +211,7 @@ function dispose() {
   canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointermove", onMove);
   canvas.removeEventListener("pointerup", onUp); canvas.removeEventListener("pointercancel", onUp);
   for (const a of actors.splice(0)) a.dispose();
+  clearInterval(roomTimer); room?.dispose(); room = null;
   if (scene.environment) scene.environment.dispose();
   pmrem.dispose(); renderer.dispose();
   try { renderer.forceContextLoss(); } catch { /* fine */ }
@@ -204,6 +230,8 @@ return {
   /** The scene camera: every actor in view, from a fixed angle ("front", "above", "below", "close", "wide"). Null: back to the single-character framing. */
   setView(v) { view = v ? { angle: ANGLES[v.angle] ? v.angle : "front" } : null; resize(); poke(); },
   setStill(s) { stillAll = !!s; for (const a of actors) a.setStillRaw(stillAll); poke(); },
+  /** Pip's room behind the characters: { hour?, lowPower?, pictures? } (image URLs), or null for none. */
+  setRoom,
   setActive(a) { active = !!a; poke(); },
   /** Where the top of an actor's head is on screen, as fractions (x from the left, y from the top). */
   headOf(api) {
@@ -454,25 +482,9 @@ const tails = {};
 
 // ── ANIME CHIBI v2: cel shading, outlines, layered anime eyes, tapered hair locks, mitten hands, props ──
 const chibiRoot = new THREE.Group(); chibiRoot.visible = false; root.add(chibiRoot);
-// Toon shading in three steps, the shadows hue-shifted towards purple (the way anime paints them)
-// rather than just darker; skin gets a softer, warmer ramp. The ramps are colours, so the toon
-// shader reads all three channels (toonMat), and a soft fresnel rim lights the edges.
-const ramp = (steps) => { const d = new Uint8Array(steps.flat().flatMap((v, i) => (i % 3 === 2 ? [v, 255] : [v]))); const t = new THREE.DataTexture(d, steps.length, 1, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
-const toonRamp = ramp([[104, 88, 150], [104, 88, 150], [196, 180, 222], [255, 252, 250]]);
-const skinRamp = ramp([[222, 186, 210], [222, 186, 210], [244, 228, 238], [255, 253, 250]]);
-const RIM = { color: new THREE.Color("#F6D2FF"), strength: .32, power: 3.2 };
-function toonMat(params) {
-  const m = new THREE.MeshToonMaterial(params);
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.rimColor = { value: RIM.color }; sh.uniforms.rimStrength = { value: RIM.strength };
-    sh.fragmentShader = sh.fragmentShader
-      .replace("texture2D( gradientMap, coord ).r", "texture2D( gradientMap, coord ).rgb")
-      .replace("#include <common>", "#include <common>\nuniform vec3 rimColor; uniform float rimStrength;")
-      .replace("#include <opaque_fragment>", `float kithRim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), ${RIM.power.toFixed(2)});\n outgoingLight += rimColor * kithRim * rimStrength * diffuseColor.rgb;\n#include <opaque_fragment>`);
-  };
-  m.customProgramCacheKey = () => "kith-toon";
-  return m;
-}
+// The toon look (toon.js): purple-shifted three-step ramps and a rim light.
+const toonRamp = makeRamp(TOON_STEPS);
+const skinRamp = makeRamp(SKIN_STEPS);
 const toon = (color) => toonMat({ color, gradientMap: toonRamp });
 const skinToon = (color) => toonMat({ color, gradientMap: skinRamp });
 
@@ -1476,10 +1488,13 @@ return {
 export function createPipStage(canvas, look = DEFAULT_LOOK, opts = {}) {
   const stage = createStage(canvas, opts);
   const a = stage.addActor(look, opts);
+  if (opts.room) stage.setRoom(opts.room);
+
   const api = {
     ...a,
     setStill: (s) => stage.setStill(s),
     setActive: (v) => stage.setActive(v),
+    setRoom: (r) => stage.setRoom(r),
     dispose: () => stage.dispose(),
   };
   // In development only: the stage on its canvas, for poking at from the console and the screenshot scripts.

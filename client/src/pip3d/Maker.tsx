@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Described } from "../api";
 import { Icon } from "../components/Icons";
-import type { PipStage } from "./engine";
+import type { PipStage, RoomSpec } from "./engine";
+
 import {
   BEANIES, describeLook, EARS, HAIR, HAIR_STYLES, hexHsl, hslHex, IRIS, MOOD_NAMES, OUTFIT, OUTFIT_PATTERNS, OUTFIT_STYLES, PALETTES, PATTERNS, SKIN, STYLES, surpriseLook,
   TUNE, tuneOf, type Tune,
@@ -70,14 +71,17 @@ export function useSay(): [string, (t: string) => void] {
 }
 
 /** The stage: the character in 3D (or its picture when WebGL isn't there), name plate and picture menu. */
-export function MakerStage({ look, still, onStage, title, say, fallback, menu, music = false }: {
+export function MakerStage({ look, still, onStage, title, say, fallback, menu, music = false, room }: {
   look: Look; still: boolean; onStage: (s: PipStage | null) => void; title: string; say: string; fallback: React.ReactNode; menu: React.ReactNode;
+  /** My Pip: Pip's room behind it, with a switch. */
+  room?: { spec: RoomSpec | null; toggle: () => void };
   /** My Pip, while music plays on her Mac: headphones on the stage only (not in the look or its pictures). */
   music?: boolean;
 }) {
   return (
     <section className="mk-stage" aria-label={`${title} in 3D`}>
-      <Pip3D look={look} still={still} onStage={onStage} music={music} label={`${title} in 3D. Drag to turn round.`} fallback={<div className="mk-fallback">{fallback}</div>} />
+      <Pip3D look={look} still={still} onStage={onStage} music={music} room={room?.spec ?? null} label={`${title} in 3D. Drag to turn round.`} fallback={<div className="mk-fallback">{fallback}</div>} />
+      {room && <button className="mk-snapbtn" style={{ position: "absolute", left: 14, top: 14 }} aria-pressed={!!room.spec} onClick={room.toggle}><Icon name="home" size={18} />{room.spec ? `${title}’s room` : "Show the room"}</button>}
       {say && <div className="mk-say" role="status">{say}</div>}
       <div className="mk-name"><b>{title}</b><span>{describeLook(look)}</span></div>
       <span className="mk-hint">drag to turn · looks around by itself</span>
