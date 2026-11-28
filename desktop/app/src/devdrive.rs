@@ -75,6 +75,22 @@ pub fn start(ui: &AppWindow) {
                 ui.global::<ShellStore>().invoke_navigate(v.as_str().into());
                 true
             }
+            // profile=<tab> opens Pip's profile panel (desk, today, scheduled, who); profile=0 closes it.
+            "profile" if phase == "app" => {
+                if v == "0" {
+                    ui.global::<ShellStore>().set_profile_open(false);
+                } else {
+                    ui.global::<ShellStore>().invoke_open_profile(v.as_str().into());
+                }
+                true
+            }
+            // Pip's first run: next=<n> presses Next n times.
+            "next" if phase == "meet" => {
+                for _ in 0..v.parse::<u32>().unwrap_or(1) {
+                    ui.global::<crate::MeetStore>().invoke_next();
+                }
+                true
+            }
             "help" if phase == "app" => {
                 ui.global::<HelpStore>().set_open(v == "1");
                 true

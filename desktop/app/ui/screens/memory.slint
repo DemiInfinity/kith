@@ -1,16 +1,52 @@
-// What Pip remembers: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
-// stub with the real screen; keep the component name (MemoryScreen) so the shell finds it.
+// What Pip remembers (the web's Remembers.tsx): she's in charge. Her memories with Forget, and the
+// gentle check-ins (changed by asking in chat, so only shown here). Driven by features/profile.rs.
 
-import { ComingSoon } from "../components/bits.slint";
+import { Theme } from "../theme.slint";
 import { ShellStore } from "../shell-store.slint";
+import { Icon } from "../components/icons.slint";
+import { Page, PageHead, Label, Fine, MemRow } from "../components/kit.slint";
+import { MemItem } from "profile-panel.slint";
 
-export component MemoryScreen inherits ComingSoon {
-    title: @tr("What Pip remembers");
-    about: @tr("The things Pip remembers about you, to keep or forget.");
-    open-web => { ShellStore.open-web("memory"); }
-}
-
-/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
 export global MemoryStore {
     in property <bool> loaded;
+    in property <string> error;
+    in property <[MemItem]> memories;
+    in property <bool> ask-how;
+    in property <bool> morning;
+    in property <bool> water;
+    in property <string> quiet: "22:00–07:00";
+    callback forget(int);
+}
+
+component Checkin inherits HorizontalLayout {
+    in property <string> label;
+    in property <bool> on;
+    spacing: 8px;
+    alignment: start;
+    accessible-role: text;
+    accessible-label: label + (on ? ": on" : ": off");
+    VerticalLayout { alignment: center; Icon { name: root.on ? "check" : "close"; size: 16px; tint: Theme.text; } }
+    Text { text: root.label; font-size: 14px; color: Theme.text; vertical-alignment: center; accessible-role: none; }
+    Fine { text: root.on ? @tr("on") : @tr("off"); vertical-alignment: center; accessible-role: none; }
+}
+
+export component MemoryScreen inherits Page {
+    property <string> n: ShellStore.pip-name;
+    PageHead { title: @tr("What {} remembers", root.n); sub: @tr("you’re in charge"); }
+    if !MemoryStore.loaded && MemoryStore.error == "": Fine { text: "…"; }
+    if MemoryStore.loaded && MemoryStore.memories.length == 0: Fine { text: @tr("Nothing yet. {} remembers things that matter to you, like a big test coming up, and you can delete any of them here.", root.n); }
+    if MemoryStore.memories.length > 0: VerticalLayout {
+        spacing: 8px;
+        for m in MemoryStore.memories: MemRow { icon: m.icon; text: m.text; forget => { MemoryStore.forget(m.id); } }
+    }
+    Label { text: @tr("Check-ins"); }
+    VerticalLayout {
+        spacing: 2px;
+        Checkin { label: @tr("Asks how big things went (tests, shows)"); on: MemoryStore.ask-how; }
+        Checkin { label: @tr("A morning hello on school days"); on: MemoryStore.morning; }
+        Checkin { label: @tr("Water reminders while revising"); on: MemoryStore.water; }
+        Fine { text: @tr("To change these, just ask {} in chat.", root.n); }
+    }
+    if MemoryStore.error != "": Fine { text: MemoryStore.error; color: Theme.ember; }
+    Fine { text: @tr("{} never guilt-trips (“I missed you!”), never messages during quiet hours ({}), and at most twice a day. {} never calls you; you call {}.", root.n, MemoryStore.quiet, root.n, root.n); }
 }

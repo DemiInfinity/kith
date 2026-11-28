@@ -1,16 +1,131 @@
-// Help: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
-// stub with the real screen; keep the component name (HelpCentreScreen) so the shell finds it.
+// Help (the web's KidHelp in HelpCentre.tsx): a searchable help centre with short, friendly
+// answers; questions open up when tapped (all open while searching). Driven by
+// app/src/features/help_centre.rs, which holds the topics and does the searching.
 
-import { ComingSoon } from "../components/bits.slint";
+import { Theme } from "../theme.slint";
 import { ShellStore } from "../shell-store.slint";
+import { Icon } from "../components/icons.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { MarkdownView, MdRow } from "../components/markdown.slint";
+import { Page, PageHead, Fine, SecIcon } from "../components/kit.slint";
 
-export component HelpCentreScreen inherits ComingSoon {
-    title: @tr("Help");
-    about: @tr("How Kith works, and how to get help.");
-    open-web => { ShellStore.open-web("help-centre"); }
+export struct HelpItem { key: string, q: string, a: [MdRow], open: bool }
+export struct HelpTopic { icon: string, title: string, items: [HelpItem] }
+
+export global HelpCentreStore {
+    in property <[HelpTopic]> topics;
+    in-out property <string> query;
+    callback search(string);
+    callback toggle(string);
 }
 
-/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
-export global HelpCentreStore {
-    in property <bool> loaded;
+component Question inherits Rectangle {
+    in property <HelpItem> it;
+    VerticalLayout {
+        Rectangle { height: 1px; background: Theme.line-soft; }
+        q := Rectangle {
+            min-height: 46px;
+            accessible-role: button;
+            accessible-label: root.it.q;
+            accessible-expandable: true;
+            accessible-expanded: root.it.open;
+            accessible-action-default => { HelpCentreStore.toggle(root.it.key); }
+            HorizontalLayout {
+                padding-top: 12px; padding-bottom: 12px; padding-left: 2px; padding-right: 2px;
+                spacing: 10px;
+                Text { text: root.it.q; font-size: 16px; font-weight: 800; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; accessible-role: none; }
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        name: "arrow"; size: 16px; tint: Theme.text;
+                        transform-rotation: root.it.open ? 90deg : 0deg;
+                        transform-origin: { x: 8px, y: 8px };
+                        animate transform-rotation { duration: Theme.reduce-motion ? 0ms : 200ms; }
+                    }
+                }
+            }
+            TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); HelpCentreStore.toggle(root.it.key); } }
+            fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { HelpCentreStore.toggle(root.it.key); return accept; } reject } }
+            Rectangle { border-radius: 8px; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+        }
+        if root.it.open: VerticalLayout {
+            padding-left: 2px; padding-right: 2px; padding-bottom: 12px;
+            MarkdownView { rows: root.it.a; ink: Theme.text-2; }
+        }
+    }
+}
+
+export component HelpCentreScreen inherits Page {
+    property <string> n: ShellStore.pip-name;
+    PageHead { title: @tr("Help"); sub: @tr("stuck? no worries"); }
+    VerticalLayout {
+        spacing: 16px;
+        // .helpc-search
+        Rectangle {
+            min-height: 48px;
+            border-radius: 16px;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: input.has-focus ? Theme.lilac : Theme.line;
+            HorizontalLayout {
+                padding-left: 14px; padding-right: 14px;
+                spacing: 10px;
+                VerticalLayout { alignment: center; Icon { name: "question"; size: 18px; tint: Theme.lilac; } }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    input := TextInput {
+                        text <=> HelpCentreStore.query;
+                        single-line: true;
+                        vertical-alignment: center;
+                        font-size: 16px; color: Theme.text;
+                        selection-background-color: Theme.plum;
+                        accessible-label: @tr("Search help");
+                        accessible-placeholder-text: @tr("What do you want to know?");
+                        edited => { HelpCentreStore.search(self.text); }
+                    }
+                    if HelpCentreStore.query == "": Text { text: @tr("What do you want to know?"); font-size: 16px; color: Theme.faint; vertical-alignment: center; accessible-role: none; }
+                }
+            }
+        }
+        if HelpCentreStore.topics.length == 0: Rectangle {
+            border-radius: 12px; background: Theme.card-2;
+            accessible-role: text;
+            accessible-live-region: polite;
+            HorizontalLayout {
+                padding: 14px; spacing: 10px;
+                VerticalLayout { alignment: center; Icon { name: "question"; size: 22px; tint: Theme.muted; } }
+                Text { text: @tr("Hmm, nothing about that here. Ask in chat, or tap Grown-up?"); font-size: 14px; color: Theme.muted; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+            }
+        }
+        for tp in HelpCentreStore.topics: Rectangle {
+            border-radius: 18px;
+            background: Theme.card;
+            border-width: 1px; border-color: Theme.line;
+            accessible-role: groupbox;
+            accessible-label: tp.title;
+            VerticalLayout {
+                padding-left: 20px; padding-right: 20px; padding-top: 18px; padding-bottom: 6px;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    padding-bottom: 4px;
+                    SecIcon { icon: tp.icon; }
+                    Text { text: tp.title; font-family: Theme.serif; font-size: 20px; font-weight: 600; color: Theme.text; vertical-alignment: center; accessible-role: none; }
+                }
+                for it in tp.items: Question { it: it; }
+            }
+        }
+    }
+    Rectangle {
+        border-radius: 18px;
+        background: Theme.card;
+        border-width: 1px; border-color: Theme.line;
+        HorizontalLayout {
+            padding-left: 20px; padding-right: 20px; padding-top: 18px; padding-bottom: 18px;
+            spacing: 12px;
+            VerticalLayout { alignment: center; SecIcon { icon: "chat2"; } }
+            Fine { text: @tr("Still stuck? Just ask {} in chat, or tap Grown-up?", root.n); vertical-alignment: center; horizontal-stretch: 1; }
+            VerticalLayout { alignment: center; KButton { text: @tr("Ask {}", root.n); kind: ButtonKind.secondary; small: true; clicked => { ShellStore.navigate("chat"); } } }
+        }
+    }
 }

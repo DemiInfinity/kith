@@ -1,5 +1,5 @@
 // Kith's look: hearth dark, lilac and ember (client/src/theme.css). Fraunces for headings, Nunito
-// for text, both bundled (desktop/app/fonts, SIL Open Font Licence).
+// for text, Caveat for the hand-written bits, all bundled (desktop/app/fonts, SIL Open Font Licence).
 
 export global Theme {
     // Colours (the web app's tokens)
@@ -33,6 +33,9 @@ export global Theme {
     // Type
     out property <string> serif: "Fraunces";
     out property <string> sans: "Nunito";
+    /// The hand-written bits (page subtitles, the journal): Caveat.
+    out property <string> hand: "Caveat";
+    out property <color> cool-2: #6a8fbf;
     out property <length> body: 15px;
     out property <length> small: 12.5px;
     out property <length> h1: 30px;
