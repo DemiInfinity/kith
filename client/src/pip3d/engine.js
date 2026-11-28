@@ -22,6 +22,7 @@ import { faceStep, frameDelay, wakeAt } from "./frameBudget";
 import { drawDecal } from "./decal";
 import { makeRamp, SKIN_STEPS, TOON_STEPS, toonMat } from "./toon";
 import { createRoom } from "./room";
+import { bakedHeadTexture, prepareExport, writeModel } from "./export3d";
 import { SPRINGS, spring, squashStretch, stepSpring } from "./springs";
 import { isGesture } from "./reactions";
 
@@ -270,6 +271,8 @@ const VISEME_SET = new Set(["A", "E", "I", "O", "U", "MBP", "FV", "rest"]);
 // A gesture or a little reaction playing now (react(), gesture()): { kind, t0 } in seconds. A held
 // pose (pose()) stays at its peak: the scene composer's fixed poses.
 let move = null;
+// Building a model to download (export3d.js): the chibi's parts stay separate, with their own colours.
+let exportBuild = false;
 const MOVE_SECS = { tilt: 1.2, bounce: .5, nod: .9, wave: 1.8, clap: 1.4, shrug: 1.4, think: 2.2 };
 /** How far into the current move (0–1), or -1 when there's none. */
 function moveAt(t, kind) { if (!move || (kind && move.kind !== kind)) return -1; if (move.hold != null) return move.hold; const p = (t - move.t0) / MOVE_SECS[move.kind]; if (p >= 1) { move = null; return -1; } return Math.max(0, p); }
@@ -816,9 +819,9 @@ function buildChibi() {
   // head: a chibi head shape (wide soft cheeks, small chin, rounder back, flatter face), not a ball
   const head = new THREE.Group(); head.position.y = C.headY + (tune.head - 1) * .3; head.scale.setScalar(C.headS * tune.head); chibiRoot.add(head);
   const headGeo = shapeHead(new THREE.SphereGeometry(1, 72, 54));
-  add(head, headGeo, M.skin, [0, 0, 0], [0, 0, 0], [1, 1, 1], "mid");
+  add(head, headGeo, M.skin, [0, 0, 0], [0, 0, 0], [1, 1, 1], "mid").userData.headSkin = true;
   const faceGeo = shapeHead(new THREE.SphereGeometry(1.012, 48, 32, Math.PI / 2 - .9, 1.8, Math.PI * .25, Math.PI * .5), false);
-  const face = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ map: faceTex, transparent: true, depthWrite: false })); face.renderOrder = 2; head.add(face);
+  const face = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ map: faceTex, transparent: true, depthWrite: false })); face.renderOrder = 2; face.userData.faceDecal = true; head.add(face);
   faceKey = "";
 
   // hair: layered, overlapping tapered locks with darker roots, an "angel ring" shine band, split tips, and sway
@@ -1062,7 +1065,7 @@ function buildChibi() {
   actor.userData.anim = body.userData.anim = head.userData.anim = true;
   const popped = [stage.easel, stage.bed, stage.blanket].filter(Boolean), was = popped.map(g => g.scale.clone());
   for (const g of popped) g.scale.setScalar(1);
-  mergeRigid(chibiRoot, merged);
+  if (!exportBuild) mergeRigid(chibiRoot, merged); // a model to download keeps its parts (export3d.js)
   popped.forEach((g, i) => g.scale.copy(was[i]));
   // hair length: the hanging groups stretch from where they hang (the fringe only a little)
   for (const l of locks) l.pivot.scale.y = l.name === "front" ? 1 + (tune.hair - 1) * .35 : tune.hair;
@@ -1386,6 +1389,24 @@ const api = {
   snapshot,
   turnaround,
   getLook() { return normaliseLook({ ...state, wear: [...ownWear] }); },
+  /** The character as a 3D file to keep: "glb" (glTF) or "usdz" (iPhone AR). Made here, at rest, without the music headphones. */
+  exportModel(format = "glb") {
+    const group = plain(() => {
+      const wasStill = still, wasYaw = yaw, wasV = yawV; still = true; yaw = 0; yawV = 0;
+      const chibiNow = state.kind === "chibi";
+      try {
+        if (chibiNow) { exportBuild = true; buildChibi(); }
+        S.loopOnce(); // the pose at rest, and the face drawn
+        const headTexture = chibiNow ? bakedHeadTexture(faceCanvas, SKIN[state.skin]) : null;
+        return prepareExport(chibiNow ? chibiRoot : pip, { format, headTexture });
+      } finally {
+        if (chibiNow) { exportBuild = false; buildChibi(); }
+        still = wasStill; yaw = wasYaw; yawV = wasV; invalidate();
+      }
+    });
+    return writeModel(group, format);
+  },
+
   /** A still head-and-shoulders picture (PNG data URL) for each mood, posed with no movement. */
   moodPictures(moods, px = 256) {
     return plain(() => {

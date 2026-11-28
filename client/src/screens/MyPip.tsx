@@ -9,6 +9,7 @@ import type { PipStage } from "../pip3d/engine";
 import { DEFAULT_LOOK, normaliseLook, type Look } from "../pip3d/look";
 import { ago, DescribePanel, fileName, LookPanel, MakerStage, MakerTabs, MoodPanel, savePng, SnapMenu, useSay, useStill } from "../pip3d/Maker";
 import { action } from "../lib/action";
+import { pipCard } from "../pip3d/card";
 import { useMusic } from "../lib/music";
 
 type Tab = "describe" | "look" | "mood" | "chat";
@@ -104,7 +105,7 @@ export function MyPip({ me, onSaved, lowPower = false }: { me: Me; onSaved?: (p:
         <MakerStage look={look} still={still} onStage={setStage} music={music} title={look.name || companion} say={say} fallback={fallback}
           room={{ spec: roomOn ? { lowPower, pictures } : null, toggle: toggleRoom }}
 
-          menu={<SnapMenu stage={stage} name={look.name || companion} fallbackName="pip" />} />
+          menu={<SnapMenu stage={stage} name={look.name || companion} fallbackName="pip" cardLabel={`${companion} card`} card={stage ? () => pipCard(stage, stage.getLook(), look.name || companion) : undefined} />} />
         <section className="mk-panel" aria-label={`Make your ${companion}`}>
           <MakerTabs label="Maker sections" tab={tab} setTab={setTab} tabs={[["describe", "Describe"], ["look", "Look"], ["mood", "Mood"], ["chat", "Chat picture"]]} />
           <div className="mk-body" role="tabpanel">

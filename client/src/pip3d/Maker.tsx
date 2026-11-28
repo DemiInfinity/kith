@@ -94,8 +94,8 @@ export function MakerStage({ look, still, onStage, title, say, fallback, menu, m
  * "Take a picture": profile, full body, a character card (characters only), an expression sheet, a
  * turnaround and a turntable GIF, and a see-through option. Everything is made and saved here.
  */
-export function SnapMenu({ stage, name, fallbackName, card }: {
-  stage: PipStage | null; name: string; fallbackName: string; card?: () => Promise<HTMLCanvasElement>;
+export function SnapMenu({ stage, name, fallbackName, card, cardLabel = "Character card" }: {
+  stage: PipStage | null; name: string; fallbackName: string; card?: () => Promise<HTMLCanvasElement>; cardLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [clear, setClear] = useState(false);
@@ -119,6 +119,25 @@ export function SnapMenu({ stage, name, fallbackName, card }: {
       setOpen(false);
     } catch {
       setErr("Couldn’t save the picture here.");
+    }
+  };
+  /** A 3D file to keep (.glb), or on an iPhone, AR Quick Look (USDZ, opened straight from the device). */
+  const model = async (what: "glb" | "ar") => {
+    if (!stage || busy) return;
+    setErr(""); setBusy(what);
+    try {
+      if (what === "glb") saveBlob(await stage.exportModel("glb"), fileName(name, fallbackName, "3d", "glb"));
+      else {
+        const url = URL.createObjectURL(await stage.exportModel("usdz"));
+        const a = document.createElement("a"); a.rel = "ar"; a.href = url; a.appendChild(document.createElement("img"));
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      }
+      setOpen(false);
+    } catch {
+      setErr("Couldn’t make the 3D file here.");
+    } finally {
+      setBusy("");
     }
   };
   const sheet = async (what: "expressions" | "turnaround" | "turntable") => {
@@ -145,10 +164,12 @@ export function SnapMenu({ stage, name, fallbackName, card }: {
         <div className="mk-snapmenu" role="menu">
           <button role="menuitem" onClick={() => take("portrait")}>Profile picture (square PNG)</button>
           <button role="menuitem" onClick={() => take("full")}>Full body (PNG)</button>
-          {card && <button role="menuitem" onClick={() => take("card")}>Character card (PNG)</button>}
+          {card && <button role="menuitem" onClick={() => take("card")}>{cardLabel} (PNG)</button>}
           <button role="menuitem" disabled={!!busy} onClick={() => sheet("expressions")}>{busy === "expressions" ? "Making…" : "Expression sheet (PNG)"}</button>
           <button role="menuitem" disabled={!!busy} onClick={() => sheet("turnaround")}>{busy === "turnaround" ? "Making…" : "Turnaround (PNG)"}</button>
           <button role="menuitem" disabled={!!busy} onClick={() => sheet("turntable")}>{busy === "turntable" ? "Making…" : "Turntable (GIF)"}</button>
+          <button role="menuitem" disabled={!!busy} onClick={() => model("glb")}>{busy === "glb" ? "Making…" : "3D model (glTF .glb)"}</button>
+          {canAr() && <button role="menuitem" disabled={!!busy} onClick={() => model("ar")}>{busy === "ar" ? "Making…" : "See it in your room (AR)"}</button>}
 
           <label className="mk-toggle"><input type="checkbox" checked={clear} onChange={(e) => setClear(e.target.checked)} /> See-through background</label>
           {err && <span className="small" role="alert">{err}</span>}
@@ -158,7 +179,11 @@ export function SnapMenu({ stage, name, fallbackName, card }: {
   );
 }
 
+/** True where AR Quick Look can open a model (iPhone and iPad Safari). */
+const canAr = () => { try { return document.createElement("a").relList.supports("ar"); } catch { return false; } };
+
 /** Tabs along the top of the panel (arrow keys move between them). */
+
 export function MakerTabs<T extends string>({ tabs, tab, setTab, label }: { tabs: [T, string][]; tab: T; setTab: (t: T) => void; label: string }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   return (

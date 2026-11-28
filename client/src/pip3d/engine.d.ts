@@ -55,6 +55,8 @@ export interface Actor {
    * posed with no movement and framed the same, so they line up as a turnaround or a turntable.
    */
   turnaround(yaws: readonly number[], framing?: Framing, px?: number, clear?: boolean): HTMLCanvasElement[];
+  /** The character as a 3D file to keep: "glb" (glTF) or "usdz" (iPhone AR Quick Look), made on the device. */
+  exportModel(format?: "glb" | "usdz"): Promise<Blob>;
   /** The look being shown (its own things only, never the music headphones). */
   getLook(): Look;
   /** A still head-and-shoulders PNG (data URL) for each mood, posed with no movement. */
