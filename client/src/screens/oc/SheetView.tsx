@@ -13,9 +13,10 @@ import "./oc.css";
 
 const thumbOk = (u?: string) => typeof u === "string" && u.startsWith("data:image/png;base64,");
 
-/** Who a relationship is with. */
-export function relName(r: Sheet["relationships"][number], _all: Character[]): string {
-  return r.with;
+/** Who a relationship is with: the linked OC's name when there is one, else what she typed. */
+export function relName(r: Sheet["relationships"][number], all: Character[]): string {
+  const linked = r.withId ? all.find((c) => c.id === r.withId) : undefined;
+  return linked?.sheet.name ?? r.with;
 }
 
 function SheetDoc({ sheet, thumb, companion, all, clean, print }: {

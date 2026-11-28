@@ -1,7 +1,7 @@
 import { Icon, IL } from "../components/Icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pip3D, prefersStill } from "../pip3d/Stage";
-import { api, OC_TRAITS, type Character, type Me, type Mood, type Sheet, type Turn } from "../api";
+import { api, OC_TRAITS, type Character, type Me, type Mood, type Sheet, type Turn, type WorldEntry } from "../api";
 import { ItemViewer, MakeSheet, useDesk } from "./Desk";
 import { action } from "../lib/action";
 import type { PipStage } from "../pip3d/engine";
@@ -12,6 +12,7 @@ import { ensureThumb } from "../pip3d/thumbs";
 import { refreshCharacters } from "../lib/characters";
 import { CreditTag, Interview, YouWrote } from "./oc/Interview";
 import { SheetView } from "./oc/SheetView";
+import { RelationshipWeb, Timeline, WorldMap } from "./oc/World";
 import type { CreditField } from "../lib/authorship";
 
 const EMPTY: Sheet = { name: "", icon: "⭐", look: "", personality: "", powers: "", backstory: "", likes: "", dislikes: "", palette: [], themeSong: "", relationships: [] };
@@ -126,6 +127,7 @@ function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake }: {
     </label>
   );
   const traits = sheet.traits ?? [];
+  const others = all.filter((c) => c.id !== initial?.id);
 
   return (
     <div className="maker">
@@ -182,14 +184,23 @@ function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake }: {
               </div>
               <div className="stack">
                 <span className="mk-lbl">RELATIONSHIPS</span>
-                {sheet.relationships.map((r, i) => (
-                  <div key={i} className="row">
-                    <select className="select" style={{ width: 140 }} value={r.kind} onChange={(e) => set({ relationships: sheet.relationships.map((x, j) => (j === i ? { ...x, kind: e.target.value } : x)) })}>{REL.map((k) => <option key={k}>{k}</option>)}</select>
-                    <span className="small">of</span>
-                    <input className="input" value={r.with} placeholder="who" onChange={(e) => set({ relationships: sheet.relationships.map((x, j) => (j === i ? { ...x, with: e.target.value } : x)) })} />
-                    <button className="x" aria-label="Remove" onClick={() => set({ relationships: sheet.relationships.filter((_, j) => j !== i) })}><Icon name="close" size={16} /></button>
-                  </div>
-                ))}
+                {sheet.relationships.map((r, i) => {
+                  const change = (patch: Partial<Sheet["relationships"][number]>) => set({ relationships: sheet.relationships.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+                  const linked = r.withId ? others.find((o) => o.id === r.withId) : undefined;
+                  return (
+                    <div key={i} className="oc-rel">
+                      <select className="select" aria-label="What they are" value={r.kind} onChange={(e) => change({ kind: e.target.value })}>{REL.map((k) => <option key={k}>{k}</option>)}</select>
+                      {/* Another of her characters (linked, so it shows in the web), or someone else, in her words. */}
+                      <select className="select" aria-label="Of whom" value={linked ? String(linked.id) : ""}
+                        onChange={(e) => { const o = others.find((c) => c.id === Number(e.target.value)); change(o ? { withId: o.id, with: o.sheet.name } : { withId: undefined, with: "" }); }}>
+                        <option value="">of someone else…</option>
+                        {others.map((o) => <option key={o.id} value={o.id}>of {o.sheet.name}</option>)}
+                      </select>
+                      {!linked && <input className="input oc-rel-other" aria-label="Who" value={r.with} maxLength={40} placeholder="who" onChange={(e) => change({ with: e.target.value, withId: undefined })} />}
+                      <button className="x" aria-label="Remove" onClick={() => set({ relationships: sheet.relationships.filter((_, j) => j !== i) })}><Icon name="close" size={16} /></button>
+                    </div>
+                  );
+                })}
                 {sheet.relationships.length < 12 && <button className="btn ghost small" onClick={() => set({ relationships: [...sheet.relationships, { with: "", kind: "friend", note: "" }] })}><IL i="plus">relationship</IL></button>}
               </div>
               <div className="row">
@@ -224,7 +235,7 @@ function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake }: {
 
 /**
  * OC workshop: her characters as cards; picking one (or building a new one with the companion)
- * opens the 3D maker with their whole story. The world list isn't shown any more (its data is kept).
+ * opens the 3D maker with their whole story. Below: their world (who knows who, a map and a timeline).
  */
 export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: Mood) => void; openHelp: () => void; go: (to: string) => void }) {
   const [chars, setChars] = useState<Character[] | null>(null);
@@ -233,7 +244,9 @@ export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: 
   const [open, setOpen] = useState<string | null>(null);
   const [thumbs, setThumbs] = useState<Record<number, string>>({});
   const { desk, reload } = useDesk(10000);
-  const load = useCallback(() => api<{ characters: Character[] }>("/api/oc").then((r) => { setChars(r.characters); }).catch(() => { setChars((c) => c ?? []); }), []);
+  const [world, setWorld] = useState<WorldEntry[]>([]);
+  const [worldTab, setWorldTab] = useState<"web" | "map" | "timeline">("web");
+  const load = useCallback(() => api<{ characters: Character[]; world: WorldEntry[] }>("/api/oc").then((r) => { setChars(r.characters); setWorld(r.world ?? []); }).catch(() => { setChars((c) => c ?? []); }), []);
   useEffect(() => { void load(); }, [load]);
   const name = me.profile.name;
   const gallery = (desk?.items ?? []).filter((i) => i.characterIds.length > 0);
@@ -320,6 +333,17 @@ export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: 
         </button>
       </div>
       {chars !== null && chars.length === 0 && <span className="small">No characters yet. Tap New character: describe them, pick their look and write their story, with {name} helping.</span>}
+      <section className="oc-world" aria-label="Their world">
+        <span className="mk-lbl">THEIR WORLD</span>
+        <div className="chips" role="tablist" aria-label="Their world">
+          {([["web", "Who knows who"], ["map", "World map"], ["timeline", "Timeline"]] as const).map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={worldTab === k} className={`chip ${worldTab === k ? "on" : ""}`} onClick={() => setWorldTab(k)}>{l}</button>
+          ))}
+        </div>
+        {worldTab === "web" && <RelationshipWeb chars={chars ?? []} thumbs={thumbs} onOpen={setPicked} />}
+        {worldTab === "map" && <WorldMap world={world} onChanged={load} />}
+        {worldTab === "timeline" && <Timeline world={world} onChanged={load} />}
+      </section>
       <b>Gallery</b>
       {gallery.length === 0 && <span className="small">Sketches, palettes, comics and stories starring your OCs will show up here (and on {name}’s desk).</span>}
       <div className="grid2">

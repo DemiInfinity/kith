@@ -5,13 +5,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
-import { openDb, type DB } from "../src/db.js";
+import { get, MIGRATIONS, migrate, openDb, run, type DB } from "../src/db.js";
 import { createSession, registerAuth } from "../src/auth.js";
 import { config } from "../src/config.js";
 import { CompanionProfile, saveProfile } from "../src/settings.js";
 import { registerRoutes } from "../src/routes.js";
 import { Studio } from "../src/desk/studio.js";
 import { safeIdeas } from "../src/desk/ocInterview.js";
+import { addWorld, deleteCharacter, getCharacter, listWorld, pinFor, saveCharacter } from "../src/desk/oc.js";
+import { builtinTools, type TurnEffects } from "../src/companion/tools.js";
 import type { CallOpts, LLM } from "../src/llm.js";
 import type { SafetyChecker } from "../src/safety/check.js";
 import type { OutputVerdict } from "../src/safety/types.js";
@@ -124,5 +126,98 @@ describe("the interview's ideas", () => {
     expect(r.json().sheet.pipText).toEqual({ likes: "old maps" });
     expect((await a.inject({ method: "POST", url: "/api/oc/characters", ...kid, payload: { name: "Luna", pipText: { likes: "my crush" } } })).statusCode).toBe(422);
     expect((await a.inject({ method: "POST", url: "/api/oc/characters", ...kid, payload: { name: "Luna", pipText: { name: "x" } } })).statusCode).toBeGreaterThanOrEqual(400);
+  });
+});
+
+const make = (name: string, extra: Record<string, unknown> = {}) => {
+  const r = saveCharacter(db, { fields: { name, ...extra } as never });
+  if (!r.ok) throw new Error(r.problems.join("; "));
+  return r.character;
+};
+
+describe("relationships that link to another OC", () => {
+  it("keeps a link to a character that exists (with its name), and drops one to nobody or to itself", () => {
+    const luna = make("Luna");
+    const kit = make("Kit", { relationships: [{ with: "whoever", withId: luna.id, kind: "rival" }, { with: "Ghost", withId: 999, kind: "friend" }, { with: "Gran", kind: "family" }] });
+    expect(kit.sheet.relationships).toEqual([
+      { with: "Luna", withId: luna.id, kind: "rival", note: "" },
+      { with: "Ghost", kind: "friend", note: "" },
+      { with: "Gran", kind: "family", note: "" },
+    ]);
+    const self = saveCharacter(db, { id: kit.id, fields: { relationships: [{ with: "me", withId: kit.id, kind: "friend" }] } as never });
+    expect(self.ok && self.character.sheet.relationships[0].withId).toBeUndefined();
+  });
+
+  it("deleting a character unlinks it from the others, keeping its name as words", () => {
+    const luna = make("Luna");
+    const kit = make("Kit", { relationships: [{ with: "Luna", withId: luna.id, kind: "best friend" }] });
+    expect(deleteCharacter(db, luna.id)).toBe(true);
+    expect(getCharacter(db, kit.id)!.sheet.relationships).toEqual([{ with: "Luna", kind: "best friend", note: "" }]);
+  });
+
+  it("migration 6 links older sheets by name, once, without guessing between two of the same name", () => {
+    const fresh = openDb(":memory:");
+    const sheet = (name: string, rels: unknown[]) => JSON.stringify({ name, icon: "⭐", look: "", personality: "", powers: "", backstory: "", likes: "", dislikes: "", palette: [], themeSong: "", relationships: rels });
+    run(fresh, "INSERT INTO characters(id, ts, updated, sheet) VALUES (1, 1, 1, ?)", sheet("Luna", [{ with: " kit ", kind: "rival", note: "" }, { with: "Twin", kind: "family", note: "" }, { with: "Luna", kind: "friend", note: "" }]));
+    run(fresh, "INSERT INTO characters(id, ts, updated, sheet) VALUES (2, 1, 1, ?)", sheet("Kit", [{ with: "Nobody", kind: "friend", note: "" }]));
+    run(fresh, "INSERT INTO characters(id, ts, updated, sheet) VALUES (3, 1, 1, ?)", sheet("Twin", []));
+    run(fresh, "INSERT INTO characters(id, ts, updated, sheet) VALUES (4, 1, 1, ?)", sheet("twin", []));
+    run(fresh, "INSERT INTO characters(id, ts, updated, sheet) VALUES (5, 1, 1, ?)", "not json");
+    fresh.exec("PRAGMA user_version = 5");
+    migrate(fresh);
+    expect(get<{ user_version: number }>(fresh, "PRAGMA user_version")?.user_version).toBe(MIGRATIONS.length);
+    const luna = JSON.parse(get<{ sheet: string }>(fresh, "SELECT sheet FROM characters WHERE id = 1")!.sheet);
+    expect(luna.relationships).toEqual([
+      { with: " kit ", kind: "rival", note: "", withId: 2 },
+      { with: "Twin", kind: "family", note: "" }, // two called Twin: left as words
+      { with: "Luna", kind: "friend", note: "" }, // herself: not linked
+    ]);
+    expect(get<{ sheet: string }>(fresh, "SELECT sheet FROM characters WHERE id = 5")!.sheet).toBe("not json");
+    // Sheets saved before withId existed still load.
+    expect(getCharacter(fresh, 2)!.sheet.relationships).toEqual([{ with: "Nobody", kind: "friend", note: "" }]);
+  });
+});
+
+describe("the world: a map of places and a timeline of events", () => {
+  it("a place always gets a pin (the same one for the same name); an event keeps its when", () => {
+    const p = addWorld(db, { kind: "place", name: "Lantern Bay" });
+    expect(p.ok && p.entry).toMatchObject({ kind: "place", ...pinFor("Lantern Bay") });
+    expect(pinFor("Lantern Bay")).toEqual(pinFor("lantern bay"));
+    const { x, y } = pinFor("Lantern Bay");
+    expect(x).toBeGreaterThanOrEqual(10); expect(x).toBeLessThanOrEqual(90); expect(y).toBeGreaterThanOrEqual(12); expect(y).toBeLessThanOrEqual(88);
+    const e = addWorld(db, { kind: "event", name: "The storm", when: "Year 2", x: 5, y: 5 } as never);
+    expect(e.ok && e.entry).toEqual({ kind: "event", name: "The storm", note: "", when: "Year 2" });
+    expect(addWorld(db, { kind: "event", name: "She meets her girlfriend" }).ok).toBe(false);
+  });
+
+  it("add_to_world fills both: a pin on the map for a place, a spot on the timeline for an event", async () => {
+    const effects: TurnEffects = { memories: [], jobs: [], characters: [] };
+    const tool = builtinTools(db, {} as Studio, effects).find((t) => t.name === "add_to_world")!;
+    expect(JSON.stringify(tool.input_schema)).toContain("\"x\"");
+    const placed = await tool.run({ kind: "place", name: "Moss Hill", x: 30, y: 60 });
+    expect(placed).toContain("world map at 30, 60");
+    expect(await tool.run({ kind: "place", name: "Cloud Port" })).toContain("world map");
+    expect(await tool.run({ kind: "event", name: "The Kite Race", when: "Day 3" })).toContain("timeline (Day 3)");
+    expect(await tool.run({ kind: "event", name: "The Lost Map" })).toContain("ask them when");
+    const w = listWorld(db);
+    expect(w.find((x) => x.name === "Moss Hill")).toMatchObject({ x: 30, y: 60 });
+    expect(w.find((x) => x.name === "Cloud Port")).toMatchObject(pinFor("Cloud Port"));
+    expect(w.find((x) => x.name === "The Kite Race")).toMatchObject({ kind: "event", when: "Day 3" });
+  });
+
+  it("only the child changes or removes entries; the grown-up can look", async () => {
+    const { a, kid, grownUp } = await app();
+    const made = (await a.inject({ method: "POST", url: "/api/oc/world", ...kid, payload: { kind: "place", name: "Moss Hill" } })).json();
+    expect(made.entry).toMatchObject({ name: "Moss Hill" });
+    expect((await a.inject({ url: "/api/oc", ...grownUp })).json().world[0]).toMatchObject({ name: "Moss Hill" });
+    expect((await a.inject({ method: "PUT", url: `/api/oc/world/${made.id}`, payload: { x: 1 } })).statusCode).toBe(401);
+    expect((await a.inject({ method: "PUT", url: `/api/oc/world/${made.id}`, ...grownUp, payload: { x: 1 } })).statusCode).toBe(403);
+    expect((await a.inject({ method: "DELETE", url: `/api/oc/world/${made.id}`, ...grownUp })).statusCode).toBe(403);
+    const moved = await a.inject({ method: "PUT", url: `/api/oc/world/${made.id}`, ...kid, payload: { x: 12.5, y: 40, note: "misty" } });
+    expect(moved.json().entry).toMatchObject({ name: "Moss Hill", x: 12.5, y: 40, note: "misty" });
+    expect((await a.inject({ method: "PUT", url: `/api/oc/world/${made.id}`, ...kid, payload: { note: "where she meets her boyfriend" } })).statusCode).toBe(422);
+    expect((await a.inject({ method: "PUT", url: `/api/oc/world/${made.id}`, ...kid, payload: { x: 101 } })).statusCode).toBe(400);
+    expect((await a.inject({ method: "PUT", url: "/api/oc/world/999", ...kid, payload: { note: "x" } })).statusCode).toBe(404);
+    expect((await a.inject({ method: "DELETE", url: `/api/oc/world/${made.id}`, ...kid })).json()).toEqual({ ok: true });
   });
 });

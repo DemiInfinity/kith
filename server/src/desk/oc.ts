@@ -36,7 +36,8 @@ export const Sheet = z.object({
   palette: z.array(z.string().regex(HEX)).max(6).default([]),
   themeSong: z.string().max(200).default(""),
   relationships: z
-    .array(z.object({ with: z.string().max(40), kind: z.enum(RELATIONSHIPS), note: z.string().max(200).default("") }))
+    // `withId` links to another of her OCs (optional: older sheets, and someone who isn't an OC, have only `with`).
+    .array(z.object({ with: z.string().max(40), withId: z.number().int().positive().optional(), kind: z.enum(RELATIONSHIPS), note: z.string().max(200).default("") }))
     .max(12)
     .default([]),
   // Added with the 3D maker. All optional, so characters saved before still load as they were.
@@ -69,8 +70,20 @@ export const WorldEntry = z.object({
   kind: z.enum(["place", "event", "group"]),
   name: z.string().trim().min(1).max(60),
   note: z.string().max(400).default(""),
+  /** For events: when it happens, in her words ("Year 1", "the night of the storm"). The timeline's order. */
   when: z.string().max(40).default(""),
+  /** For places: the pin on the world map, 0–100 from the left and from the top. */
+  x: z.number().min(0).max(100).optional(),
+  y: z.number().min(0).max(100).optional(),
 });
+export type WorldEntry = z.infer<typeof WorldEntry>;
+
+/** Where a place without a pin goes on the map: the same spot for the same name, away from the edges. */
+export function pinFor(name: string): { x: number; y: number } {
+  let h = 2166136261;
+  for (const ch of name.toLowerCase()) { h ^= ch.codePointAt(0)!; h = Math.imul(h, 16777619) >>> 0; }
+  return { x: 10 + (h % 8000) / 100, y: 12 + (Math.floor(h / 8000) % 7600) / 100 };
+}
 
 /** Sheets are checked like messages: no romance, nothing sexual, no personal details. */
 export function sheetProblems(sheet: Partial<Sheet>): string[] {
@@ -101,6 +114,7 @@ export function saveCharacter(db: DB, input: { id?: number; fields: Partial<Shee
   const merged = { ...(existing?.sheet ?? {}), ...input.fields };
   const parsed = Sheet.safeParse(merged);
   if (!parsed.success) return { ok: false, problems: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) };
+  parsed.data.relationships = linkRelationships(db, parsed.data.relationships, existing?.id);
   const problems = sheetProblems(parsed.data);
   if (problems.length) return { ok: false, problems };
   const now = Date.now();
@@ -113,21 +127,70 @@ export function saveCharacter(db: DB, input: { id?: number; fields: Partial<Shee
   return { ok: true, character: { id: Number(res.lastInsertRowid), ts: now, updated: now, sheet: parsed.data } };
 }
 
+/**
+ * A relationship's link to another OC is kept only if that OC exists (and isn't this one); its
+ * name is kept in `with` too, so the sheet still reads well if the link goes.
+ */
+export function linkRelationships(db: DB, rels: Sheet["relationships"], selfId?: number): Sheet["relationships"] {
+  return rels.map((r) => {
+    if (r.withId === undefined) return r;
+    const other = r.withId !== selfId ? get<{ sheet: string }>(db, "SELECT sheet FROM characters WHERE id = ?", r.withId) : undefined;
+    if (!other) { const { withId: _w, ...rest } = r; return rest; }
+    const name = String((JSON.parse(other.sheet) as { name?: unknown }).name ?? "").slice(0, 40);
+    return { ...r, with: name || r.with };
+  });
+}
+
+/** Deleting a character unlinks it from the others (their sheets keep its name as words). */
 export function deleteCharacter(db: DB, id: number) {
-  return run(db, "DELETE FROM characters WHERE id = ?", id).changes > 0;
+  const gone = run(db, "DELETE FROM characters WHERE id = ?", id).changes > 0;
+  if (gone) {
+    for (const r of all<{ id: number; sheet: string }>(db, "SELECT id, sheet FROM characters")) {
+      const sheet = JSON.parse(r.sheet) as { relationships?: { withId?: number }[] };
+      if (!sheet.relationships?.some((x) => x.withId === id)) continue;
+      sheet.relationships = sheet.relationships.map((x) => { if (x.withId !== id) return x; const { withId: _w, ...rest } = x; return rest; });
+      run(db, "UPDATE characters SET sheet = ? WHERE id = ?", JSON.stringify(sheet), r.id);
+    }
+  }
+  return gone;
 }
 
 export function listWorld(db: DB) {
   return all<{ id: number; ts: number; kind: string; json: string }>(db, "SELECT * FROM world ORDER BY ts")
     .map((r) => ({ id: r.id, ...WorldEntry.parse(JSON.parse(r.json)) }));
 }
+/** A world entry, checked like a sheet. A place always gets a pin on the map. */
+function worldEntry(entry: unknown): { ok: true; entry: WorldEntry } | { ok: false; problems: string[] } {
+  const p = WorldEntry.safeParse(entry);
+  if (!p.success) return { ok: false, problems: p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) };
+  const e = p.data;
+  const problems = sheetProblems({ backstory: `${e.name} ${e.note} ${e.when}` });
+  if (problems.length) return { ok: false, problems };
+  if (e.kind === "place") {
+    const pin = pinFor(e.name);
+    e.x ??= pin.x;
+    e.y ??= pin.y;
+  } else {
+    delete e.x;
+    delete e.y;
+  }
+  return { ok: true, entry: e };
+}
 export function addWorld(db: DB, entry: z.input<typeof WorldEntry>, dryRun = false) {
-  const e = WorldEntry.parse(entry);
-  const problems = sheetProblems({ backstory: `${e.name} ${e.note}` });
-  if (problems.length) return { ok: false as const, problems };
-  if (dryRun) return { ok: true as const, id: 0 };
-  const res = run(db, "INSERT INTO world(ts, kind, json) VALUES (?,?,?)", Date.now(), e.kind, JSON.stringify(e));
-  return { ok: true as const, id: Number(res.lastInsertRowid) };
+  const w = worldEntry(entry);
+  if (!w.ok) return { ok: false as const, problems: w.problems };
+  if (dryRun) return { ok: true as const, id: 0, entry: w.entry };
+  const res = run(db, "INSERT INTO world(ts, kind, json) VALUES (?,?,?)", Date.now(), w.entry.kind, JSON.stringify(w.entry));
+  return { ok: true as const, id: Number(res.lastInsertRowid), entry: w.entry };
+}
+/** Changing an entry: the fields given replace the old ones (the same checks as adding). */
+export function updateWorld(db: DB, id: number, fields: Record<string, unknown>) {
+  const r = get<{ json: string }>(db, "SELECT json FROM world WHERE id = ?", id);
+  if (!r) return { ok: false as const, problems: ["not found"], missing: true };
+  const w = worldEntry({ ...JSON.parse(r.json), ...fields });
+  if (!w.ok) return { ok: false as const, problems: w.problems };
+  run(db, "UPDATE world SET kind = ?, json = ? WHERE id = ?", w.entry.kind, JSON.stringify(w.entry), id);
+  return { ok: true as const, id, entry: w.entry };
 }
 export function deleteWorld(db: DB, id: number) {
   return run(db, "DELETE FROM world WHERE id = ?", id).changes > 0;
@@ -138,7 +201,7 @@ export function charactersForPrompt(db: DB, ids: number[]): string {
   return chars
     .map((c) => {
       const s = c.sheet;
-      return `- ${s.name} (id ${c.id}): ${[s.species && `species: ${s.species}`, s.pronouns && `pronouns: ${s.pronouns}`, s.age && `age: ${s.age}`, s.look && `looks: ${s.look}`, s.traits?.length ? `traits: ${s.traits.join(", ")}` : "", s.catchphrase && `catchphrase: ${s.catchphrase}`, s.personality && `personality: ${s.personality}`, s.powers && `powers: ${s.powers}`, s.backstory && `backstory: ${s.backstory}`, s.palette.length ? `palette: ${s.palette.join(" ")}` : "", s.relationships.length ? `relationships: ${s.relationships.map((r) => `${r.kind} of ${r.with}`).join(", ")}` : ""].filter(Boolean).join("; ")}`;
+      return `- ${s.name} (id ${c.id}): ${[s.species && `species: ${s.species}`, s.pronouns && `pronouns: ${s.pronouns}`, s.age && `age: ${s.age}`, s.look && `looks: ${s.look}`, s.traits?.length ? `traits: ${s.traits.join(", ")}` : "", s.catchphrase && `catchphrase: ${s.catchphrase}`, s.personality && `personality: ${s.personality}`, s.powers && `powers: ${s.powers}`, s.backstory && `backstory: ${s.backstory}`, s.palette.length ? `palette: ${s.palette.join(" ")}` : "", s.relationships.length ? `relationships: ${s.relationships.map((r) => `${r.kind} of ${r.with}${r.withId ? ` (id ${r.withId})` : ""}`).join(", ")}` : ""].filter(Boolean).join("; ")}`;
     })
     .join("\n");
 }
@@ -153,5 +216,6 @@ anything sexual are not, so steer away kindly. Offer to make sketches, palettes,
 start_desk_project and character_ids. In role-play scenes, you can voice the characters, but you stay an AI and the
 same rules apply.
 Their characters so far: ${chars.length ? chars.map((c) => `${c.sheet.name} (id ${c.id})`).join(", ") : "none yet"}.
-Their world: ${world.length ? world.map((w) => `${w.kind} ${w.name}`).join(", ") : "nothing yet"}.`;
+Their world: ${world.length ? world.map((w) => `${w.kind} ${w.name}${w.when ? ` (${w.when})` : ""}`).join(", ") : "nothing yet"}.
+Places go on their world map and events on their timeline: with add_to_world, give a place x and y, and an event a when.`;
 }

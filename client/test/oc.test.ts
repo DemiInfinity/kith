@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fieldCredit, fieldShare, lcs, ownAnswer, takeIdea, words, youWrote } from "../src/lib/authorship";
 import { realNames, scrubNames } from "../src/lib/ocExport";
+import { timelineOrder, webLayout, webLinks, whenNumber } from "../src/lib/world";
 
 describe("exports carry no real names", () => {
   it("takes her name out of every line, as whole words in any case", () => {
@@ -45,5 +46,30 @@ describe("authorship", () => {
     const b = ownAnswer(a, "likes", "sea glass");
     expect(b.pipText).toEqual({});
     expect(youWrote(b)).toBe(100);
+  });
+});
+
+describe("the world's pictures", () => {
+  it("lays characters round a circle, the same way every time", () => {
+    expect(webLayout([7], 400)).toEqual([{ id: 7, x: 200, y: 200 }]);
+    const four = webLayout([1, 2, 3, 4], 400, 100);
+    expect(four).toEqual([{ id: 1, x: 200, y: 100 }, { id: 2, x: 300, y: 200 }, { id: 3, x: 200, y: 300 }, { id: 4, x: 100, y: 200 }]);
+    expect(webLayout([1, 2, 3, 4], 400, 100)).toEqual(four);
+  });
+  it("one line per linked pair (kinds from both sides), leaves for people who aren't OCs", () => {
+    const chars = [
+      { id: 1, name: "Luna", relationships: [{ with: "Kit", withId: 2, kind: "rival" }, { with: "Gran", kind: "family" }, { with: "Gone", withId: 99, kind: "friend" }] },
+      { id: 2, name: "Kit", relationships: [{ with: "Luna", withId: 1, kind: "rival" }, { with: "Luna", withId: 1, kind: "teammate" }, { with: "Kit", withId: 2, kind: "friend" }] },
+    ];
+    const nodes = webLayout([1, 2], 400);
+    const { edges, leaves } = webLinks(chars, nodes, 400);
+    expect(edges).toEqual([{ from: 1, to: 2, kinds: ["rival", "teammate"] }]);
+    expect(leaves.map((l) => [l.from, l.name])).toEqual([[1, "Gran"], [1, "Gone"]]);
+  });
+  it("puts the timeline in order of when", () => {
+    expect(whenNumber("Year 12, spring")).toBe(12);
+    expect(whenNumber("the storm")).toBeNull();
+    const ev = [{ id: 1, when: "the storm" }, { id: 2, when: "Year 3" }, { id: 3, when: "Year 1" }, { id: 4, when: "" }, { id: 5, when: "Year 1" }];
+    expect(timelineOrder(ev).map((e) => e.id)).toEqual([3, 5, 2, 1, 4]);
   });
 });

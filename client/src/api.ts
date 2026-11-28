@@ -39,7 +39,7 @@ export { OC_TRAITS } from "@kith/core";
 
 export interface Sheet {
   name: string; icon: string; look: string; personality: string; powers: string; backstory: string; likes: string; dislikes: string;
-  palette: string[]; themeSong: string; relationships: { with: string; kind: string; note: string }[];
+  palette: string[]; themeSong: string; relationships: { with: string; withId?: number; kind: string; note: string }[];
   // From the 3D maker (older characters don't have them).
   pronouns?: string; age?: string; species?: string; catchphrase?: string; traits?: OcTrait[];
   model?: Look3D;

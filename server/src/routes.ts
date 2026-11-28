@@ -595,6 +595,7 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
   });
   app.delete("/api/oc/characters/:id", { preHandler: child }, async (req) => ({ ok: deleteCharacter(db, Number((req.params as { id: string }).id)) }));
   app.post("/api/oc/world", { preHandler: child }, async (req, reply) => {
+    if (ocWorry(reply, req.body)) return;
     const r = addWorld(db, req.body as never);
     return r.ok ? r : reply.code(422).send({ error: `Not saved: ${r.problems.join("; ")}` });
   });

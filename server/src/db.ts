@@ -233,6 +233,29 @@ export const MIGRATIONS: ((db: DB) => void)[] = [
       db.prepare("DELETE FROM settings WHERE key = ?").run(r.key);
     }
   },
+  // 6: a relationship on an OC sheet can link to another of her OCs (`withId`). Older sheets name
+  // them only in words: where the words are exactly one other OC's name, the link is added. The
+  // words stay as they were, and nothing else in the sheet changes.
+  (db) => {
+    const rows = db.prepare("SELECT id, sheet FROM characters").all() as { id: number; sheet: string }[];
+    const sheets = new Map<number, { name?: unknown; relationships?: { with?: unknown; withId?: unknown }[] }>();
+    for (const r of rows) { try { sheets.set(r.id, JSON.parse(r.sheet)); } catch { /* unreadable: left alone */ } }
+    const byName = new Map<string, number>();
+    for (const [id, s] of sheets) {
+      const n = typeof s.name === "string" ? s.name.trim().toLowerCase() : "";
+      if (n) byName.set(n, byName.has(n) ? -1 : id); // two OCs with one name: no guessing
+    }
+    for (const [id, s] of sheets) {
+      if (!Array.isArray(s.relationships)) continue;
+      let changed = false;
+      for (const rel of s.relationships) {
+        if (rel.withId !== undefined || typeof rel.with !== "string") continue;
+        const other = byName.get(rel.with.trim().toLowerCase());
+        if (other && other > 0 && other !== id) { rel.withId = other; changed = true; }
+      }
+      if (changed) db.prepare("UPDATE characters SET sheet = ? WHERE id = ?").run(JSON.stringify(s), id);
+    }
+  },
 ];
 
 export function migrate(db: DB) {

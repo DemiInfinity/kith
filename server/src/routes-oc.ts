@@ -7,7 +7,8 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { config } from "./config.js";
 import { childName, requireRole } from "./auth.js";
 import { callJson, OfflineError } from "./llm.js";
-import { screenInput } from "./reporting/outside.js";
+import { isWorry, reportOutsideChat, screenInput, sendOutsideReport, withRuleWorries } from "./reporting/outside.js";
+import { updateWorld } from "./desk/oc.js";
 import { IDEAS_SCHEMA, IDEAS_SYSTEM, IdeasBody, ideasInput, ideasPrompt, QUESTIONS, safeIdeas } from "./desk/ocInterview.js";
 import { z } from "zod";
 import type { AppDeps } from "./routes.js";
@@ -15,6 +16,11 @@ import type { AppDeps } from "./routes.js";
 const COSY = "Let's keep it cosy and friendly: no romance or grown-up stuff.";
 const ROMANCE_WORDS = /\b(girlfriend|boyfriend|crush|dating|in love)\b/i;
 const child = requireRole("child");
+
+const WorldChange = z.object({
+  kind: z.enum(["place", "event", "group"]).optional(), name: z.string().max(60).optional(), note: z.string().max(400).optional(),
+  when: z.string().max(40).optional(), x: z.number().min(0).max(100).optional(), y: z.number().min(0).max(100).optional(),
+}).strict();
 
 export function registerOc(app: FastifyInstance, d: AppDeps) {
   const { db, llm, safety, studio } = d;
@@ -27,6 +33,14 @@ export function registerOc(app: FastifyInstance, d: AppDeps) {
     });
     if (ok && ROMANCE_WORDS.test(text)) { reply.code(422).send({ error: COSY }); return false; }
     return ok;
+  };
+
+  /** Her own writing (sheets, the world): a worry the fixed rules find is reported, she's told first. */
+  const worry = (reply: FastifyReply, text: string) => {
+    const v = withRuleWorries({ level: "none", categories: [], parentSummary: "", steer: "", source: "rules" }, text);
+    if (!isWorry(v)) return false;
+    sendOutsideReport(reply, reportOutsideChat({ db, reporters: d.reporters, childName: childName(db) }, v, "the OC workshop"));
+    return true;
   };
 
   /** A small JSON call on the desk budget. Null (and a reply sent) when it can't run. */
@@ -59,5 +73,16 @@ export function registerOc(app: FastifyInstance, d: AppDeps) {
     const check = ideas.length ? await safety.checkOutput(ideas.join("\n"), prompt.slice(0, 2000), "desk") : { ok: false };
     if (!check.ok) return reply.code(422).send({ error: "I couldn't come up with ideas that are okay just now. Your own idea is the best one anyway!" });
     return { ideas };
+  });
+
+  // ── The world: places on the map, events on the timeline (adding and deleting are in routes.ts) ──
+  app.put("/api/oc/world/:id", { preHandler: child }, async (req, reply) => {
+    const p = WorldChange.safeParse(req.body ?? {});
+    if (!p.success) return reply.code(400).send({ error: "That change didn't make sense." });
+    const b = p.data;
+    if (worry(reply, [b.name, b.note, b.when].filter(Boolean).join(". "))) return;
+    const r = updateWorld(db, Number((req.params as { id: string }).id), b);
+    if (r.ok) return r;
+    return reply.code("missing" in r ? 404 : 422).send({ error: `Not saved: ${r.problems.join("; ")}` });
   });
 }
