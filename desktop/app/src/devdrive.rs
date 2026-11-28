@@ -108,6 +108,10 @@ pub fn start(ui: &AppWindow) {
                 crate::features::chat::dev_ask(&ui, &v);
                 true
             }
+            "share" if phase == "app" => {
+                crate::features::chat::dev_share(&ui, &v);
+                true
+            }
             "helpmsg" if phase == "app" => {
                 ui.global::<HelpStore>().set_open(true);
                 ui.global::<HelpStore>().set_stage("write".into());

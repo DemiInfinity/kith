@@ -120,7 +120,7 @@ component Bubble inherits VerticalLayout {
     if ChatStore.picked == m.id && m.id > 0: HorizontalLayout {
         alignment: m.mine ? end : start;
         padding-left: 4px; padding-right: 4px;
-        Chip { text: "⑂  " + @tr("Side chat from here"); label: @tr("Side chat from here"); height-min: 36px; font-size: 13px; clicked => { ChatStore.picked = 0; ChatStore.split(root.m.id); } }
+        Chip { text: "💬  " + @tr("Side chat from here"); label: @tr("Side chat from here"); height-min: 36px; font-size: 13px; clicked => { ChatStore.picked = 0; ChatStore.split(root.m.id); } }
     }
     if m.report != "": HorizontalLayout { alignment: start; ReportCard { pip-name: ChatStore.pip-name; parent-label: ChatStore.parent-label; parent-text: root.m.report; } }
     for c in m.characters: HorizontalLayout { alignment: start; CharacterCardView { c: c; open(id) => { ChatStore.open-character(id); } } }
@@ -301,7 +301,7 @@ component Composer inherits Rectangle {
         }
         VerticalLayout {
             alignment: end;
-            RoundButton { glyph: "🎙"; glyph-size: 19px; label: @tr("Talk instead"); clicked => { ChatStore.go("talk"); } }
+            RoundButton { glyph: "🎤"; glyph-size: 19px; label: @tr("Talk instead"); clicked => { ChatStore.go("talk"); } }
         }
         VerticalLayout {
             alignment: end;
@@ -330,7 +330,7 @@ component CommandCard inherits Rectangle {
                 tag := Text { text: "/" + ChatStore.card-cmd; font-family: "Menlo"; font-size: 12.5px; font-weight: 700; color: Theme.lilac; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
             }
             Text { text: ChatStore.card-title; font-size: 13px; font-weight: 900; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
-            XButton { size: 32px; glyph-size: 13px; label: @tr("Close"); clicked => { ChatStore.close-card(); } }
+            XButton { size: 32px; glyph-size: 19px; label: @tr("Close"); clicked => { ChatStore.close-card(); } }
         }
         if ChatStore.card-energy: HorizontalLayout {
             spacing: 12px;
@@ -435,7 +435,7 @@ component AttachMenu inherits Rectangle {
         padding: 14px; padding-left: 16px; padding-right: 16px; spacing: 10px;
         HorizontalLayout {
             Text { text: @tr("Show {} something", ChatStore.pip-name); font-size: 14px; font-weight: 800; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
-            XButton { size: 32px; glyph-size: 13px; label: @tr("Close"); clicked => { ChatStore.attach-open = false; } }
+            XButton { size: 32px; glyph-size: 19px; label: @tr("Close"); clicked => { ChatStore.attach-open = false; } }
         }
         for o[i] in [
             { glyph: "📄", title: @tr("A document"), text: @tr("PDF, Word, OpenDocument, RTF, text, Markdown, CSV or a web page. {} reads the words.", ChatStore.pip-name), on: true },
@@ -493,8 +493,8 @@ component FileChip inherits Rectangle {
                 }
             }
         }
-        if ChatStore.uploading != "": XButton { size: 32px; glyph-size: 13px; label: @tr("Stop sending the file"); clicked => { ChatStore.stop-upload(); } }
-        if ChatStore.uploading == "": XButton { size: 32px; glyph-size: 13px; label: ChatStore.file-image ? @tr("Remove the photo") : @tr("Remove the document"); clicked => { ChatStore.remove-file(); } }
+        if ChatStore.uploading != "": XButton { size: 32px; glyph-size: 19px; label: @tr("Stop sending the file"); clicked => { ChatStore.stop-upload(); } }
+        if ChatStore.uploading == "": XButton { size: 32px; glyph-size: 19px; label: ChatStore.file-image ? @tr("Remove the photo") : @tr("Remove the document"); clicked => { ChatStore.remove-file(); } }
     }
 }
 
@@ -526,7 +526,7 @@ export component ChatScreen inherits Rectangle {
                                 Rectangle {
                                     width: 40px; height: 40px; border-radius: 20px;
                                     background: Theme.card; border-width: 1px; border-color: Theme.line;
-                                    XButton { size: 40px; glyph: "🗨"; glyph-size: 18px; ink: ChatStore.thread != 1 ? Theme.lilac : Theme.text-2; label: @tr("Show side chats"); clicked => { ChatStore.show-threads = true; ChatStore.dock-changed(true); } }
+                                    XButton { size: 40px; glyph: "🗨️"; glyph-size: 18px; ink: ChatStore.thread != 1 ? Theme.lilac : Theme.text-2; label: @tr("Show side chats"); clicked => { ChatStore.show-threads = true; ChatStore.dock-changed(true); } }
                                 }
                             }
                         }
@@ -567,7 +567,7 @@ export component ChatScreen inherits Rectangle {
                     HorizontalLayout {
                         padding-left: 16px; padding-right: 16px; spacing: 10px;
                         alignment: start;
-                        Text { text: "🗨"; font-size: 16px; color: Theme.text-2; vertical-alignment: center; accessible-role: none; }
+                        Text { text: "🗨️"; font-size: 16px; color: Theme.text-2; vertical-alignment: center; accessible-role: none; }
                         Text { text: ChatStore.thread-title; font-size: 14px; font-weight: 800; color: Theme.text-2; vertical-alignment: center; }
                         VerticalLayout { alignment: center; LangPicker {} }
                     }
@@ -598,7 +598,7 @@ export component ChatScreen inherits Rectangle {
                             Text { text: ChatStore.context-glyph + " " + ChatStore.context-label; font-size: 13.5px; font-weight: 800; color: Theme.text; vertical-alignment: center; }
                             if ChatStore.context-coursework: Text { text: @tr("tutor only"); font-size: 12.5px; color: Theme.ember; vertical-alignment: center; }
                             if ChatStore.context-language: VerticalLayout { alignment: center; Chip { text: @tr("English hints"); on: ChatStore.hints; height-min: 32px; font-size: 13px; clicked => { ChatStore.toggle-hints(); } } }
-                            XButton { size: 32px; glyph-size: 14px; label: @tr("Back to everyday chat"); clicked => { ChatStore.clear-context(); } }
+                            XButton { size: 32px; glyph-size: 20px; label: @tr("Back to everyday chat"); clicked => { ChatStore.clear-context(); } }
                         }
                     }
                 }
@@ -606,10 +606,16 @@ export component ChatScreen inherits Rectangle {
                     padding-left: 16px; padding-right: 16px; padding-top: 6px;
                     Notice { words: @tr("Coursework: I’ll explain, ask questions and give feedback, but I won’t write or make any of it. Tell your teacher about any AI help; this chat goes in your help log."); }
                 }
-                if ChatStore.quick.length > 0: HorizontalLayout {
-                    padding-left: 16px; padding-right: 16px; padding-top: 8px; spacing: 8px;
-                    alignment: start;
-                    for q in ChatStore.quick: Chip { text: q.glyph + " " + q.text; label: q.text; height-min: 36px; font-size: 13px; clicked => { ChatStore.send(q.text); } }
+                // Quick prompts scroll sideways when they don't fit (the web's .quick).
+                if ChatStore.quick.length > 0: Flickable {
+                    height: 44px;
+                    content-width: max(self.width, quickrow.preferred-width);
+                    interactive: true;
+                    quickrow := HorizontalLayout {
+                        padding-left: 16px; padding-right: 16px; padding-top: 8px; spacing: 8px;
+                        alignment: start;
+                        for q in ChatStore.quick: Chip { text: q.glyph + " " + q.text; label: q.text; height-min: 36px; font-size: 13px; clicked => { ChatStore.send(q.text); } }
+                    }
                 }
                 if ChatStore.uploading != "" || ChatStore.file-name != "": HorizontalLayout {
                     padding-left: 16px; padding-right: 16px; padding-top: 8px;

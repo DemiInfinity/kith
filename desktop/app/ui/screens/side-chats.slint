@@ -57,7 +57,7 @@ component ThreadRow inherits Rectangle {
             HorizontalLayout {
                 padding: 10px; spacing: 10px;
                 if t.badge != "": VerticalLayout { alignment: center; LangDot { badge: root.t.badge; accessible-role: none; } }
-                if t.badge == "": Text { width: 22px; text: t.id == 1 ? "💬" : "🗨"; font-size: 17px; vertical-alignment: center; horizontal-alignment: center; opacity: root.on ? 1 : 0.75; accessible-role: none; }
+                if t.badge == "": Text { width: 22px; text: t.id == 1 ? "💬" : "🗨️"; font-size: 17px; vertical-alignment: center; horizontal-alignment: center; opacity: root.on ? 1 : 0.75; accessible-role: none; }
                 VerticalLayout {
                     alignment: center; spacing: 1px;
                     horizontal-stretch: 1;
@@ -71,11 +71,11 @@ component ThreadRow inherits Rectangle {
         }
         if ChatStore.renaming != t.id && t.id != 1: VerticalLayout {
             alignment: center;
-            XButton { glyph: "✎"; glyph-size: 15px; label: @tr("Rename {}", root.t.title); clicked => { ChatStore.rename-text = root.t.title; ChatStore.renaming = root.t.id; } }
+            XButton { glyph: "✏️"; glyph-size: 15px; label: @tr("Rename {}", root.t.title); clicked => { ChatStore.rename-text = root.t.title; ChatStore.renaming = root.t.id; } }
         }
         if ChatStore.renaming != t.id && t.id != 1: VerticalLayout {
             alignment: center;
-            XButton { glyph: "🗄"; glyph-size: 16px; label: @tr("Put away {}", root.t.title); clicked => { ChatStore.archive-thread(root.t.id); } }
+            XButton { glyph: "🗄️"; glyph-size: 16px; label: @tr("Put away {}", root.t.title); clicked => { ChatStore.archive-thread(root.t.id); } }
         }
     }
 }
@@ -93,7 +93,7 @@ export component SideChatsDock inherits Rectangle {
             alignment: start;
             HorizontalLayout {
                 Text { text: @tr("Chats"); font-family: Theme.serif; font-size: 22px; font-weight: 700; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; accessible-role: text; }
-                XButton { label: @tr("Close side chats"); glyph-size: 17px; clicked => { ChatStore.show-threads = false; ChatStore.dock-changed(false); } }
+                XButton { label: @tr("Close side chats"); glyph-size: 26px; clicked => { ChatStore.show-threads = false; ChatStore.dock-changed(false); } }
             }
             KButton { text: "⊕  " + @tr("New side chat"); label: @tr("New side chat"); small: true; clicked => { ChatStore.new-chat(""); } }
             if ChatStore.langs.length > 0: HorizontalLayout {

@@ -134,7 +134,7 @@ pub fn refresh(ctx: &Ctx) {
             .threads
             .iter()
             .map(|th| {
-                let last = th.last.clone().or_else(|| th.from_text.as_ref().map(|f| format!("from: {f}"))).unwrap_or_else(|| "nothing yet".into());
+                let last = th.last.clone().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).or_else(|| th.from_text.as_ref().map(|f| format!("from: {f}"))).unwrap_or_else(|| "nothing yet".into());
                 ThreadItem {
                     id: th.id as i32,
                     title: th.title.as_str().into(),

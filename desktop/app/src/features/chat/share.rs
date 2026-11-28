@@ -43,7 +43,7 @@ thread_local! {
     /// The file on its way (its name), and which try it is (Stop makes the answer ignored).
     static UPLOADING: RefCell<Option<String>> = const { RefCell::new(None) };
     static TRY: RefCell<u64> = const { RefCell::new(0) };
-    static IMAGES: RefCell<(bool, String)> = RefCell::new((false, String::new()));
+    static IMAGES: RefCell<(bool, String)> = const { RefCell::new((false, String::new())) };
 }
 
 pub fn attachment() -> Option<Attachment> {

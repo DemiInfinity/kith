@@ -61,6 +61,8 @@ thread_local! {
     static DESK_LINK: RefCell<Option<String>> = const { RefCell::new(None) };
     /// A character a card asked to open in the workshop.
     static CHARACTER: RefCell<Option<i64>> = const { RefCell::new(None) };
+    /// For the debug drive script.
+    static DEV_CTX: RefCell<Option<Ctx>> = const { RefCell::new(None) };
 }
 
 fn apply(a: ChatAction) {
@@ -267,6 +269,7 @@ pub(crate) fn error(ui: &AppWindow, words: &str) {
 }
 
 pub fn wire(ui: &AppWindow, ctx: &Ctx) {
+    DEV_CTX.with(|d| *d.borrow_mut() = Some(ctx.clone()));
     let cs = ui.global::<ChatStore>();
     let c = ctx.clone();
     cs.on_send(move |text| {
@@ -554,6 +557,13 @@ pub fn dev_ask(ui: &AppWindow, mode: &str) {
     let c = ChatContext::ask(mode.trim_end_matches('1'), None, coursework, if mode.starts_with("study") { "📚 Maths" } else { "" });
     CONTEXT.with(|x| *x.borrow_mut() = c);
     render(ui);
+}
+
+/// Debug builds' drive script: share a file as if it had been picked or dropped.
+pub fn dev_share(ui: &AppWindow, path: &str) {
+    if let Some(ctx) = DEV_CTX.with(|d| d.borrow().clone()) {
+        share::add_file(ui, &ctx, std::path::Path::new(path));
+    }
 }
 
 #[cfg(test)]

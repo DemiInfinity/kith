@@ -69,13 +69,13 @@ pub fn session_notice_needed(seen_this_run: bool, last_ts: Option<f64>, now: f64
 
 /// The quick prompts under a short chat: (glyph, words), by mode or language.
 pub fn quick(mode: &str, lang: Option<&str>) -> &'static [(&'static str, &'static str)] {
-    const CHAT: &[(&str, &str)] = &[("📚", "Can you help with my homework?"), ("💬", "Can I talk something through?"), ("✦", "Write me a story"), ("🃏", "Make me some flashcards")];
-    const STUDY: &[(&str, &str)] = &[("🧠", "Quiz me on what I revised today"), ("?", "Explain this simply"), ("📝", "How do I answer an 'evaluate' question?"), ("🌬", "I'm stressed about exams")];
-    const ART: &[(&str, &str)] = &[("💡", "Give me a drawing prompt"), ("🖌", "How do I shade skin tones?"), ("🏛", "Who should I look at for bold colour?"), ("💬", "Here's what I drew today…")];
+    const CHAT: &[(&str, &str)] = &[("📚", "Can you help with my homework?"), ("💬", "Can I talk something through?"), ("✨", "Write me a story"), ("🃏", "Make me some flashcards")];
+    const STUDY: &[(&str, &str)] = &[("🧠", "Quiz me on what I revised today"), ("?", "Explain this simply"), ("📝", "How do I answer an 'evaluate' question?"), ("🌬️", "I'm stressed about exams")];
+    const ART: &[(&str, &str)] = &[("💡", "Give me a drawing prompt"), ("🖌️", "How do I shade skin tones?"), ("🏛️", "Who should I look at for bold colour?"), ("💬", "Here's what I drew today…")];
     const ES: &[(&str, &str)] = &[("💬", "¡Hola! ¿Qué tal?"), ("?", "¿Cómo se dice “dragon”?"), ("🃏", "Quiz me on my words"), ("📝", "Can you explain the past tense?")];
     const JA: &[(&str, &str)] = &[("💬", "こんにちは！"), ("?", "How do I say “I like drawing”?"), ("🃏", "Quiz me on hiragana"), ("📝", "Let’s practise ordering ramen")];
     const ANY: &[(&str, &str)] = &[("💬", "Hi! Let’s chat"), ("?", "How do I say “dragon”?"), ("🃏", "Quiz me on my words"), ("📝", "Explain a bit of grammar")];
-    const OC: &[(&str, &str)] = &[("✦", "Help me make a new OC"), ("🎨", "Make a palette for my OC"), ("🗺", "Let's build their world"), ("🎭", "Let's play a scene")];
+    const OC: &[(&str, &str)] = &[("✨", "Help me make a new OC"), ("🎨", "Make a palette for my OC"), ("🗺️", "Let's build their world"), ("🎭", "Let's play a scene")];
     if let Some(l) = lang {
         return match l {
             "es" => ES,

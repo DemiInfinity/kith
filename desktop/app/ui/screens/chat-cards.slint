@@ -56,10 +56,10 @@ export struct SourceChip {
 
 /// The web's .x: a small round close (or icon) button with a label.
 export component XButton inherits Rectangle {
-    in property <string> glyph: "✕";
+    in property <string> glyph: "×";
     in property <string> label;
     in property <length> size: 40px;
-    in property <length> glyph-size: 15px;
+    in property <length> glyph-size: 22px;
     in property <color> ink: Theme.faint;
     callback clicked;
     width: size; height: size;

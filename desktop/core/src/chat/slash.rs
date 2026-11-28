@@ -6,18 +6,18 @@
 pub const BUILTIN: &[(&str, &str, &str, &str)] = &[
     ("help", "Commands", "Everything you can type after /", "?"),
     ("usage", "Usage", "How much energy is left", "🔋"),
-    ("connectors", "Connectors", "What’s connected, like MCP servers", "✦"),
+    ("connectors", "Connectors", "What’s connected, like MCP servers", "✨"),
     ("skills", "Skills", "Skills and their commands", "💡"),
-    ("reload-skills", "Reload skills", "Get the latest skills from your grown-up", "↻"),
+    ("reload-skills", "Reload skills", "Get the latest skills from your grown-up", "🔄"),
     ("memory", "Memory", "What’s remembered about you", "🧠"),
     ("schedule", "Scheduled", "Reminders and things you asked for", "📅"),
     ("es", "Español", "A side chat in Spanish", "🌐"),
     ("ja", "日本語", "A side chat in Japanese", "🌐"),
-    ("desk", "Desk", "Open the desk", "🖥"),
-    ("new", "New side chat", "Start a side chat", "＋"),
+    ("desk", "Desk", "Open the desk", "🖥️"),
+    ("new", "New side chat", "Start a side chat", "➕"),
     ("call", "Call", "Start a call", "📞"),
     ("grownup", "Grown-up?", "Message a grown-up or a helpline", "🧡"),
-    ("settings", "Settings", "Open settings", "⚙"),
+    ("settings", "Settings", "Open settings", "⚙️"),
 ];
 
 /// One row of the slash menu.
