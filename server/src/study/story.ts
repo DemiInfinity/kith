@@ -20,6 +20,8 @@ export const StoryMeta = z.object({
   bible: z.string().max(4000).default(""),
   // Her OCs in this story's cast (from a story seed in the OC workshop, or picked here).
   characterIds: z.array(z.number().int().positive()).max(6).transform((ids) => [...new Set(ids)]).default([]),
+  // The OC workshop world it was started from, if any (its places and premise are in the bible).
+  worldId: z.number().int().positive().optional(),
 });
 export type StoryMeta = z.infer<typeof StoryMeta>;
 

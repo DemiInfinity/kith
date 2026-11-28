@@ -127,6 +127,7 @@ Sections:
 
 Rules:
 - Leave out passing chit-chat: greetings, jokes, small talk and one-off questions with nothing to follow up. Most messages need no note.
+- Her original characters (OCs) and their worlds are kept elsewhere: refer to them by name only ("working on Luna's backstory"), never copy their details into a note.
 - Never write personal details: no address, school name, phone numbers, emails, or other people's full names (first names or "a friend" are fine).
 - text: one short plain sentence. short: the same in at most 8 words.
 - Use update (by id) when a note changes, rather than adding a duplicate. Use close (by id) when a promise or task was done, work is finished, a topic is over, a safety worry has been talked through with their grown-up, or (avoid only) they said in their own words that it's okay to talk about it again; quote their words in quote.

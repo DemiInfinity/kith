@@ -260,6 +260,42 @@ export const MIGRATIONS: ((db: DB) => void)[] = [
       if (changed) db.prepare("UPDATE characters SET sheet = ? WHERE id = ?").run(JSON.stringify(s), id);
     }
   },
+  // 7: the OC workshop's worlds (see docs/oc-workshop.md). A character can be in several worlds
+  // (one is its home); places, events and groups belong to one; each world has its own maps.
+  // Everything made before goes into one world, "My world", with a map for the places that were
+  // already pinned. No sheet, version or world entry's words change: membership is in new tables
+  // and columns.
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS oc_worlds (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL, colour TEXT NOT NULL,
+        premise TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, updated INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS oc_world_members (
+        world_id INTEGER NOT NULL, character_id INTEGER NOT NULL, added INTEGER NOT NULL, PRIMARY KEY (world_id, character_id)
+      );
+      CREATE INDEX IF NOT EXISTS oc_world_members_char ON oc_world_members(character_id);
+      CREATE TABLE IF NOT EXISTS oc_maps (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, world_id INTEGER NOT NULL, name TEXT NOT NULL, json TEXT NOT NULL,
+        created INTEGER NOT NULL, updated INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS oc_maps_world ON oc_maps(world_id, id);
+    `);
+    const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+    if (!cols("characters").includes("home_world_id")) db.exec("ALTER TABLE characters ADD COLUMN home_world_id INTEGER");
+    if (!cols("world").includes("world_id")) db.exec("ALTER TABLE world ADD COLUMN world_id INTEGER");
+    db.exec("CREATE INDEX IF NOT EXISTS world_world ON world(world_id, ts)");
+    const count = (t: string) => (db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
+    if (count("characters") === 0 && count("world") === 0) return;
+    const now = Date.now();
+    const newest = (db.prepare("SELECT MAX(m) AS m FROM (SELECT MAX(updated) AS m FROM characters UNION ALL SELECT MAX(ts) AS m FROM world)").get() as { m: number | null }).m ?? now;
+    const wid = Number(db.prepare("INSERT INTO oc_worlds(name, icon, colour, premise, created, updated) VALUES ('My world', '🌍', '#7FB3D5', '', ?, ?)").run(now, newest).lastInsertRowid);
+    db.prepare("INSERT OR IGNORE INTO oc_world_members(world_id, character_id, added) SELECT ?, id, ts FROM characters").run(wid);
+    db.prepare("UPDATE characters SET home_world_id = ? WHERE home_world_id IS NULL").run(wid);
+    db.prepare("UPDATE world SET world_id = ? WHERE world_id IS NULL").run(wid);
+    // The map she had: the island, with every place's pin where it was.
+    db.prepare("INSERT INTO oc_maps(world_id, name, json, created, updated) VALUES (?, 'World map', ?, ?, ?)").run(wid, JSON.stringify({ style: "island" }), now, now);
+  },
 ];
 
 export function migrate(db: DB) {

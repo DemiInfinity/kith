@@ -9,7 +9,12 @@ import { config } from "./config.js";
 import { childName, requireRole } from "./auth.js";
 import { callJson, OfflineError } from "./llm.js";
 import { isWorry, reportOutsideChat, screenInput, sendOutsideReport, withRuleWorries } from "./reporting/outside.js";
-import { charactersForPrompt, getCharacter, listVersions, restoreVersion, sheetProblems, updateWorld } from "./desk/oc.js";
+import { charactersForPrompt, getCharacter, listCharacters, listVersions, listWorld, PIN_ICONS, restoreVersion, sheetProblems, updateWorld } from "./desk/oc.js";
+import {
+  changeMembership, changeWorld, createMap, createWorld, deleteMap, getMap, getWorld, listMaps, listWorlds, mapWords, MembershipBody, removeWorld, saveMap,
+  timelineOrder, worldCoverSvg,
+} from "./desk/ocWorlds.js";
+import { saveStory } from "./study/story.js";
 import { moodboardSvg, moodboardWords } from "./desk/moodboard.js";
 import { DeskError } from "./desk/deskClient.js";
 import { checkOutputRules } from "./safety/rules.js";
@@ -25,7 +30,12 @@ const either = requireRole("child", "parent");
 const WorldChange = z.object({
   kind: z.enum(["place", "event", "group"]).optional(), name: z.string().max(60).optional(), note: z.string().max(400).optional(),
   when: z.string().max(40).optional(), x: z.number().min(0).max(100).optional(), y: z.number().min(0).max(100).optional(),
+  pin: z.object({ icon: z.enum(PIN_ICONS), color: z.string().regex(/^#[0-9a-fA-F]{6}$/), size: z.number().int().min(1).max(3) }).optional(),
+  // null takes the link away.
+  mapId: z.number().int().positive().nullable().optional(), placeId: z.number().int().positive().nullable().optional(),
+  characterIds: z.array(z.number().int().positive()).max(12).optional(),
 }).strict();
+const svgHeaders = { "Content-Type": "image/svg+xml; charset=utf-8", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox", "Cache-Control": "private, no-cache" };
 
 export function registerOc(app: FastifyInstance, d: AppDeps) {
   const { db, llm, safety, studio } = d;
@@ -131,6 +141,100 @@ export function registerOc(app: FastifyInstance, d: AppDeps) {
   });
 
   // ── The world: places on the map, events on the timeline (adding and deleting are in routes.ts) ──
+  // ── Worlds: her characters' stories or universes, each with its own places, events, groups and maps ──
+  const wid = (req: { params: unknown }) => Number((req.params as { id: string }).id);
+  const notSaved = (reply: FastifyReply, r: { problems: string[]; missing?: boolean }) =>
+    reply.code(r.missing ? 404 : 422).send({ error: `Not saved: ${r.problems.join("; ")}` });
+  const words = (b: unknown, keys: string[]) => keys.map((k) => (b as Record<string, unknown> | null)?.[k]).filter((x): x is string => typeof x === "string").join(". ");
+
+  app.get("/api/oc/worlds", { preHandler: either }, async () => ({ worlds: listWorlds(db) }));
+  app.post("/api/oc/worlds", { preHandler: child }, async (req, reply) => {
+    if (worry(reply, words(req.body, ["name", "premise"]))) return;
+    const r = createWorld(db, req.body);
+    return r.ok ? r.world : notSaved(reply, r);
+  });
+  /** One world and everything in it: its characters, places, events, groups and maps. */
+  app.get("/api/oc/worlds/:id", { preHandler: either }, async (req, reply) => {
+    const w = getWorld(db, wid(req));
+    if (!w) return reply.code(404).send({ error: "not found" });
+    return { world: w, characters: listCharacters(db, w.id), entries: listWorld(db, w.id), maps: listMaps(db, w.id) };
+  });
+  app.put("/api/oc/worlds/:id", { preHandler: child }, async (req, reply) => {
+    if (worry(reply, words(req.body, ["name", "premise"]))) return;
+    const r = changeWorld(db, wid(req), req.body);
+    return r.ok ? r.world : notSaved(reply, r);
+  });
+  // What happens to its characters is always said: ?characters=keep (they stay, Unsorted if in no other world) or delete.
+  app.delete("/api/oc/worlds/:id", { preHandler: child }, async (req, reply) => {
+    const how = (req.query as { characters?: string }).characters;
+    if (how !== "keep" && how !== "delete") return reply.code(400).send({ error: "Say what happens to its characters: keep or delete." });
+    const r = removeWorld(db, wid(req), how);
+    return r ? { ok: true, ...r } : reply.code(404).send({ error: "not found" });
+  });
+  app.get("/api/oc/worlds/:id/cover.svg", { preHandler: either }, async (req, reply) => {
+    const w = getWorld(db, wid(req));
+    if (!w) return reply.code(404).send({ error: "not found" });
+    return reply.headers(svgHeaders).send(worldCoverSvg(w));
+  });
+  /** In or out of a world, moved, made at home there, or copied into it. */
+  app.post("/api/oc/characters/:id/worlds", { preHandler: child }, async (req, reply) => {
+    const p = MembershipBody.safeParse(req.body ?? {});
+    if (!p.success) return reply.code(400).send({ error: "That change didn't make sense." });
+    const r = changeMembership(db, cid(req), p.data);
+    return r.ok ? r.character : notSaved(reply, r);
+  });
+
+  // ── Maps (several per world) ────────────────────────────────────────────────────────────
+  const mapWorry = (reply: FastifyReply, body: unknown) => {
+    const b = (body ?? {}) as { name?: unknown; doc?: unknown };
+    const all = [typeof b.name === "string" ? b.name : ""];
+    try { all.push(...mapWords("", b.doc as never)); } catch { /* not a map yet: checked when it's parsed */ }
+    return worry(reply, all.filter((x) => typeof x === "string" && x).join(". "));
+  };
+  app.get("/api/oc/worlds/:id/maps", { preHandler: either }, async (req, reply) => {
+    if (!getWorld(db, wid(req))) return reply.code(404).send({ error: "not found" });
+    return { maps: listMaps(db, wid(req)) };
+  });
+  app.post("/api/oc/worlds/:id/maps", { preHandler: child }, async (req, reply) => {
+    if (mapWorry(reply, req.body)) return;
+    const b = (req.body ?? {}) as { name?: unknown; doc?: unknown };
+    const r = createMap(db, wid(req), b.name, b.doc ?? {});
+    return r.ok ? r.map : notSaved(reply, r);
+  });
+  app.get("/api/oc/maps/:id", { preHandler: either }, async (req, reply) => getMap(db, wid(req)) ?? reply.code(404).send({ error: "not found" }));
+  app.put("/api/oc/maps/:id", { preHandler: child, bodyLimit: 128 * 1024 }, async (req, reply) => {
+    if (mapWorry(reply, req.body)) return;
+    const b = (req.body ?? {}) as { name?: unknown; doc?: unknown };
+    const r = saveMap(db, wid(req), { name: b.name, doc: b.doc });
+    return r.ok ? r.map : notSaved(reply, r);
+  });
+  app.delete("/api/oc/maps/:id", { preHandler: child }, async (req, reply) => {
+    const r = deleteMap(db, wid(req));
+    return r.ok ? r : reply.code(r.missing ? 404 : 409).send({ error: r.problems.join("; ") });
+  });
+
+  // ── A Kith story (Create › Stories) from a world: its cast, premise, places and timeline in the bible ──
+  app.post("/api/oc/worlds/:id/story", { preHandler: child }, async (req, reply) => {
+    const w = getWorld(db, wid(req));
+    if (!w) return reply.code(404).send({ error: "not found" });
+    const b = z.object({ title: z.string().trim().min(1).max(80).optional(), characterIds: z.array(z.number().int().positive()).max(6).optional() }).safeParse(req.body ?? {});
+    if (!b.success) return reply.code(400).send({ error: "That didn't make sense." });
+    if (b.data.title && worry(reply, b.data.title)) return;
+    if (b.data.title && sheetProblems({ backstory: b.data.title }).length) return reply.code(422).send({ error: COSY });
+    const members = listCharacters(db, w.id);
+    const cast = (b.data.characterIds ?? members.map((c) => c.id)).filter((id) => members.some((c) => c.id === id)).slice(0, 6);
+    const entries = listWorld(db, w.id);
+    const places = entries.filter((e) => e.kind === "place").slice(0, 12);
+    const events = timelineOrder(entries.filter((e) => e.kind === "event")).slice(0, 12);
+    const bible = [
+      `World: ${w.name}${w.premise ? ` (${w.premise})` : ""}`,
+      cast.length ? `Cast: ${cast.map((id) => members.find((c) => c.id === id)!.sheet.name).join(", ")}` : "",
+      places.length ? `Places: ${places.map((p) => p.name).join(", ")}` : "",
+      events.length ? `Timeline so far: ${events.map((e) => `${e.when ? `${e.when}: ` : ""}${e.name}`).join("; ")}` : "",
+    ].filter(Boolean).join("\n").slice(0, 4000);
+    return saveStory(db, null, { title: b.data.title ?? `A ${w.name} story`.slice(0, 80), friendLabel: "my friend", characterIds: cast, bible, worldId: w.id });
+  });
+
   app.put("/api/oc/world/:id", { preHandler: child }, async (req, reply) => {
     const p = WorldChange.safeParse(req.body ?? {});
     if (!p.success) return reply.code(400).send({ error: "That change didn't make sense." });
