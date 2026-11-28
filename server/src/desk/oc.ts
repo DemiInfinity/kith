@@ -51,6 +51,8 @@ export const Sheet = z.object({
   thumb: pngDataUrl(THUMB_MAX_BYTES).optional(),
   /** Per field: the companion's idea she accepted (what's left of it in the field is the companion's share). */
   pipText: z.partialRecord(z.enum(CREDIT_FIELDS), z.string().max(1200)).optional(),
+  /** Story hooks on the sheet (the seeds she kept): a title and a line or two each. */
+  hooks: z.array(z.object({ title: z.string().trim().min(1).max(60), pitch: z.string().max(300).default("") })).max(3).optional(),
 });
 export type Sheet = z.infer<typeof Sheet>;
 

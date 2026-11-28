@@ -11,6 +11,7 @@ import { characterCard } from "../pip3d/card";
 import { ensureThumb } from "../pip3d/thumbs";
 import { refreshCharacters } from "../lib/characters";
 import { CreditTag, Interview, YouWrote } from "./oc/Interview";
+import { SheetView } from "./oc/SheetView";
 import type { CreditField } from "../lib/authorship";
 
 const EMPTY: Sheet = { name: "", icon: "⭐", look: "", personality: "", powers: "", backstory: "", likes: "", dislikes: "", palette: [], themeSong: "", relationships: [] };
@@ -29,7 +30,7 @@ function takePending(): number | null {
   return id;
 }
 
-type MakerTab = "interview" | "story" | "describe" | "look" | "mood";
+type MakerTab = "interview" | "story" | "sheet" | "describe" | "look" | "mood";
 const thumbOk = (u?: string) => typeof u === "string" && u.startsWith("data:image/png;base64,");
 
 /** A round picture of a character: their saved thumbnail, or their icon until one is made. */
@@ -45,8 +46,8 @@ export const kindLine = (c: Character) =>
   [c.sheet.species || speciesGuess(normaliseLook(c.sheet.model ?? NEW_CHARACTER)), c.sheet.pronouns].filter(Boolean).join(" · ");
 
 /** One character in the 3D maker: Story, Describe, Look and Mood, then Save character. */
-function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
-  me: Me; initial: Character | null; onSaved: (c: Character) => void; onDeleted: () => void; onMake: (id: number) => void;
+function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake }: {
+  me: Me; initial: Character | null; all: Character[]; onSaved: (c: Character) => void; onDeleted: () => void; onMake: (id: number) => void;
 }) {
   const companion = me.profile.name;
   const [sheet, setSheet] = useState<Sheet>(() => ({ ...EMPTY, ...(initial?.sheet ?? {}) }));
@@ -133,7 +134,7 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
         menu={<SnapMenu stage={stage} name={sheet.name} fallbackName="character" card={card} />} />
       <section className="mk-panel" aria-label={`${title}’s details`}>
         <MakerTabs label="Character sections" tab={tab} setTab={setTab}
-          tabs={[["interview", "Interview"], ["story", "Story"], ["describe", "Describe"], ["look", "Look"], ["mood", "Mood"]]} />
+          tabs={[["interview", "Interview"], ["story", "Story"], ["sheet", "Sheet"], ["describe", "Describe"], ["look", "Look"], ["mood", "Mood"]]} />
         <div className="mk-body" role="tabpanel">
           {tab === "story" && (
             <div className="mk-pane">
@@ -203,7 +204,8 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
               )}
             </div>
           )}
-          {tab === "interview" && <Interview sheet={sheet} setSheet={replaceSheet} companion={companion} onDone={() => setTab("story")} />}
+          {tab === "interview" && <Interview sheet={sheet} setSheet={replaceSheet} companion={companion} onDone={() => setTab("sheet")} />}
+          {tab === "sheet" && <SheetView me={me} sheet={sheet} character={initial} all={all} />}
           {tab === "describe" && <DescribePanel forWhat="oc" look={look} setLook={setLook} say={setSay} companion={companion} />}
           {tab === "look" && <LookPanel forWhat="oc" look={look} setLook={setLook} companion={companion} name={{ value: sheet.name, set: (v) => set({ name: v }) }} />}
           {tab === "mood" && <MoodPanel forWhat="oc" look={look} setLook={setLook} still={still} setStill={setStill} companion={companion} />}
@@ -282,7 +284,7 @@ export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: 
         <div className="row" style={{ flexWrap: "wrap" }}>
           <button className="btn ghost small" onClick={() => setPicked(null)}><Icon name="back" size={16} /> My characters</button>
         </div>
-        <CharacterMaker key={picked === "new" ? "new" : current!.id} me={me} initial={picked === "new" ? null : current}
+        <CharacterMaker key={picked === "new" ? "new" : current!.id} me={me} initial={picked === "new" ? null : current} all={chars ?? []}
           onSaved={(c) => { void load(); setPicked(c.id); refreshCharacters(); }}
           onDeleted={() => { setPicked(null); void load(); refreshCharacters(); }}
           onMake={(id) => setMaking([id])} />

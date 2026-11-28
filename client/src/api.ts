@@ -47,6 +47,8 @@ export interface Sheet {
   thumb?: string;
   /** Per written field: the companion's idea she took (see lib/authorship). */
   pipText?: Partial<Record<CreditField, string>>;
+  /** Story hooks kept on the sheet. */
+  hooks?: { title: string; pitch: string }[];
 }
 /** What "Describe" gives back. */
 export interface Described { look: Look3D; understood: string[]; notYet: string[]; refused: boolean; source: "claude" | "words" }

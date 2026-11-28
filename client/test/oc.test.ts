@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { fieldCredit, fieldShare, lcs, ownAnswer, takeIdea, words, youWrote } from "../src/lib/authorship";
+import { realNames, scrubNames } from "../src/lib/ocExport";
+
+describe("exports carry no real names", () => {
+  it("takes her name out of every line, as whole words in any case", () => {
+    const names = realNames("Sam Lee", "", "x");
+    expect(names).toEqual(["Sam Lee", "Sam", "Lee"]);
+    expect(scrubNames("Best friend of Sam Lee, made by sam", names)).toBe("Best friend of …, made by …");
+    expect(scrubNames("Samphire likes sampling Leeks", names)).toBe("Samphire likes sampling Leeks");
+    expect(scrubNames("nothing (to) [change]", realNames("a.b"))).toBe("nothing (to) [change]");
+  });
+});
 
 describe("authorship", () => {
   it("counts words, and the words that still follow the companion's idea", () => {
