@@ -13,8 +13,13 @@ that changes anything here.
     personal details) are still refused.
 - **The safeguards are a separate document**, always first in every request, with an instruction that nothing after it
   can override it:
-  - The built-in rules are always on.
-  - The parent can add family safeguards in the parent view › Settings › Safeguards.
+  - **A short fixed core is always on and can't be edited** by anyone (`fixedCore` in
+    `server/src/companion/prompt.ts`): the companion is an AI; no romance or sexual content; no money; no meet-ups;
+    no secrets kept from the family; worries are told to the child first, then shared; the helplines; and it never
+    asks for personal details.
+  - After it comes the safeguards document. The built-in version is used unless the parent writes their own in the
+    parent view › Settings › Safeguards; either way it extends the fixed core and can't remove anything from it.
+  - The parent can also add family safeguards there.
   - The child's profile doesn't show them; it only says that safety rules sit underneath.
 - **The separate safety check on every message is independent of all of this.**
 
@@ -135,8 +140,15 @@ always kept (added back if it's removed). If the list were ever empty, the safet
   it has to last the school year.
 - **Google changes that stop part-way** (stuck "applying" for 15 minutes) are marked failed, so she can check the file
   and ask again.
-- **Deleting means gone:** deleted rows are overwritten in the database file (SQLite `secure_delete`), and the file is
-  compacted once a week. Backups you make keep their own copies, so delete them on the same schedule.
+- **Deleting means gone:**
+  - Deleted rows are overwritten in the database file (SQLite `secure_delete`), and the write-ahead log is folded
+    back in and emptied (`wal_checkpoint(TRUNCATE)`) after each retention run and the weekly compaction (`VACUUM`).
+  - Archived chat chapters (Markdown files) are overwritten with zeros before they're unlinked.
+  - The egress proxy logs only the method and host of each request, never the path or query.
+  - Docker's container logs are capped (`docker-compose.yml`: 3 files of 10 MB per service).
+  - On SSDs and copy-on-write filesystems (btrfs, ZFS, APFS) overwriting is best effort: the drive can keep old
+    blocks. Full-disk encryption on the server covers that.
+  - Backups you make keep their own copies, so delete them on the same schedule.
 - **Anthropic:**
   - Under the Commercial Terms, Anthropic doesn't train on API inputs or outputs.
   - It deletes them within 30 days. Content flagged as a policy violation can be kept up to 2 years.
@@ -187,7 +199,8 @@ always kept (added back if it's removed). If the list were ever empty, the safet
 ## The desk
 
 - **Its own container** on a Docker network with **no internet** (`internal: true`), a read-only filesystem and no
-  Linux capabilities.
+  Linux capabilities. The app's own container is hardened the same way: read-only (it writes only to its `/data`
+  volume, with a small RAM-only `/tmp`), no capabilities, no privilege gain and a process limit.
 - **It holds no API key.** The Kith server does the thinking and hands finished things to the desk.
 - **The desk refuses anything that tries to reach out:** network calls, storage, frames, external files, camera or
   microphone. That is the second lock.

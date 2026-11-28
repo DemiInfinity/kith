@@ -501,7 +501,8 @@ function SettingsForm({ initial, onSaved, onDirty, section = "settings", compani
   const [msg, setMsg] = useState("");
   const [saving, setSaving] = useState(false);
   const [builtIn, setBuiltIn] = useState("");
-  useEffect(() => { api<{ builtIn: string }>("/api/parent/safeguards").then((r) => setBuiltIn(r.builtIn)).catch(() => undefined); }, []);
+  const [fixedCore, setFixedCore] = useState("");
+  useEffect(() => { api<{ builtIn: string; fixed: string }>("/api/parent/safeguards").then((r) => { setBuiltIn(r.builtIn); setFixedCore(r.fixed); }).catch(() => undefined); }, []);
   const docText = s.safeguardsDoc || builtIn;
   const [vrows, setVrows] = useState(() => [0, 1, 2].map((i) => initial.voice?.voices[i] ?? { label: "", voice: "" }));
   const [disk, setDisk] = useState<DiskUsage | null>(null);
@@ -713,13 +714,15 @@ function SettingsForm({ initial, onSaved, onDirty, section = "settings", compani
       <section className="card psec" id="set-safeguards">
         <h3 className="psec-h"><span className="psec-ic"><Icon name="shield" size={18} /></span>Safeguards</h3>
         <span className="small">These always come first, ahead of the soul, personality and memory your child writes, and nothing they write can override them. They aren’t shown on your child’s profile; it just says safety rules sit underneath. The safety check on every message runs separately as well.</span>
+        <div className="field"><span>The fixed core <span className="small">(always on, can’t be edited)</span></span>
+          <pre className="small" style={{ whiteSpace: "pre-wrap", margin: 0 }}>{fixedCore}</pre></div>
         <label className="field">
           <span className="spread"><span>The safeguards document {s.safeguardsDoc ? <span className="pcmd">edited</span> : <span className="small">(the built-in version)</span>}</span>
             {s.safeguardsDoc && <button type="button" className="btn ghost small" onClick={() => { if (confirm("Go back to the built-in safeguards?")) setS({ ...s, safeguardsDoc: "" }); }}>Reset to the built-in version</button>}</span>
           <textarea className="textarea" style={{ minHeight: 260, fontSize: "max(16px, 1rem)", lineHeight: 1.5 }} maxLength={12000} value={docText}
             onChange={(e) => setS({ ...s, safeguardsDoc: e.target.value === builtIn ? "" : e.target.value })} />
         </label>
-        <div className="pwarn"><Icon name="shield" size={18} /><span>Edit with care: this is what keeps the companion’s behaviour safe. Whatever it says, every message is still checked by the separate safety check, worries are still reported (and your child is told first), and Grown-up?, Childline and 999 always work.</span></div>
+        <div className="pwarn"><Icon name="shield" size={18} /><span>Edit with care: this document adds to the fixed core above; it can’t remove any of it. Whatever it says, every message is still checked by the separate safety check, worries are still reported (and your child is told first), and Grown-up?, Childline and 999 always work.</span></div>
         <label className="field">Family safeguards you add (they apply just as strictly)
           <textarea className="textarea" style={{ minHeight: 120 }} maxLength={4000} value={s.safeguards} onChange={(e) => setS({ ...s, safeguards: e.target.value })}
             placeholder={"e.g.\n- Only your bedroom lights, never other rooms.\n- No horror stories after 8pm.\n- Encourage time outside at weekends."} />

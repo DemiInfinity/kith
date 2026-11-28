@@ -31,6 +31,7 @@ import { localParts } from "../budget/time.js";
 import { modeNote, prefersLowPower, type Mode, type ModeCtx } from "./modes.js";
 import { conversationContext } from "./context.js";
 import { getThread, inThreadLanguage, MAIN_THREAD, threadNote, touchThread } from "./threads.js";
+import { withThreadLock } from "./threadLock.js";
 import { enabledSkills, skillForCommand, skillsNote, skillText } from "./skills.js";
 import { calendarNote, nativeTools, sharedCalendar } from "../native.js";
 import { writeHistory } from "./history.js";
@@ -129,7 +130,13 @@ export function musicNote(m: MusicInfo | undefined): string {
   return `They're listening to music right now${song ? `: ${song}` : ""}, and you're listening along with them. Mention it only if it fits naturally (don't make a big thing of it, and don't ask about it every time).`;
 }
 
-export async function takeTurn(deps: Deps, given: { text: string; mode: Mode; ctx?: ModeCtx; thread?: number; file?: SharedDoc; image?: SharedImage; call?: CallInfo; music?: MusicInfo }): Promise<TurnResult> {
+type TurnInput = { text: string; mode: Mode; ctx?: ModeCtx; thread?: number; file?: SharedDoc; image?: SharedImage; call?: CallInfo; music?: MusicInfo };
+/** One turn at a time in each thread (see threadLock.ts). */
+export function takeTurn(deps: Deps, given: TurnInput): Promise<TurnResult> {
+  return withThreadLock(given.thread && getThread(deps.db, given.thread) ? given.thread : MAIN_THREAD, () => takeTurnNow(deps, given));
+}
+
+async function takeTurnNow(deps: Deps, given: TurnInput): Promise<TurnResult> {
   const thread = given.thread && getThread(deps.db, given.thread) ? given.thread : MAIN_THREAD;
   // The practice language comes from the thread record and the approved list only, never the client.
   const input = { ...given, ...inThreadLanguage(deps.db, { thread, mode: given.mode, ctx: given.ctx ?? {} }) } as typeof given & { mode: Mode; ctx: ModeCtx };
@@ -194,11 +201,14 @@ export async function takeTurn(deps: Deps, given: { text: string; mode: Mode; ct
   let replyText: string;
   let mood: Mood = energy.mode === "low" ? "sleepy" : "happy";
 
-  if (verdict.held && !report) {
+  if (verdict.held) {
     // The safety check couldn't run (the model failed twice, or no English gloss): hold it, and let
-    // the parent know the check was down (never what the message said).
-    replyText = practiceLang ? `${CHECK_UNAVAILABLE} Or say it in English?` : CHECK_UNAVAILABLE;
-    noteSafetyUnavailable(db, reportCtx, deps.reporters);
+    // the parent know the check was down (never what the message said). The main model never sees
+    // it. If the fixed rules caught a worry, that still gets the safety reply (and is reported).
+    replyText = report ? fallbackSafetyReply(verdict, parent, settings.helplines)
+      : practiceLang ? `${CHECK_UNAVAILABLE} Or say it in English?` : CHECK_UNAVAILABLE;
+    if (report) mood = "concerned";
+    else noteSafetyUnavailable(db, reportCtx, deps.reporters);
   } else if (energy.mode === "resting") {
     replyText = report ? fallbackSafetyReply(verdict, parent, settings.helplines) : restingText(energy, parent);
     mood = report ? "concerned" : "resting";
@@ -458,7 +468,7 @@ async function generateReply(
       convo.push({ role: "user", content: results });
     }
     if (!text) continue;
-    const check = await safety.checkOutput(text, a.clean, "chat", checkOpts);
+    const check = await checkOutputAll(safety, [text], a.clean, "chat", checkOpts);
     if (check.ok) {
       await commitStaged(safety, fx, a.clean, checkOpts);
       // The pages it used, shown under the reply (they open in Pip's browser, under the same rules).

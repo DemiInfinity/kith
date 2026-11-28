@@ -7,8 +7,16 @@
 # bigger one ("full") is just a change of settings. Defaults are the light profile; see docs/setup.md.
 name: kith
 
+# Container logs are capped (3 files of 10 MB per service) so nothing piles up on disk for ever.
+# Kith never logs what's said, but the logs still hold times and site names.
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
 services:
   kith:
+    <<: *logging
     build: { context: ., target: kith }
     image: kith:local
     env_file: .env
@@ -19,6 +27,14 @@ services:
       # Keep Node's heap inside the container's memory limit.
       NODE_OPTIONS: --max-old-space-size=${KITH_NODE_HEAP_MB:-384}
     mem_limit: ${KITH_MEM_APP:-512m}
+    # Hardened like the desk: no Linux capabilities, no privilege gain, and a read-only filesystem.
+    # The server only writes under /data (the database, the chat archive, the block-list cache);
+    # /tmp is a small RAM disk for SQLite's temporary files (VACUUM), so nothing lingers on disk.
+    read_only: true
+    tmpfs: ["/tmp:size=${KITH_TMP_SIZE:-128m},mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
     ports:
       - "${KITH_BIND:-127.0.0.1}:${KITH_PORT:-8787}:8787"
     volumes:
@@ -42,6 +58,7 @@ services:
   # The companion's desk: no internet (internal network), no API key, read-only filesystem.
   # Its browser can only get out through the egress proxy, which applies the family's block list.
   desk:
+    <<: *logging
     build: { context: ., target: desk }
     image: kith-desk:local
     environment:
@@ -71,6 +88,7 @@ services:
 
   # The desk browser's only way to the internet: HTTPS to public hosts that aren't blocked; never private addresses.
   egress:
+    <<: *logging
     build: { context: ., target: egress }
     image: kith-egress:local
     environment:
@@ -91,8 +109,10 @@ services:
     restart: unless-stopped
 
   # Local speech-to-text (Wyoming protocol). Audio is processed in memory and never stored.
+  # Pinned versions (not :latest), so an upgrade is a choice; bump them here.
   whisper:
-    image: rhasspy/wyoming-whisper:latest
+    <<: *logging
+    image: rhasspy/wyoming-whisper:3.9.1
     command: ["--model", "${KITH_WHISPER_MODEL:-base-int8}", "--language", "${KITH_STT_LANGUAGE:-en}", "--beam-size", "1", "--initial-prompt", "${KITH_WHISPER_PROMPT:-A chat with Pip, an AI companion.}"]
     volumes:
       - whisper-data:/data
@@ -103,7 +123,8 @@ services:
 
   # Local text-to-speech. If you already run Piper elsewhere, skip this and set KITH_TTS_HOST.
   piper:
-    image: rhasspy/wyoming-piper:latest
+    <<: *logging
+    image: rhasspy/wyoming-piper:2.5.4
     command: ["--voice", "${KITH_PIPER_DEFAULT_VOICE:-en_GB-cori-medium}"]
     volumes:
       - piper-data:/data

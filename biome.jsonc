@@ -1,0 +1,88 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": [
+      "server/src/**",
+      "server/test/**",
+      "client/src/**",
+      "client/test/**",
+      "desk/src/**",
+      "desk/test/**",
+      "egress/src/**",
+      "egress/test/**",
+      "connect/**",
+      "scripts/**",
+      "!**/dist",
+      "!**/node_modules",
+      "!**/*.min.js"
+    ]
+  },
+  // The house style, for when the formatter is switched on. `npm run lint` doesn't check formatting
+  // yet: the code isn't formatted with Biome, and reformatting it all is a change of its own.
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 160
+  },
+  "javascript": {
+    "formatter": { "quoteStyle": "double", "semicolons": "always", "trailingCommas": "all", "arrowParentheses": "always" }
+  },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      // Off because the existing code doesn't follow them yet. Turn one on at a time, with its fixes.
+      "a11y": {
+        "noInteractiveElementToNoninteractiveRole": "off",
+        "useAriaPropsSupportedByRole": "off",
+        "noStaticElementInteractions": "off",
+        "noNoninteractiveTabindex": "off",
+        "useFocusableInteractive": "off",
+        "noAriaHiddenOnFocusable": "off",
+        "useKeyWithClickEvents": "off",
+        "useSemanticElements": "off",
+        "useGenericFontNames": "off",
+        "useAriaPropsForRole": "off",
+        "noRedundantAlt": "off",
+        "useButtonType": "off",
+        "noAutofocus": "off"
+      },
+      "complexity": {
+        "noUselessFragments": "off",
+        "noImportantStyles": "off",
+        "useOptionalChain": "off",
+        "noCommaOperator": "off"
+      },
+      "correctness": {
+        "noUnusedFunctionParameters": "off",
+        "useExhaustiveDependencies": "off",
+        "noUnsafeOptionalChaining": "off",
+        "noComponentHookFactories": "off",
+        "noUnusedVariables": "off"
+      },
+      "style": {
+        "useExponentiationOperator": "off",
+        "useShorthandFunctionType": "off",
+        "noDescendingSpecificity": "off",
+        "noNonNullAssertion": "off",
+        "useImportType": "off",
+        "useTemplate": "off",
+        "useConst": "off"
+      },
+      "suspicious": {
+        "noApproximativeNumericConstant": "off",
+        "useIterableCallbackReturn": "off",
+        // Regex loops (`while ((m = re.exec(s)))`) are the house style.
+        "noAssignInExpressions": "off",
+        "noImplicitAnyLet": "off",
+        "noArrayIndexKey": "off",
+        // A false positive: DeskComputer has a function named like a test helper.
+        "noFocusedTests": "off",
+        "noExplicitAny": "off"
+      }
+    }
+  }
+}

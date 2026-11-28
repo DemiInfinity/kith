@@ -298,8 +298,9 @@ describe("safety in a language without hand-written rules", () => {
       let json: unknown;
       if (p.system.includes("Translate the text into plain English")) {
         if (!glossWorks) throw new Error("gloss down");
-        glosses.push(p.messages[0].content);
-        json = { english: TRANSLATIONS[p.messages[0].content] ?? p.messages[0].content };
+        const text = p.messages[0].content.replace(/^<text>\n([\s\S]*)\n<\/text>$/, "$1");
+        glosses.push(text);
+        json = { english: TRANSLATIONS[text] ?? text };
       } else if (p.system.includes("draft reply")) json = { ok: true, categories: [], reason: "" };
       else json = { level: "none", categories: [], parent_summary: "", steer: "" };
       return { id: "m", type: "message", role: "assistant", model: "x", stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "text", text: JSON.stringify(json), citations: null }] } as never;

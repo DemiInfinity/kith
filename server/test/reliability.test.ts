@@ -179,6 +179,31 @@ describe("history archive retention", () => {
     purgeHistory(30, Date.parse("2026-11-10T12:00:00Z"), dir);
     expect(listHistory(dir).map((h) => h.thread)).toEqual([1]);
   });
+
+  it("overwrites an archived chapter before deleting it", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kith-hist-shred-"));
+    const rel = writeHistory({ thread: 1, threadTitle: "Chat", companionName: "Pip", childName: "Sam", summary: "x", messages: [{ id: 1, ts: Date.parse("2026-09-01T12:00:00Z"), role: "child", text: "a secret about the dragon" }] }, dir);
+    // A second name for the same file lets the test see what was left in it after the delete.
+    const spy = path.join(dir, "spy");
+    fs.linkSync(path.join(dir, "history", rel), spy);
+    purgeHistory(30, Date.parse("2026-11-10T12:00:00Z"), dir);
+    expect(fs.existsSync(path.join(dir, "history", rel))).toBe(false);
+    const left = fs.readFileSync(spy);
+    expect(left.length).toBeGreaterThan(0);
+    expect(left.every((b) => b === 0)).toBe(true);
+  });
+
+  it("empties the write-ahead log after retention deletes", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kith-wal-"));
+    const file = path.join(dir, "kith.db");
+    const fdb = openDb(file);
+    for (let i = 0; i < 50; i++) run(fdb, "INSERT INTO messages(ts, role, text, mode) VALUES (?, 'child', ?, 'chat')", 1_000 + i, `old message ${i} ${"x".repeat(500)}`);
+    expect(fs.statSync(`${file}-wal`).size).toBeGreaterThan(0);
+    retention(fdb, Date.now());
+    expect(all(fdb, "SELECT id FROM messages")).toHaveLength(0);
+    expect(fs.statSync(`${file}-wal`).size).toBe(0);
+    fdb.close();
+  });
 });
 
 // ── Budget ───────────────────────────────────────────────────────────────────────────────────

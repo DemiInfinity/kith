@@ -80,14 +80,14 @@ describe("the compactor and the history archive", () => {
     void all;
   });
 
-  it("finds things when asked to recall, and nothing otherwise", () => {
+  it("finds things when asked to recall, and nothing otherwise", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kith-hist2-"));
     writeHistory({ thread: 1, threadTitle: "Chat", companionName: "Pip", childName: "Sam", summary: "Revision.", messages: [
       { id: 1, ts: Date.parse("2026-11-10T16:00:00Z"), role: "child", text: "my biology mock is about osmosis and diffusion" },
       { id: 2, ts: Date.parse("2026-11-10T16:01:00Z"), role: "companion", text: "Osmosis is water moving through a membrane." },
     ] }, dir);
-    expect(searchHistory("what did we say about osmosis", dir)[0].excerpt).toContain("osmosis");
-    expect(searchHistory("volcanoes", dir)).toEqual([]);
+    expect((await searchHistory("what did we say about osmosis", dir))[0].excerpt).toContain("osmosis");
+    expect(await searchHistory("volcanoes", dir)).toEqual([]);
   });
 
   it("refuses path tricks and is deleted with chats", () => {

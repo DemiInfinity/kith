@@ -17,6 +17,7 @@ import type { SafetyChecker } from "./safety/check.js";
 import { deliverReport, releaseStuckReports, reportsToRetry, type Reporter } from "./reporting/reporter.js";
 import { purgeSummaries } from "./companion/context.js";
 import { purgeHistory } from "./companion/history.js";
+import { pruneIdTokens } from "./auth.js";
 import { logActivity } from "./desk/activity.js";
 import { dueSchedules, listSchedules, markRan } from "./companion/schedules.js";
 import type { Studio } from "./desk/studio.js";
@@ -118,7 +119,16 @@ export function weeklyVacuum(db: DB, now = Date.now()) {
   run(db, "INSERT INTO settings(key, json) VALUES('last_vacuum', ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json", JSON.stringify(now));
   if (last === 0) return false; // first run: just start the clock
   db.exec("VACUUM");
+  checkpoint(db);
   return true;
+}
+
+/**
+ * Folds the write-ahead log back into the database and empties it. Deleted rows can otherwise
+ * live on in the -wal file (as old page images) until SQLite gets round to it.
+ */
+export function checkpoint(db: DB) {
+  try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch (err) { console.warn("[db] checkpoint failed", (err as Error).message); }
 }
 
 export function retention(db: DB, now = Date.now()) {
@@ -143,6 +153,7 @@ export function retention(db: DB, now = Date.now()) {
   run(db, "UPDATE desk_jobs SET request = '{}' WHERE request != '{}' AND updated < ? AND status IN ('done','failed')", cutoff);
   run(db, "DELETE FROM report_deliveries WHERE report_id NOT IN (SELECT id FROM reports)");
   run(db, "DELETE FROM sessions WHERE expires < ?", now);
+  pruneIdTokens(db, now);
   run(db, "DELETE FROM oidc_state WHERE created < ?", now - 15 * MIN);
   // Sign-in handoffs live 15 minutes (the home-screen app may be paused while Safari signs in);
   // expireHandoffs also ends any session a handoff made that nobody collected.
@@ -153,6 +164,8 @@ export function retention(db: DB, now = Date.now()) {
   run(db, "DELETE FROM summaries WHERE created < ?", now - 365 * DAY);
   run(db, "DELETE FROM journal WHERE created < ?", now - 365 * DAY);
   run(db, "DELETE FROM spend WHERE ts < ?", now - 400 * DAY);
+  // Deleting means gone: the deleted rows don't wait in the WAL either.
+  checkpoint(db);
 }
 
 let lastTidy = 0;

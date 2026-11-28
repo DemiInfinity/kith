@@ -2,8 +2,8 @@
 // fonts and styles, and adds a Copy button to each command on the setup guide.
 import "@fontsource-variable/fraunces";
 import "@fontsource-variable/nunito";
-import "@fontsource/caveat/500.css";
-import "@fontsource/caveat/700.css";
+import "@fontsource/caveat/latin-500.css";
+import "@fontsource/caveat/latin-700.css";
 import "./welcome.css";
 import "./doc.css";
 

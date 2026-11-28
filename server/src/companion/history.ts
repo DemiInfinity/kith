@@ -6,6 +6,7 @@
 // after the retention period.
 
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { config } from "../config.js";
 import { localDate } from "../budget/time.js";
@@ -81,16 +82,25 @@ export function readHistory(rel: string, base = config.dataDir): string | null {
  * Finds the parts of the archive that match a question. Simple and local: scores each day's section
  * by how many of the query's words it contains, and returns the best few, trimmed.
  */
-export function searchHistory(query: string, base = config.dataDir, limit = 3, maxChars = 3500): { file: string; excerpt: string; score: number }[] {
+export async function searchHistory(query: string, base = config.dataDir, limit = 3, maxChars = 3500): Promise<{ file: string; excerpt: string; score: number }[]> {
   const words = query.toLowerCase().match(/[a-z0-9']{3,}/g)?.filter((w) => !STOP.has(w)) ?? [];
   if (!words.length) return [];
   const hits: { file: string; excerpt: string; score: number }[] = [];
-  for (const h of listHistory(base)) {
-    const text = readHistory(h.file, base) ?? "";
+  // Read without blocking the server: the archive can be a few hundred files.
+  const dir = historyDir(base);
+  const threads = await fsp.readdir(dir).catch(() => [] as string[]);
+  const files: string[] = [];
+  for (const t of threads) {
+    if (!/^thread-\d+$/.test(t)) continue;
+    for (const f of await fsp.readdir(path.join(dir, t)).catch(() => [] as string[])) if (f.endsWith(".md")) files.push(`${t}/${f}`);
+  }
+  for (const file of files) {
+    if (!SAFE.test(file)) continue;
+    const text = await fsp.readFile(path.join(dir, file), "utf8").catch(() => "");
     for (const section of text.split(/\n(?=## )/)) {
       const low = section.toLowerCase();
       const score = words.reduce((t, w) => t + (low.includes(w) ? 1 + Math.min(3, low.split(w).length - 2) * 0.25 : 0), 0);
-      if (score > 0) hits.push({ file: h.file, excerpt: section.trim(), score });
+      if (score > 0) hits.push({ file, excerpt: section.trim(), score });
     }
   }
   hits.sort((a, b) => b.score - a.score);
@@ -114,8 +124,30 @@ export function purgeHistory(retentionDays: number, now = Date.now(), base = con
   const cutoffDay = localDate(cutoff, config.timezone);
   for (const h of listHistory(base)) {
     const old = h.to ? h.to < cutoffDay : h.mtime < cutoff;
-    if (old) fs.rmSync(path.join(historyDir(base), h.file), { force: true });
+    if (old) shredFile(path.join(historyDir(base), h.file));
   }
+}
+
+/**
+ * Overwrites a file with zeros (and syncs it) before unlinking it, so a deleted chat doesn't sit in
+ * free space waiting to be recovered. On copy-on-write filesystems and SSDs this is best effort:
+ * the drive may keep the old blocks, which full-disk encryption covers (see docs/safety.md).
+ */
+export function shredFile(file: string) {
+  try {
+    const size = fs.statSync(file).size;
+    const fd = fs.openSync(file, "r+");
+    try {
+      const zeros = Buffer.alloc(Math.min(size, 64 * 1024));
+      for (let at = 0; at < size; at += zeros.length) fs.writeSync(fd, zeros, 0, Math.min(zeros.length, size - at), at);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    // Missing already, or unreadable: unlink it anyway.
+  }
+  fs.rmSync(file, { force: true });
 }
 
 const STOP = new Set(["the", "and", "you", "that", "was", "what", "when", "did", "about", "remember", "said", "with", "for", "this", "have", "were", "our", "your", "can", "how", "talk", "talked", "chat", "chatted", "time", "last", "before", "ago", "week"]);
