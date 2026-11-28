@@ -88,6 +88,9 @@ before she sees it. The OC workshop's interview works the same way: what she has
 is reported), and its three ideas per question (on the desk budget) each go through the fixed rules and the sheet rules
 (no romance, nothing sexual, no personal details), then the output check, before she sees them. An idea only goes into
 her sheet when she takes it, and the sheet keeps which words were the companion's, so it can credit every part.
+"Three story seeds" for a character are checked the same way (each seed, then all three together). A character's
+moodboard is an SVG drawn from the saved sheet with shapes and her escaped words only (no pictures, scripts or links),
+and goes through the fixed output rules and the desk's own scan before it's kept.
 
 **What the companion's tools would save waits for its reply.** Memories, reminders and other schedules, desk projects,
 OC sheets and world entries, language requests, Google proposals, and actions through the parent's connections or the

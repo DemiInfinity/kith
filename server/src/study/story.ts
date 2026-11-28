@@ -18,6 +18,8 @@ export const StoryMeta = z.object({
   // "light": only small fixes and suggestions; "medium": also smoother sentences. Never a rewrite.
   voice: z.enum(["light", "medium"]).default("light"),
   bible: z.string().max(4000).default(""),
+  // Her OCs in this story's cast (from a story seed in the OC workshop, or picked here).
+  characterIds: z.array(z.number().int().positive()).max(6).transform((ids) => [...new Set(ids)]).default([]),
 });
 export type StoryMeta = z.infer<typeof StoryMeta>;
 

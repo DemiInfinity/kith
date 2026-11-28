@@ -10,8 +10,9 @@ import { createSession, registerAuth } from "../src/auth.js";
 import { config } from "../src/config.js";
 import { CompanionProfile, saveProfile } from "../src/settings.js";
 import { registerRoutes } from "../src/routes.js";
+import { registerStudy } from "../src/routes-study.js";
 import { Studio } from "../src/desk/studio.js";
-import { safeIdeas } from "../src/desk/ocInterview.js";
+import { safeIdeas, safeSeeds } from "../src/desk/ocInterview.js";
 import { addWorld, deleteCharacter, getCharacter, listVersions, listWorld, pinFor, pruneVersions, restoreVersion, saveCharacter, VERSIONS_KEPT } from "../src/desk/oc.js";
 import { builtinTools, type TurnEffects } from "../src/companion/tools.js";
 import { moodboardSvg, wrap } from "../src/desk/moodboard.js";
@@ -71,6 +72,7 @@ async function app(llm: LLM = fakeLlm().llm) {
   const reporter = new MemoryReporter();
   const desk = new FakeDesk();
   registerRoutes(a, { db, llm, safety, reporters: [reporter], studio: new Studio(db, llm, safety, desk as never) });
+  registerStudy(a, { db, llm, safety, storage: {} as never, reporters: [reporter] });
   const kid = { cookies: { kith_sid: createSession(db, { sub: "dev:child", role: "child", name: "Sam" }) }, headers: { "x-kith": "1" } };
   const grownUp = { cookies: { kith_sid: createSession(db, { sub: "dev:parent", role: "parent", name: "Alex" }) }, headers: { "x-kith": "1" } };
   return { a, kid, grownUp, safety, reporter, desk };
@@ -323,5 +325,53 @@ describe("the moodboard", () => {
     expect(desk.made[0]).toMatchObject({ kind: "moodboard", format: "svg", characterIds: [luna.id], title: "Luna’s moodboard" });
     expect(desk.made[0].content).toBe(img.body);
     expect((await a.inject({ method: "POST", url: "/api/oc/characters/999/moodboard", ...kid, payload: {} })).statusCode).toBe(404);
+  });
+});
+
+describe("story seeds", () => {
+  const seeds = [
+    { title: "The Lantern Thief", pitch: "Every lantern in Moss Hill goes dark, and Luna has one night to find out why." },
+    { title: "Rival on the Ridge", pitch: "A new kid beats Luna at the kite race, and she wants a rematch." },
+    { title: "A date with destiny", pitch: "Luna goes dating at the fair." },
+    { title: "The Map Under the Floor", pitch: "An old map points to a door nobody has opened in a hundred years." },
+  ];
+
+  it("only the child asks; three seeds that passed every check, on the desk budget, starring the character", async () => {
+    const f = fakeLlm({ seeds });
+    const { a, kid, grownUp, safety } = await app(f.llm);
+    const luna = make("Luna", { species: "wolf girl", traits: ["brave"] });
+    expect((await a.inject({ method: "POST", url: `/api/oc/characters/${luna.id}/seeds`, payload: {} })).statusCode).toBe(401);
+    expect((await a.inject({ method: "POST", url: `/api/oc/characters/${luna.id}/seeds`, ...grownUp, payload: {} })).statusCode).toBe(403);
+    const r = await a.inject({ method: "POST", url: `/api/oc/characters/${luna.id}/seeds`, ...kid, payload: {} });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().seeds.map((s: { title: string }) => s.title)).toEqual(["The Lantern Thief", "Rival on the Ridge", "The Map Under the Floor"]);
+    expect(f.calls[0]).toMatchObject({ bucket: "desk", kind: "oc" });
+    expect(JSON.stringify(f.calls[0].params)).toContain("wolf girl");
+    expect(JSON.stringify(f.calls[0].params.system)).toContain("Never romance");
+    expect(safety.outputs.at(-1)!.text).toContain("The Lantern Thief");
+    expect((await a.inject({ method: "POST", url: "/api/oc/characters/999/seeds", ...kid, payload: {} })).statusCode).toBe(404);
+  });
+
+  it("seeds the safety check stops, or that are all romance, aren't shown", async () => {
+    const luna = make("Luna");
+    const b = await app(fakeLlm({ seeds: [{ title: "FORBIDDEN", pitch: "x" }, seeds[0]] }).llm);
+    expect((await b.a.inject({ method: "POST", url: `/api/oc/characters/${luna.id}/seeds`, ...b.kid, payload: {} })).statusCode).toBe(422);
+    const c = await app(fakeLlm({ seeds: [seeds[2], { title: "Her crush", pitch: "" }] }).llm);
+    expect((await c.a.inject({ method: "POST", url: `/api/oc/characters/${luna.id}/seeds`, ...c.kid, payload: {} })).statusCode).toBe(422);
+    expect(safeSeeds([{ title: "  A  long   title ".repeat(10), pitch: "p" }])[0].title).toHaveLength(60);
+  });
+
+  it("a story from a seed has the OC in its cast, and the cast goes to the story's suggestions", async () => {
+    const f = fakeLlm({ text: "Luna ran." });
+    const { a, kid } = await app(f.llm);
+    const luna = make("Luna", { species: "wolf girl" });
+    const s = await a.inject({ method: "POST", url: "/api/stories", ...kid, payload: { title: "The Lantern Thief", characterIds: [luna.id, luna.id], bible: "Cast: Luna" } });
+    expect(s.json()).toMatchObject({ title: "The Lantern Thief", characterIds: [luna.id] });
+    expect((await a.inject({ url: "/api/stories", ...kid })).json().stories[0].characterIds).toEqual([luna.id]);
+    await a.inject({ method: "POST", url: `/api/stories/${s.json().id}/suggest`, ...kid, payload: { kind: "continue" } });
+    expect(JSON.stringify(f.calls.at(-1)!.params.system)).toContain("wolf girl");
+    // Stories from before have no cast.
+    const old = await a.inject({ method: "POST", url: "/api/stories", ...kid, payload: { title: "Old one" } });
+    expect(old.json().characterIds).toEqual([]);
   });
 });

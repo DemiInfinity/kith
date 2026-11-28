@@ -3,8 +3,24 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type Me } from "../api";
 import { pickGoogleDoc, type GoogleStatus } from "./Google";
 import { action } from "../lib/action";
+import { useCharacter } from "../lib/characters";
+import { CharacterThumb } from "./OC";
 
-interface Story { id: number; ts: number; title: string; friendLabel: string; voice: "light" | "medium"; bible: string }
+interface Story { id: number; ts: number; title: string; friendLabel: string; voice: "light" | "medium"; bible: string; characterIds?: number[] }
+
+// "Write this story" from a story seed in the OC workshop: Stories opens on the new story.
+let pendingStory: number | null = null;
+export function openStory(id: number, go: (to: string) => void) {
+  pendingStory = id;
+  go("/stories");
+}
+
+/** One of her OCs in a story's cast: their picture (or icon) and name. */
+function CastChip({ id }: { id: number }) {
+  const c = useCharacter(id);
+  if (!c) return null;
+  return <span className="chip" style={{ display: "inline-flex", alignItems: "center", gap: 6, paddingLeft: 4 }}><CharacterThumb c={c} size={30} />{c.sheet.name}</span>;
+}
 interface Passage { id: number; author: "child" | "friend" | "pip"; text: string; status: "accepted" | "suggested" | "rejected"; kind: "passage" | "edit"; replaces: number | null }
 
 function StoryView({ me, id, onBack }: { me: Me; id: number; onBack: () => void }) {
@@ -52,6 +68,9 @@ function StoryView({ me, id, onBack }: { me: Me; id: number; onBack: () => void 
       <button className="btn ghost small" style={{ alignSelf: "flex-start" }} onClick={onBack}>← All stories</button>
       <h2 className="screen-title">{s.title}</h2>
       <span className="small">with {s.friendLabel} · every part is credited · only what you accept goes in</span>
+      {!!s.characterIds?.length && (
+        <div className="row" style={{ flexWrap: "wrap" }} aria-label="Cast"><span className="small">Starring</span>{s.characterIds.map((cid) => <CastChip key={cid} id={cid} />)}</div>
+      )}
       <div className="row"><span className="small">Edits from {name}:</span>
         <div className="chips">{(["light", "medium"] as const).map((v) => <button key={v} className={`chip ${s.voice === v ? "on" : ""}`} onClick={() => setVoice(v)}>{v === "light" ? "Very light (your voice)" : "A bit smoother"}</button>)}</div>
       </div>
@@ -90,7 +109,7 @@ function StoryView({ me, id, onBack }: { me: Me; id: number; onBack: () => void 
 /** Stories written with a friend. */
 export function Stories({ me }: { me: Me }) {
   const [list, setList] = useState<Story[]>([]);
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<number | null>(() => { const p = pendingStory; pendingStory = null; return p; });
   const [title, setTitle] = useState("");
   const [friend, setFriend] = useState("");
   const load = () => api<{ stories: Story[] }>("/api/stories").then((r) => setList(r.stories)).catch(() => undefined);

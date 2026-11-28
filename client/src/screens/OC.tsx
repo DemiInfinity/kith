@@ -13,7 +13,7 @@ import { refreshCharacters } from "../lib/characters";
 import { CreditTag, Interview, YouWrote } from "./oc/Interview";
 import { SheetView } from "./oc/SheetView";
 import { History } from "./oc/History";
-import { Moodboard } from "./oc/Extras";
+import { Moodboard, StorySeeds } from "./oc/Extras";
 import { RelationshipWeb, Timeline, WorldMap } from "./oc/World";
 import type { CreditField } from "../lib/authorship";
 
@@ -49,8 +49,8 @@ export const kindLine = (c: Character) =>
   [c.sheet.species || speciesGuess(normaliseLook(c.sheet.model ?? NEW_CHARACTER)), c.sheet.pronouns].filter(Boolean).join(" · ");
 
 /** One character in the 3D maker: Story, Describe, Look and Mood, then Save character. */
-function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake }: {
-  me: Me; initial: Character | null; all: Character[]; onSaved: (c: Character) => void; onDeleted: () => void; onMake: (id: number) => void;
+function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake, go }: {
+  me: Me; initial: Character | null; all: Character[]; onSaved: (c: Character) => void; onDeleted: () => void; onMake: (id: number) => void; go: (to: string) => void;
 }) {
   const companion = me.profile.name;
   const [sheet, setSheet] = useState<Sheet>(() => ({ ...EMPTY, ...(initial?.sheet ?? {}) }));
@@ -229,6 +229,7 @@ function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake }: {
           {tab === "interview" && <Interview sheet={sheet} setSheet={replaceSheet} companion={companion} onDone={() => setTab("sheet")} />}
           {tab === "sheet" && (
             <SheetView me={me} sheet={sheet} character={initial} all={all}>
+              {initial && <StorySeeds character={initial} sheet={sheet} companion={companion} keep={(hooks) => set({ hooks })} go={go} />}
               {initial && <Moodboard character={initial} dirty={dirty} />}
               {initial && <History character={initial} dirty={dirty} onRestored={restored} />}
             </SheetView>
@@ -316,7 +317,7 @@ export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: 
         <CharacterMaker key={picked === "new" ? "new" : current!.id} me={me} initial={picked === "new" ? null : current} all={chars ?? []}
           onSaved={(c) => { void load(); setPicked(c.id); refreshCharacters(); }}
           onDeleted={() => { setPicked(null); void load(); refreshCharacters(); }}
-          onMake={(id) => setMaking([id])} />
+          onMake={(id) => setMaking([id])} go={go} />
         {making && <MakeSheet me={me} characterIds={making} onClose={() => setMaking(null)} onStarted={reload} />}
       </div>
     );

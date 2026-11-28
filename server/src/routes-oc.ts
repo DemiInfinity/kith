@@ -1,6 +1,7 @@
-// More of the OC workshop: the guided interview's ideas. The companion's calls here are priced on
-// the desk budget, like the rest of the workshop's making, and every word it suggests gets the same
-// output check as chat before she sees it. What she types is checked like anywhere outside chat (a
+// More of the OC workshop: the guided interview's ideas, version history, the moodboard, story
+// seeds and changes to the world. The companion's calls here are priced on the desk budget, like
+// the rest of the workshop's making, and every word it suggests gets the same output check as chat
+// before she sees it. What she types is checked like anywhere outside chat (a
 // worry is reported, she's told first); romance and personal details are turned down.
 
 import type { FastifyInstance, FastifyReply } from "fastify";
@@ -8,11 +9,11 @@ import { config } from "./config.js";
 import { childName, requireRole } from "./auth.js";
 import { callJson, OfflineError } from "./llm.js";
 import { isWorry, reportOutsideChat, screenInput, sendOutsideReport, withRuleWorries } from "./reporting/outside.js";
-import { getCharacter, listVersions, restoreVersion, sheetProblems, updateWorld } from "./desk/oc.js";
+import { charactersForPrompt, getCharacter, listVersions, restoreVersion, sheetProblems, updateWorld } from "./desk/oc.js";
 import { moodboardSvg, moodboardWords } from "./desk/moodboard.js";
 import { DeskError } from "./desk/deskClient.js";
 import { checkOutputRules } from "./safety/rules.js";
-import { IDEAS_SCHEMA, IDEAS_SYSTEM, IdeasBody, ideasInput, ideasPrompt, QUESTIONS, safeIdeas } from "./desk/ocInterview.js";
+import { IDEAS_SCHEMA, IDEAS_SYSTEM, IdeasBody, ideasInput, ideasPrompt, QUESTIONS, SEEDS_SCHEMA, SEEDS_SYSTEM, safeIdeas, safeSeeds } from "./desk/ocInterview.js";
 import { z } from "zod";
 import type { AppDeps } from "./routes.js";
 
@@ -114,6 +115,19 @@ export function registerOc(app: FastifyInstance, d: AppDeps) {
       if (err instanceof DeskError) return reply.code(err.problems.length ? 422 : 503).send({ error: err.problems.length ? `The desk didn't keep it: it ${err.problems.join(", ")}.` : err.message });
       throw err;
     }
+  });
+
+  // ── Story seeds: "Three story seeds for Luna" (the desk budget, checked like chat) ──────────
+  app.post("/api/oc/characters/:id/seeds", { preHandler: child, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const c = getCharacter(db, cid(req));
+    if (!c) return reply.code(404).send({ error: "not found" });
+    const prompt = `Three story seeds starring this character:\n${charactersForPrompt(db, [c.id])}`;
+    const out = await deskJson(reply, SEEDS_SYSTEM, prompt, SEEDS_SCHEMA, (v) => z.object({ seeds: z.array(z.object({ title: z.string(), pitch: z.string() })) }).parse(v), 1500);
+    if (!out) return;
+    const seeds = safeSeeds(out.seeds);
+    const check = seeds.length ? await safety.checkOutput(seeds.map((s) => `${s.title}\n${s.pitch}`).join("\n\n"), prompt.slice(0, 2000), "desk") : { ok: false };
+    if (!check.ok) return reply.code(422).send({ error: "I couldn't think of story seeds that are okay just now. Try again in a moment." });
+    return { seeds };
   });
 
   // ── The world: places on the map, events on the timeline (adding and deleting are in routes.ts) ──
