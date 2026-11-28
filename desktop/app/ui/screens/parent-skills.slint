@@ -19,7 +19,7 @@ component Editor inherits PCard {
             HorizontalLayout {
                 spacing: 4px;
                 Text { text: "/"; font-family: "Menlo"; font-weight: 800; color: Theme.lilac; vertical-alignment: center; accessible-role: none; }
-                PInput { horizontal-stretch: 1; placeholder: "maths"; text: ParentStore.d-command; accessible-label: @tr("Command (optional)"); edited(t) => { ParentStore.command-typed(t); } }
+                PInput { horizontal-stretch: 1; placeholder: "maths"; text <=> ParentStore.d-command; accessible-label: @tr("Command (optional)"); edited(t) => { ParentStore.command-typed(t); } }
             }
         }
     }

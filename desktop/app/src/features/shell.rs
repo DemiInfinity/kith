@@ -35,7 +35,16 @@ pub const CHILD_NAV: &[(&str, &str, &str, bool)] = &[
     ("help-centre", "Help", "❓", true),
 ];
 
-pub const PARENT_NAV: &[(&str, &str, &str, bool)] = &[("parent", "Grown-up view", "🏡", false), ("help-centre", "Help", "❓", false)];
+/// Kith Parent's sections, as the web's parent sidebar (Parent.tsx PNAV).
+pub const PARENT_NAV: &[(&str, &str, &str, bool)] = &[
+    ("parent", "Overview", "🏡", false),
+    ("parent-reports", "Reports", "🔔", false),
+    ("desk", "Pip’s desk", "🖥️", false),
+    ("parent-connectors", "Connectors", "✨", false),
+    ("parent-skills", "Skills", "💡", false),
+    ("parent-settings", "Settings", "⚙️", false),
+    ("help-centre", "Help", "❓", false),
+];
 
 /// Where each section lives in the web app (for "Open in the web app").
 pub fn web_path(section: &str) -> &'static str {
@@ -57,7 +66,7 @@ pub fn web_path(section: &str) -> &'static str {
         "notifications" => "/notifications",
         "connectors" => "/connectors",
         "help-centre" => "/help",
-        "parent" => "/parent",
+        "parent" | "parent-reports" | "parent-connectors" | "parent-skills" | "parent-settings" => "/parent",
         _ => "/",
     }
 }
@@ -138,7 +147,12 @@ pub fn navigate(ui: &AppWindow, ctx: &Ctx, id: &str) {
     let s = ui.global::<ShellStore>();
     let known = s.get_nav().iter().any(|n| n.id == id) || id == "chat";
     if known {
+        // Kith Parent's Settings and Connectors ask before leaving unsaved changes.
+        if !crate::features::parent::may_leave(ui, ctx, id) {
+            return;
+        }
         s.set_section(id.into());
+        crate::features::parent::shown(ui, ctx, id);
         if id == "chat" {
             crate::features::chat::shown(ui, ctx);
         }
