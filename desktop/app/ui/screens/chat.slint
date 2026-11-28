@@ -515,7 +515,7 @@ export component ChatScreen inherits Rectangle {
             col := VerticalLayout {
                 // The top bar: side chats (when the dock is closed), Pip, and Call.
                 Rectangle {
-                    height: 76px;
+                    height: 70px;
                     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line-soft; }
                     HorizontalLayout {
                         padding-left: 16px; padding-right: 16px;
@@ -533,13 +533,13 @@ export component ChatScreen inherits Rectangle {
                         VerticalLayout {
                             alignment: center;
                             Rectangle {
-                                width: 60px; height: 60px; border-radius: 30px;
+                                width: 46px; height: 46px; border-radius: 23px;
                                 background: Theme.card-hi;
                                 border-width: 2px; border-color: Theme.lilac.with-alpha(0.6);
                                 accessible-role: button;
                                 accessible-label: @tr("Open {}’s profile", ChatStore.pip-name);
                                 accessible-action-default => { ChatStore.go("desk"); }
-                                PipFace { width: 44px; height: 44px; look: ChatStore.look; mood: ChatStore.mood; reduce-motion: Theme.reduce-motion; accessible-role: none; }
+                                PipFace { width: 34px; height: 34px; look: ChatStore.look; mood: ChatStore.mood; reduce-motion: Theme.reduce-motion; accessible-role: none; }
                                 TouchArea { mouse-cursor: pointer; clicked => { ChatStore.go("desk"); } }
                             }
                         }
