@@ -145,6 +145,11 @@ pub struct Energy {
     pub full_back_at: Option<f64>,
     pub week_resets_at: f64,
     pub limited_by: Option<String>,
+    /// The rolling few-hour limit and the week, separately (Settings › Usage); newer servers only.
+    pub window_percent: Option<f64>,
+    pub week_percent: Option<f64>,
+    pub window_hours: Option<f64>,
+    pub window_frees_at: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
