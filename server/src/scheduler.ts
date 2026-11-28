@@ -15,7 +15,7 @@ import { textOf, type LLM } from "./llm.js";
 import { isGuiltTrip, redactPersonal } from "./safety/rules.js";
 import type { SafetyChecker } from "./safety/check.js";
 import { deliverReport, releaseStuckReports, reportsToRetry, type Reporter } from "./reporting/reporter.js";
-import { allRollingKeys } from "./companion/context.js";
+import { purgeSummaries } from "./companion/context.js";
 import { purgeHistory } from "./companion/history.js";
 import { logActivity } from "./desk/activity.js";
 import { dueSchedules, listSchedules, markRan } from "./companion/schedules.js";
@@ -126,9 +126,7 @@ export function retention(db: DB, now = Date.now()) {
   const cutoff = now - days * DAY;
   run(db, "DELETE FROM messages WHERE ts < ?", cutoff);
   // Rolling summaries and the history archive are made from chats, so they go with them.
-  for (const r of allRollingKeys(db)) {
-    if ((JSON.parse(r.json) as { ts: number }).ts < cutoff) run(db, "DELETE FROM settings WHERE key = ?", r.key);
-  }
+  purgeSummaries(db, cutoff);
   purgeHistory(days, now);
   run(db, "DELETE FROM checkins WHERE ts < ?", cutoff);
   run(db, "DELETE FROM tool_log WHERE ts < ?", cutoff);

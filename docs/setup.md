@@ -43,7 +43,7 @@ everyday use inside a $50 Console cap:
 **Keeping each turn small:**
 
 - The system prompt (safety rules, personality) and the memory block are prompt-cached at the front of every request.
-- Older conversation is folded into a short rolling summary, so each turn's input stays around 10–15k tokens.
+- Older conversation is folded into a short structured summary per chat (ongoing topics, things they asked not to talk about, open promises, work in progress, a mood line), so each turn's input stays around 10–15k tokens. It's done by the small model, only every few thousand tokens of chat, for well under a tenth of a cent each time.
 
 **Rough costs:**
 

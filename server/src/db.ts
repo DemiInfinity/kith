@@ -217,6 +217,22 @@ export const MIGRATIONS: ((db: DB) => void)[] = [
       CREATE INDEX IF NOT EXISTS pip_changes_kind ON pip_changes(kind, status, ts);
     `);
   },
+  // 5: the conversation summary per thread gets its own table (it's structured now: see
+  // companion/compactor.ts). Older prose summaries move across as they are (they're read as the
+  // summary's "gist") and are removed from settings.
+  (db) => {
+    db.exec("CREATE TABLE IF NOT EXISTS convo_summary (thread_id INTEGER PRIMARY KEY, up_to_id INTEGER NOT NULL, ts INTEGER NOT NULL, json TEXT NOT NULL)");
+    const rows = db.prepare("SELECT key, json FROM settings WHERE key = 'rolling_summary' OR key LIKE 'rolling_summary:%'").all() as { key: string; json: string }[];
+    for (const r of rows) {
+      const thread = r.key === "rolling_summary" ? 1 : Number(r.key.slice("rolling_summary:".length));
+      let v: { upToId?: number; ts?: number } = {};
+      try { v = JSON.parse(r.json); } catch { /* unreadable: dropped */ }
+      if (Number.isInteger(thread) && thread > 0 && typeof v.upToId === "number") {
+        db.prepare("INSERT OR IGNORE INTO convo_summary(thread_id, up_to_id, ts, json) VALUES (?,?,?,?)").run(thread, v.upToId, Number(v.ts) || 0, r.json);
+      }
+      db.prepare("DELETE FROM settings WHERE key = ?").run(r.key);
+    }
+  },
 ];
 
 export function migrate(db: DB) {

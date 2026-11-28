@@ -13,7 +13,7 @@ import { Connection, loadParentSettings, ParentSettings, saveParentSettings, Bud
 import { CHECK_UNAVAILABLE, Safety } from "../src/safety/check.js";
 import { noteSafetyUnavailable, UNAVAILABLE_TEXT } from "../src/safety/unavailable.js";
 import { fallbackSafetyReply, takeTurn, type Deps } from "../src/companion/chat.js";
-import { conversationContext, loadRolling } from "../src/companion/context.js";
+import { clearCompactorBackoff, conversationContext, loadRolling } from "../src/companion/context.js";
 import { proposalText } from "../src/companion/googleTools.js";
 import { isPushEndpoint } from "../src/checkins/push.js";
 import { loadLangProfiles, LangLocked, saveLangProfile } from "../src/study/languages.js";
@@ -181,7 +181,12 @@ describe("text the companion writes for later", () => {
     const llm = new TestLLM({ outputOk: false });
     await conversationContext(db, llm, "Pip", 1, new Safety(llm));
     expect(loadRolling(db)).toBeNull();
+    // After a held-back summary it waits a while before trying again (no call on every turn).
     const ok = new TestLLM({ outputOk: true });
+    await conversationContext(db, ok, "Pip", 1, new Safety(ok));
+    expect(loadRolling(db)).toBeNull();
+    expect(ok.calls ?? []).toHaveLength(0);
+    clearCompactorBackoff(db);
     await conversationContext(db, ok, "Pip", 1, new Safety(ok));
     expect(loadRolling(db)?.text).toBe("They were revising fractions.");
   });
