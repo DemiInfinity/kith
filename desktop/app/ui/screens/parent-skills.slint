@@ -1,0 +1,93 @@
+// Kith Parent › Skills (client/src/screens/ParentSkills.tsx): how-tos the grown-up writes. Pip
+// sees each one's name and when to use it, and reads the rest only when it's needed.
+
+import { Theme } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { ParentStore } from "parent-store.slint";
+import { PCard, PIc, PSmall, PToggle, PInput, PArea, PEmpty, PLabel } from "parent-bits.slint";
+
+component Editor inherits PCard {
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: ParentStore.editing == 0 ? @tr("New skill") : @tr("Edit skill");
+    HorizontalLayout {
+        spacing: 10px;
+        PInput { horizontal-stretch: 1; label: @tr("Name"); placeholder: @tr("e.g. Maths, step by step"); text <=> ParentStore.d-name; }
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 6px;
+            PLabel { text: @tr("Command (optional)"); }
+            HorizontalLayout {
+                spacing: 4px;
+                Text { text: "/"; font-family: "Menlo"; font-weight: 800; color: Theme.lilac; vertical-alignment: center; accessible-role: none; }
+                PInput { horizontal-stretch: 1; placeholder: "maths"; text: ParentStore.d-command; accessible-label: @tr("Command (optional)"); edited(t) => { ParentStore.command-typed(t); } }
+            }
+        }
+    }
+    PInput { label: @tr("When to use it"); placeholder: @tr("e.g. When they're stuck on maths homework."); text <=> ParentStore.d-description; }
+    PArea {
+        label: @tr("How to do it"); min-h: 180px; mono: true;
+        placeholder: @tr("Write it like you'd explain it to a tutor. Steps, tone, things to avoid.\n\n1. Ask what they've tried.\n2. One hint at a time…");
+        text <=> ParentStore.d-body;
+    }
+    PToggle { label: @tr("Switched on"); checked <=> ParentStore.d-enabled; }
+    if ParentStore.d-error != "": PSmall { text: ParentStore.d-error; color: Theme.ember; accessible-live-region: assertive; }
+    HorizontalLayout {
+        spacing: 10px; alignment: start;
+        KButton { text: @tr("Save skill"); small: true; clicked => { ParentStore.skill-save(); } }
+        KButton { text: @tr("Cancel"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.skill-cancel(); } }
+    }
+}
+
+export component ParentSkills inherits ScrollView {
+    VerticalLayout {
+        padding: 40px; padding-top: 24px;
+        spacing: 16px;
+        alignment: start;
+        VerticalLayout {
+            spacing: 12px; padding: 4px;
+            PSmall { text: @tr("Skills are how-tos you write for {0}: how to help with maths the way {1}’s teacher does, how to run a quiz, your rules for game nights. {0} sees each skill’s name and when to use it, and only reads the rest when it’s needed, so skills cost almost nothing until they’re used. Give one a /command and {1} can type it in chat to use it straight away. Your safeguards always come first, whatever a skill says.", ParentStore.pip-name, ParentStore.child-name); }
+            HorizontalLayout {
+                spacing: 8px; alignment: start;
+                KButton { text: @tr("+ New skill"); label: @tr("New skill"); small: true; clicked => { ParentStore.skill-new(); } }
+                if ParentStore.examples.length > 0: PSmall { text: @tr("or start from:"); strong: true; vertical-alignment: center; }
+                for e in ParentStore.examples: KButton { text: "💡 " + e; label: e; kind: ButtonKind.ghost; small: true; clicked => { ParentStore.skill-example(e); } }
+            }
+        }
+        if ParentStore.editing == 0: Editor {}
+        if ParentStore.skills-loaded && ParentStore.skill-count == 0 && ParentStore.editing != 0: PEmpty { glyph: "💡"; text: @tr("No skills yet. Start from an example above, or write your own."); }
+        HorizontalLayout {
+            spacing: 14px;
+            for col in ParentStore.skill-cols: VerticalLayout {
+                horizontal-stretch: 1; spacing: 14px; alignment: start;
+                for k in col: VerticalLayout {
+                    if ParentStore.editing == k.id: Editor {}
+                    if ParentStore.editing != k.id: PCard {
+                        gap: 10px;
+                        edge: k.enabled ? #7fd8a473 : Theme.line-soft;
+                        accessible-role: AccessibleRole.groupbox;
+                        accessible-label: k.name;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout { alignment: center; PIc { glyph: "💡"; } }
+                            Text { text: k.name; font-family: Theme.serif; font-size: 18px; font-weight: 600; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; accessible-role: AccessibleRole.text; }
+                            PToggle { width: 58px; label: ""; checked: k.enabled; accessible-label: @tr("{} switched on", k.name); toggled(v) => { ParentStore.skill-toggle(k.id, v); } }
+                        }
+                        if k.command != "": HorizontalLayout {
+                            alignment: start;
+                            Rectangle {
+                                height: cm.preferred-height + 4px; width: cm.preferred-width + 16px; border-radius: 6px; background: #d9a3e024;
+                                cm := Text { text: "/" + k.command; font-family: "Menlo"; font-size: 12.5px; font-weight: 700; color: Theme.lilac; accessible-role: AccessibleRole.text; }
+                            }
+                        }
+                        PSmall { text: k.description; }
+                        HorizontalLayout {
+                            spacing: 8px; alignment: start;
+                            KButton { text: @tr("✎ Edit"); label: @tr("Edit {}", k.name); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.skill-edit(k.id); } }
+                            KButton { text: @tr("🗑 Delete"); label: @tr("Delete {}", k.name); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.skill-delete(k.id, k.name); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

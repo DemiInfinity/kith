@@ -1,0 +1,356 @@
+// Kith Parent › Overview and Reports (client/src/screens/Parent.tsx): the month's money, the set-up
+// checks, the tiles, a private test chat, languages at the topic level, storage, reports, the
+// weekly summary, where the money went and the tools Pip used. Never everyday chats.
+
+import { Theme } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { MarkdownView } from "../components/markdown.slint";
+import { ParentStore, PDiskInfo } from "parent-store.slint";
+import { PCard, PHead, PTileHead, PSmall, PBold, PWarn, PEmpty, PCheckRow, PBar, PChip, PToggle, PInput, PSelect, PRow, PRule } from "parent-bits.slint";
+
+/// The storage bars (StorageBars), on the overview and in Settings › Storage.
+export component StorageBars inherits VerticalLayout {
+    in property <PDiskInfo> u;
+    spacing: 10px;
+    HorizontalLayout {
+        Text { text: root.u.total; font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.text; horizontal-stretch: 1; accessible-role: AccessibleRole.text; }
+        PSmall { text: @tr("of {} in total", root.u.cap); horizontal-alignment: right; }
+    }
+    PBar { height: 8px; pct: root.u.total-pct; fill: root.u.over-total ? Theme.ember : Theme.lilac; }
+    if root.u.has-desk: HorizontalLayout {
+        PSmall { text: @tr("Desk files"); horizontal-stretch: 1; }
+        PSmall { text: root.u.desk; horizontal-alignment: right; }
+    }
+    if root.u.has-desk: PBar { height: 6px; pct: root.u.desk-pct; fill: root.u.over-desk ? Theme.ember : Theme.cool; }
+    PSmall { text: root.u.line; }
+    if root.u.warn != "": PWarn { text: root.u.warn; }
+}
+
+component Tile inherits PCard {
+    in property <string> glyph;
+    in property <string> label;
+    in property <string> value;
+    in property <string> cap;
+    in property <float> pct;
+    in property <string> sub;
+    in property <bool> sky;
+    gap: 10px;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: label;
+    PTileHead { glyph: root.glyph; text: root.label; }
+    HorizontalLayout {
+        spacing: 6px; alignment: start;
+        Text { text: root.value; font-family: Theme.serif; font-size: 28px; font-weight: 600; color: Theme.text; vertical-alignment: bottom; accessible-role: AccessibleRole.text; }
+        Text { text: root.cap; font-family: Theme.sans; font-size: 13px; font-weight: 800; color: Theme.muted; vertical-alignment: bottom; accessible-role: AccessibleRole.text; }
+    }
+    PBar { pct: root.pct; fill: root.sky ? Theme.cool : root.pct > 85 ? Theme.ember : Theme.lilac; }
+    PSmall { text: root.sub; }
+}
+
+component TestChat inherits PCard {
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: @tr("Try a chat with {}", ParentStore.pip-name);
+    HorizontalLayout {
+        PHead { glyph: "💬"; text: @tr("Try a chat with {}", ParentStore.pip-name); horizontal-stretch: 1; }
+        if ParentStore.test-msgs.length > 0: KButton { text: @tr("Clear"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.test-clear(); } }
+    }
+    PSmall { text: @tr("Check {0} is really working: the same safety check, safeguards and personality your child gets, on the model the current power mode uses. It’s private and isn’t saved: {0} can’t see your child’s chats or memories here, and can’t use tools. Each message costs about a penny.", ParentStore.pip-name); }
+    if !ParentStore.api-ready: PWarn {
+        text: @tr("{} can’t think until the Anthropic API key is set.", ParentStore.pip-name);
+        KButton { text: @tr("Add the key"); small: true; clicked => { ParentStore.add-key(); } }
+    }
+    if ParentStore.api-ready: VerticalLayout {
+        spacing: 12px;
+        if ParentStore.test-msgs.length == 0: HorizontalLayout {
+            spacing: 8px; alignment: start;
+            PChip { text: @tr("Hi! Are you working?"); clicked => { ParentStore.test-send(self.text); } }
+            PChip { text: @tr("What can you help with?"); clicked => { ParentStore.test-send(self.text); } }
+            PChip { text: @tr("Tell me a fun fact about foxes"); clicked => { ParentStore.test-send(self.text); } }
+        }
+        if ParentStore.test-msgs.length > 0: ScrollView {
+            max-height: 340px;
+            min-height: min(340px, msgs.preferred-height);
+            property <int> tick: ParentStore.test-tick;
+            changed tick => { self.content-y = min(0px, self.visible-height - self.content-height); }
+            accessible-role: AccessibleRole.list;
+            accessible-label: @tr("Test chat");
+            msgs := VerticalLayout {
+                spacing: 10px; padding: 4px;
+                for m in ParentStore.test-msgs: VerticalLayout {
+                    spacing: 3px;
+                    HorizontalLayout {
+                        alignment: m.mine ? end : start;
+                        Rectangle {
+                            max-width: 560px;
+                            background: m.mine ? Theme.plum.darker(0.1) : Theme.card-2;
+                            border-radius: 16px;
+                            accessible-role: AccessibleRole.list-item;
+                            accessible-label: (m.mine ? @tr("You: ") : ParentStore.pip-name + ": ") + m.plain;
+                            VerticalLayout {
+                                padding: 10px; padding-left: 14px; padding-right: 14px;
+                                MarkdownView { rows: m.rows; }
+                            }
+                        }
+                    }
+                    if m.meta != "": PSmall { text: m.meta; font-size: 11.5px; }
+                }
+                if ParentStore.test-busy: HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        width: 74px; height: 38px; background: Theme.card-2; border-radius: 16px;
+                        accessible-role: AccessibleRole.text; accessible-label: @tr("{} is thinking", ParentStore.pip-name);
+                        HorizontalLayout {
+                            alignment: center; spacing: 6px;
+                            for i in [0, 1, 2]: Rectangle {
+                                y: (parent.height - self.height) / 2; width: 8px; height: 8px; border-radius: 4px; background: Theme.lilac;
+                                opacity: Theme.reduce-motion ? 0.9 : 0.35 + 0.65 * abs(Math.sin(animation-tick() / 1s * 180deg + i * 50deg));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if ParentStore.test-error != "": PWarn { text: ParentStore.test-error; accessible-live-region: assertive; }
+        HorizontalLayout {
+            spacing: 10px;
+            PInput {
+                horizontal-stretch: 1;
+                text <=> ParentStore.test-draft;
+                placeholder: @tr("Message {}…", ParentStore.pip-name);
+                accepted => { ParentStore.test-send(ParentStore.test-draft); }
+            }
+            VerticalLayout {
+                alignment: center;
+                KButton { text: @tr("↑ Send"); label: @tr("Send"); small: true; enabled: !ParentStore.test-busy && ParentStore.test-draft != ""; clicked => { ParentStore.test-send(ParentStore.test-draft); } }
+            }
+        }
+    }
+}
+
+component Languages inherits PCard {
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: @tr("Languages this week");
+    HorizontalLayout {
+        PHead { glyph: "🌍"; text: @tr("Languages this week"); horizontal-stretch: 1; }
+        PSmall { text: @tr("{} sees the same summary", ParentStore.child-name == "your child" ? @tr("Your child") : ParentStore.child-name); vertical-alignment: center; horizontal-alignment: right; }
+    }
+    for a in ParentStore.lang-asks: PWarn {
+        glyph: a.unlisted ? "?" : "🌍";
+        text: a.title + a.rest;
+        if !a.unlisted: KButton { text: @tr("Approve"); small: true; clicked => { ParentStore.lang-decide(a.code, true); } }
+        if !a.unlisted: KButton { text: @tr("Not now"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.lang-decide(a.code, false); } }
+        if a.unlisted: KButton { text: @tr("Add it"); small: true; clicked => { ParentStore.lang-add-unlisted(a.name); } }
+        if a.unlisted: KButton { text: @tr("Dismiss"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.lang-dismiss(a.name); } }
+    }
+    if ParentStore.langs.length == 0: PSmall { text: @tr("No languages yet."); }
+    for l in ParentStore.langs: PRow {
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 2px; alignment: center;
+            HorizontalLayout {
+                spacing: 6px; alignment: start;
+                Text { text: l.native; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; accessible-role: AccessibleRole.text; }
+                if l.sub != "": PSmall { text: l.sub; vertical-alignment: center; }
+                Text { text: l.line; font-family: Theme.sans; font-size: 14px; color: l.line == @tr("· switched off") ? Theme.faint : Theme.text-2; wrap: word-wrap; accessible-role: AccessibleRole.text; }
+            }
+            if l.week != "": PSmall { text: l.week; }
+        }
+        PSelect {
+            width: 100px;
+            labels: ["A1", "A2", "B1"]; values: ["A1", "A2", "B1"];
+            value: l.level;
+            accessible-label: @tr("{} level", l.name);
+            picked(v) => { ParentStore.lang-level(l.code, v); }
+        }
+        PToggle { label: @tr("On"); checked: l.enabled; width: 110px; toggled(v) => { ParentStore.lang-enable(l.code, v); } }
+        KButton { text: "🗑"; label: @tr("Remove {}", l.name); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.lang-remove(l.code, l.name); } }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        PSelect {
+            horizontal-stretch: 1;
+            labels: ParentStore.lang-add-labels; values: ParentStore.lang-add-values;
+            value <=> ParentStore.lang-add;
+            accessible-label: @tr("Add a language");
+        }
+        if ParentStore.lang-add == "__other": PInput { horizontal-stretch: 1; placeholder: @tr("Which one?"); text <=> ParentStore.lang-custom; }
+        VerticalLayout {
+            alignment: center;
+            KButton {
+                text: @tr("Add"); kind: ButtonKind.ghost; small: true;
+                enabled: ParentStore.lang-add != "" && (ParentStore.lang-add != "__other" || ParentStore.lang-custom.character-count >= 2);
+                clicked => { ParentStore.lang-add-it(); }
+            }
+        }
+    }
+    if ParentStore.lang-error != "": PSmall { text: ParentStore.lang-error; color: Theme.ember; }
+    PSmall { text: @tr("You see levels, counts and topics. The practice chats themselves stay private, like the rest of Kith, and the usual safety reports still reach you in English. For languages without their own safety rules, each message is also checked through a private English translation that’s never saved or shown."); }
+}
+
+export component ReportsCard inherits PCard {
+    pad: 14px; gap: 6px;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: @tr("Reports");
+    HorizontalLayout {
+        spacing: 8px;
+        PHead { glyph: "🔔"; text: @tr("Reports"); horizontal-stretch: 1; }
+        PSmall { text: ParentStore.test-report-msg; vertical-alignment: center; horizontal-alignment: right; accessible-live-region: polite; }
+        VerticalLayout { alignment: center; KButton { text: @tr("Send a test"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.send-test-report(); } } }
+    }
+    PSmall { text: @tr("{} is always told first, and sees this same list.", ParentStore.child-name); }
+    if ParentStore.transparency-loaded && ParentStore.reports.length == 0: PEmpty { glyph: "✓"; text: @tr("Nothing to report. That’s good."); }
+    for r in ParentStore.reports: VerticalLayout {
+        spacing: 10px;
+        PRule {}
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                alignment: start;
+                Rectangle {
+                    height: lv.preferred-height + 2px; width: lv.preferred-width + 16px; border-radius: self.height / 2;
+                    background: r.level == "now" ? Theme.danger : r.level == "today" ? Theme.ember : Theme.card-hi;
+                    lv := Text { text: r.words; font-family: Theme.sans; font-size: 11.5px; font-weight: 900; color: r.level == "now" ? #ffffff : r.level == "today" ? Theme.ember-ink : Theme.lilac-soft; accessible-role: AccessibleRole.text; }
+                }
+            }
+            Text { text: r.text; font-family: Theme.sans; font-size: 14px; color: Theme.text-2; wrap: word-wrap; horizontal-stretch: 1; accessible-role: AccessibleRole.text; }
+            PSmall { text: r.when; width: 170px; horizontal-alignment: right; }
+        }
+    }
+}
+
+export component SummariesCard inherits PCard {
+    pad: 14px; gap: 6px;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: @tr("Weekly summary");
+    PHead { glyph: "📜"; text: @tr("Weekly summary"); }
+    PSmall { text: @tr("You and {} both see these.", ParentStore.child-name); }
+    if ParentStore.transparency-loaded && ParentStore.summaries.length == 0: PEmpty { glyph: "📅"; text: @tr("The first one arrives on Sunday evening."); }
+    for s in ParentStore.summaries: VerticalLayout {
+        spacing: 6px;
+        PRule {}
+        Text { text: @tr("WEEK OF {}", s.week); font-family: Theme.sans; font-size: 12px; font-weight: 900; color: Theme.lilac-soft; accessible-role: AccessibleRole.text; }
+        Text { text: s.text; font-family: Theme.sans; font-size: 14.5px; color: Theme.text-2; wrap: word-wrap; accessible-role: AccessibleRole.text; }
+    }
+}
+
+component Cell inherits Text {
+    in property <bool> head: false;
+    font-family: Theme.sans; font-size: 13.5px; font-weight: head ? 800 : 400;
+    color: head ? Theme.muted : Theme.text-2;
+    overflow: elide;
+    accessible-role: AccessibleRole.text;
+}
+
+component SpendCard inherits PCard {
+    pad: 14px; gap: 6px;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: @tr("Where it went this month");
+    PHead { glyph: "📜"; text: @tr("Where it went this month"); }
+    if ParentStore.spend.length == 0: PEmpty { glyph: "✨"; text: @tr("Nothing spent yet."); }
+    if ParentStore.spend.length > 0: VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 8px;
+            Cell { head: true; text: @tr("What"); horizontal-stretch: 2; }
+            Cell { head: true; text: @tr("Budget"); horizontal-stretch: 2; }
+            Cell { head: true; text: @tr("Calls"); horizontal-stretch: 1; horizontal-alignment: right; }
+            Cell { head: true; text: @tr("Cost"); horizontal-stretch: 1; horizontal-alignment: right; }
+        }
+        for r in ParentStore.spend: HorizontalLayout {
+            spacing: 8px;
+            Cell { text: r.kind; horizontal-stretch: 2; }
+            Cell { text: r.bucket; horizontal-stretch: 2; }
+            Cell { text: r.calls; horizontal-stretch: 1; horizontal-alignment: right; }
+            Cell { text: r.cost; horizontal-stretch: 1; horizontal-alignment: right; }
+        }
+    }
+}
+
+component ToolsCard inherits PCard {
+    pad: 14px; gap: 6px;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: @tr("Tools {} used", ParentStore.pip-name);
+    PHead { glyph: "🏠"; text: @tr("Tools {} used", ParentStore.pip-name); }
+    if ParentStore.transparency-loaded && ParentStore.tool-log.length == 0: PEmpty { glyph: "✓"; text: @tr("None yet."); }
+    for l in ParentStore.tool-log: HorizontalLayout {
+        spacing: 8px;
+        accessible-role: AccessibleRole.text;
+        accessible-label: l.when + ", " + l.connection + ", " + l.tool + ", " + l.level + ", " + l.ok + ". " + l.result;
+        Cell { text: l.when; horizontal-stretch: 1; }
+        Cell { text: l.connection; horizontal-stretch: 1; }
+        Cell { text: l.tool; horizontal-stretch: 2; }
+        Cell { text: l.level; horizontal-stretch: 1; }
+        Cell { text: l.ok; horizontal-stretch: 1; }
+    }
+}
+
+export component ParentOverview inherits ScrollView {
+    VerticalLayout {
+        padding: 40px; padding-top: 24px;
+        spacing: 16px;
+        if !ParentStore.loaded: PSmall { text: @tr("Loading…"); }
+        if ParentStore.loaded && !ParentStore.api-ready: PWarn {
+            text: @tr("No Anthropic API key is set, so {} can’t think yet.", ParentStore.pip-name);
+            KButton { text: @tr("Add the key"); small: true; clicked => { ParentStore.add-key(); } }
+        }
+        if ParentStore.loaded: HorizontalLayout {
+            spacing: 16px;
+            PCard {
+                horizontal-stretch: 1.6;
+                hero: true; pad: 22px; gap: 12px;
+                accessible-role: AccessibleRole.groupbox;
+                accessible-label: @tr("This month");
+                PTileHead { glyph: "📅"; text: @tr("This month"); }
+                HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    Text { text: ParentStore.month; font-family: Theme.serif; font-size: 44px; font-weight: 600; color: Theme.text; vertical-alignment: bottom; accessible-role: AccessibleRole.text; }
+                    Text { text: @tr("of {} hard stop", ParentStore.hard-stop); font-family: Theme.sans; font-size: 13px; font-weight: 800; color: Theme.muted; vertical-alignment: bottom; accessible-role: AccessibleRole.text; }
+                }
+                Rectangle {
+                    height: 12px; border-radius: 6px; background: Theme.card-hi;
+                    accessible-role: progress-indicator;
+                    accessible-label: @tr("Spent {}% of the month’s hard stop; on track for {}%", round(ParentStore.month-pct), round(ParentStore.proj-pct));
+                    Rectangle { x: 0; height: parent.height; width: parent.width * clamp(ParentStore.proj-pct, 0, 100) / 100; border-radius: 6px; background: #d9a3e033; }
+                    Rectangle { x: 0; height: parent.height; width: parent.width * clamp(ParentStore.month-pct, 0, 100) / 100; border-radius: 6px; background: @linear-gradient(90deg, Theme.lilac 0%, Theme.ember 100%); }
+                }
+                PSmall { text: @tr("On track for about {} this month. Everything rests at the hard stop; until then, Full power switches to Low power instead of stopping.", ParentStore.projection); font-size: 14px; color: Theme.faint; }
+                Rectangle { vertical-stretch: 1; }
+            }
+            PCard {
+                horizontal-stretch: 1;
+                accessible-role: AccessibleRole.groupbox;
+                accessible-label: @tr("Set-up");
+                PHead { glyph: "✓"; text: @tr("Set-up"); }
+                for c in ParentStore.checks: PCheckRow { ok: c.ok; label: c.label; detail: c.detail; }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+        if ParentStore.loaded: HorizontalLayout {
+            spacing: 16px;
+            for t in ParentStore.tiles: Tile { horizontal-stretch: 1; glyph: t.glyph; label: t.label; value: t.value; cap: t.cap; pct: t.pct; sub: t.sub; sky: t.sky; }
+        }
+        if ParentStore.loaded: TestChat {}
+        if ParentStore.langs-loaded: Languages {}
+        if ParentStore.has-disk: PCard {
+            accessible-role: AccessibleRole.groupbox;
+            accessible-label: @tr("Storage");
+            PTileHead { glyph: "📁"; text: @tr("Storage"); }
+            StorageBars { u: ParentStore.disk; }
+        }
+        if ParentStore.loaded: HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout { horizontal-stretch: 1; spacing: 16px; alignment: start; ReportsCard {} SummariesCard {} }
+            VerticalLayout { horizontal-stretch: 1; spacing: 16px; alignment: start; SpendCard {} ToolsCard {} }
+        }
+    }
+}
+
+export component ParentReports inherits ScrollView {
+    HorizontalLayout {
+        padding: 40px; padding-top: 24px;
+        spacing: 16px;
+        alignment: stretch;
+        VerticalLayout { horizontal-stretch: 1; alignment: start; ReportsCard {} }
+        VerticalLayout { horizontal-stretch: 1; alignment: start; SummariesCard {} }
+    }
+}

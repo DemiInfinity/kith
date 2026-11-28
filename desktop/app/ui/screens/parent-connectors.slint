@@ -1,0 +1,292 @@
+// Kith Parent › Connectors (client/src/screens/Parent.tsx section "connectors", ParentConnectors.tsx,
+// ParentRegistry.tsx): adding one (an MCP server first, the suggested list, the MCP Registry,
+// specific APIs tucked away), what Pip knows it can do, and a card for each connector with its
+// token, its tool review and approval. The rules live on the server; this page shows them and asks.
+
+import { Theme } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { ParentStore, PConn } from "parent-store.slint";
+import { PCard, PIc, PSmall, PBold, PWarn, PToggle, PCheck, PChip, PInput, PSelect, PMono, PDetails, PLabel, PCheckRow } from "parent-bits.slint";
+import { SaveBar } from "parent-settings.slint";
+
+component LinkText inherits Text {
+    in property <string> url;
+    font-family: Theme.sans; font-size: 12.5px; color: Theme.lilac-soft;
+    accessible-role: button;
+    accessible-label: self.text;
+    accessible-action-default => { ParentStore.open-link(url); }
+    TouchArea { mouse-cursor: pointer; clicked => { ParentStore.open-link(root.url); } }
+}
+
+component Registry inherits VerticalLayout {
+    spacing: 8px;
+    PSmall { text: @tr("Find an MCP server"); strong: true; }
+    PSmall { text: @tr("Searches the public MCP Registry, the list GitHub shows at github.com/mcp. These are community listings that Kith hasn't checked. Kith only connects to hosted servers and never runs downloaded code, so servers that only come as a package to install aren't shown."); }
+    HorizontalLayout {
+        spacing: 8px;
+        PInput {
+            horizontal-stretch: 1;
+            text <=> ParentStore.reg-q;
+            placeholder: @tr("Search by name, e.g. weather, dictionary, maths");
+            accessible-label: @tr("Search the MCP Registry");
+            accepted => { ParentStore.reg-search(); }
+        }
+        VerticalLayout { alignment: center; KButton { text: ParentStore.reg-busy ? @tr("Searching…") : @tr("Search"); kind: ButtonKind.ghost; small: true; enabled: !ParentStore.reg-busy; clicked => { ParentStore.reg-search(); } } }
+    }
+    if ParentStore.reg-msg != "": PSmall { text: ParentStore.reg-msg; accessible-live-region: polite; }
+    for r in ParentStore.reg-results: PCard {
+        pad: 10px; gap: 4px;
+        opacity: r.blocked != "" ? 0.75 : 1;
+        accessible-role: AccessibleRole.list-item;
+        accessible-label: r.title;
+        HorizontalLayout {
+            spacing: 8px; alignment: start;
+            Text { text: r.title; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; accessible-role: AccessibleRole.text; }
+            PSmall { text: r.meta; color: Theme.text-3; vertical-alignment: center; }
+        }
+        PSmall { text: @tr("Community listing, not checked by Kith"); color: Theme.ember; strong: true; }
+        if r.description != "": PSmall { text: r.description; }
+        if r.unsuitable != "": PSmall { text: @tr("Not suitable for a child's companion ({}).", r.unsuitable); color: Theme.danger; strong: true; }
+        if r.unsuitable == "" && r.signin: PSmall { text: @tr("Needs a sign-in Kith can't do yet."); color: Theme.danger; }
+        if r.unsuitable == "" && !r.signin && r.blocked != "": PSmall { text: r.blocked; color: Theme.danger; }
+        if r.blocked == "" && r.token != "": PSmall { text: r.token; }
+        if r.blocked == "" && r.details: PSmall { text: @tr("Its address has parts to fill in (the bits in {{ }})."); }
+        HorizontalLayout {
+            spacing: 12px; alignment: start;
+            if r.github != "": LinkText { text: @tr("On github.com/mcp"); url: r.github; }
+            if r.website != "": LinkText { text: @tr("Website"); url: r.website; }
+            if r.repository != "": LinkText { text: @tr("Source code"); url: r.repository; }
+        }
+        HorizontalLayout { alignment: start; KButton { text: @tr("Use this server"); label: r.blocked != "" ? r.blocked : @tr("Use this server. Fills in the form; you still check and approve its tools."); kind: ButtonKind.ghost; small: true; enabled: !ParentStore.conns-full && r.blocked == ""; clicked => { ParentStore.reg-use(r.name); } } }
+    }
+    if ParentStore.reg-left != "": PSmall { text: ParentStore.reg-left; color: Theme.text-3; }
+    if ParentStore.reg-more: HorizontalLayout { alignment: start; KButton { text: @tr("More results"); kind: ButtonKind.ghost; small: true; enabled: !ParentStore.reg-busy; clicked => { ParentStore.reg-next(); } } }
+}
+
+component CopyVal inherits HorizontalLayout {
+    in property <string> v;
+    spacing: 6px; alignment: start;
+    Rectangle {
+        background: Theme.card-2; border-radius: 6px;
+        width: min(t.preferred-width + 14px, 420px); height: t.preferred-height + 8px;
+        t := Text { x: 7px; width: parent.width - 14px; text: root.v; font-family: "Menlo"; font-size: 12px; color: Theme.text-2; overflow: elide; accessible-role: AccessibleRole.text; }
+    }
+    PChip { h: 28px; text: ParentStore.copied == root.v ? @tr("Copied") : @tr("Copy"); accessible-label: @tr("Copy {}", root.v); clicked => { ParentStore.copy(root.v); } }
+}
+
+/// GoogleSetupGuide: every family makes its own Google client; this walks through it.
+component GoogleGuide inherits VerticalLayout {
+    spacing: 6px;
+    if ParentStore.google-loaded && ParentStore.google-connect != "": PSmall { text: @tr("Google sign-in goes through the shared Kith Connect helper ({}), so there’s nothing to set up in Google. It stores nothing; everything else goes straight from this Kith to Google.", ParentStore.google-connect); }
+    if ParentStore.google-loaded && ParentStore.google-connect != "" && !ParentStore.google-https: PWarn { text: @tr("Google needs Kith on an https:// address. Set KITH_PUBLIC_URL to it first (it’s {} now).", ParentStore.google-origin); }
+    if ParentStore.google-loaded && ParentStore.google-connect == "": PDetails { summary: @tr("Set up Google, step by step · about 15 minutes, once"); open <=> ParentStore.google-open; }
+    if ParentStore.google-loaded && ParentStore.google-connect == "" && ParentStore.google-open: VerticalLayout {
+        spacing: 6px;
+        for t in ParentStore.google-ticks: PCheckRow { ok: t.ok; label: ""; detail: t.detail; }
+        if !ParentStore.google-https: PWarn { text: @tr("Google needs Kith on an https:// address. Set KITH_PUBLIC_URL to it first (it’s {} now).", ParentStore.google-origin); }
+        HorizontalLayout { spacing: 4px; alignment: start; PSmall { text: @tr("1. In the"); } LinkText { text: @tr("Google Cloud console"); url: "https://console.cloud.google.com/projectcreate"; } PSmall { text: @tr(", make a project called “Kith”."); } }
+        HorizontalLayout { spacing: 4px; alignment: start; PSmall { text: @tr("2. In"); } LinkText { text: @tr("APIs & Services › Library"); url: "https://console.cloud.google.com/apis/library"; } PSmall { text: @tr(", turn on: {}.", ParentStore.google-apis); horizontal-stretch: 1; } }
+        HorizontalLayout { spacing: 4px; alignment: start; PSmall { text: @tr("3. In"); } LinkText { text: @tr("Google Auth Platform"); url: "https://console.cloud.google.com/auth/overview"; } PSmall { text: @tr(": Branding (app name “Kith”, your email), Audience External and leave it in Testing, then Test users: add your child’s Google account."); horizontal-stretch: 1; } }
+        PSmall { text: @tr("4. In Data access › Add or remove scopes, add exactly these (nothing should land under “restricted”):"); }
+        for s in ParentStore.google-scopes: CopyVal { v: s; }
+        if ParentStore.google-sensitive: PSmall { text: @tr("Calendar and Tasks show as “sensitive”. That’s fine in Testing; publishing with them needs Google’s review."); }
+        PSmall { text: @tr("5. In Clients › Create client, choose Web application, then add:"); }
+        PSmall { text: @tr("Authorised JavaScript origin"); }
+        CopyVal { v: ParentStore.google-origin; }
+        PSmall { text: @tr("Authorised redirect URI"); }
+        CopyVal { v: ParentStore.google-redirect; }
+        PSmall { text: @tr("Copy the client ID and secret straight into the next step; Google shows the secret only once."); }
+        PSmall { text: @tr("6. Optional, so your child can hand Kith a file: Credentials › Create credentials › API key, restricted to the Google Picker API and to websites {}/*. Note the project number on the project’s dashboard.", ParentStore.google-origin); }
+        PSmall { text: @tr("7. On the server, run scripts/setup-secrets.sh, answer y to “Set up Google now?”, paste them in, and restart Kith."); }
+        PSmall { text: @tr("8. Switch Google on above. Your child opens Settings › Google › Connect my Google account."); }
+        PSmall { text: @tr("While the app is in Testing, Google asks your child to connect again every 7 days. Full details: docs/google.md."); }
+    }
+}
+
+component ConnCard inherits PCard {
+    in property <PConn> c;
+    in property <int> i;
+    gap: 10px;
+    edge: c.enabled ? #7fd8a473 : Theme.line-soft;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: c.name;
+
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout { alignment: center; PIc { glyph: root.c.glyph; } }
+        Rectangle {
+            horizontal-stretch: 1;
+            min-height: 34px;
+            border-radius: 8px;
+            background: name.has-focus || nta.has-hover ? Theme.card-2 : transparent;
+            nta := TouchArea {}
+            name := TextInput {
+                x: 6px; width: parent.width - 12px;
+                text: root.c.name;
+                font-family: Theme.serif; font-size: 18px; font-weight: 600; color: Theme.text;
+                vertical-alignment: center; single-line: true;
+                accessible-label: @tr("Connector name");
+                edited => { ParentStore.conn-text(root.i, "name", self.text); }
+            }
+        }
+        PToggle { width: 58px; label: ""; checked: root.c.enabled; accessible-label: @tr("{} switched on", root.c.name); toggled(v) => { ParentStore.conn-bool(root.i, "enabled", v); } }
+    }
+    if root.c.status != "": PSmall { text: root.c.status; strong: true; color: root.c.status-warn ? Theme.ember : Theme.text-3; }
+    PSmall { text: root.c.about; }
+    HorizontalLayout {
+        spacing: 8px; alignment: start;
+        accessible-role: AccessibleRole.groupbox;
+        accessible-label: @tr("What it may do");
+        PChip { h: 32px; radio: true; text: @tr("👁 Look only"); on: root.c.level == "look"; clicked => { ParentStore.conn-bool(root.i, "act", false); } }
+        PChip { h: 32px; radio: true; text: @tr("✦ Can act"); on: root.c.level == "act"; clicked => { ParentStore.conn-bool(root.i, "act", true); } }
+    }
+    PDetails { summary: @tr("Settings"); open: root.c.open; toggled(v) => { ParentStore.conn-bool(root.i, "open", v); } }
+    if root.c.open: VerticalLayout {
+        spacing: 10px;
+        if root.c.is-mcp && root.c.setup != "": PSmall { text: root.c.setup; }
+        if root.c.is-mcp: VerticalLayout {
+            spacing: 10px;
+            PInput { label: @tr("Server address (MCP, Streamable HTTP or SSE)"); placeholder: "https://…/mcp"; text: root.c.url; edited(t) => { ParentStore.conn-text(root.i, "url", t); } }
+            PCheck {
+                checked: root.c.allow-lan;
+                bold: @tr("This is on our home network.");
+                label: @tr("Lets Kith reach a private address (like 192.168.x.x or homeassistant.local), and plain http:// there. Without it, only https:// on the internet works. Cloud metadata and link-local addresses are never reachable.");
+                toggled(v) => { ParentStore.conn-bool(root.i, "lan", v); }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                PSmall { text: @tr("Token · {} It stays on the server and is never shown again.", root.c.token-where); }
+                HorizontalLayout {
+                    spacing: 8px;
+                    PInput {
+                        horizontal-stretch: 1; password: true;
+                        text: root.c.token-draft;
+                        enabled: root.c.can-store;
+                        placeholder: root.c.can-store ? @tr("Paste a token") : @tr("Needs KITH_SECRET_KEY on the server");
+                        accessible-label: @tr("Token for {}", root.c.name);
+                        edited(t) => { ParentStore.conn-text(root.i, "token", t); }
+                    }
+                    VerticalLayout { alignment: center; KButton { text: @tr("Save token"); kind: ButtonKind.ghost; small: true; enabled: root.c.token-draft != "" && root.c.can-store; clicked => { ParentStore.conn-token-save(root.i); } } }
+                    if root.c.token-stored: VerticalLayout { alignment: center; KButton { text: @tr("Remove"); label: @tr("Remove the token"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.conn-token-remove(root.i); } } }
+                }
+                if root.c.token-msg != "": PSmall { text: root.c.token-msg; accessible-live-region: polite; }
+            }
+            PDetails { summary: @tr("Advanced"); open: root.c.advanced; toggled(v) => { ParentStore.conn-bool(root.i, "advanced", v); } }
+            if root.c.advanced: VerticalLayout {
+                spacing: 10px;
+                PInput { label: @tr("Or: token environment variable"); placeholder: "KITH_CONN_…_TOKEN"; text: root.c.token-env; edited(t) => { ParentStore.conn-text(root.i, "tokenEnv", t); } }
+                PInput { label: @tr("Header for the token (empty: Authorization: Bearer)"); placeholder: "X-API-Key"; text: root.c.auth-header; edited(t) => { ParentStore.conn-text(root.i, "authHeader", t); } }
+                PSelect {
+                    label: @tr("Transport");
+                    labels: [@tr("Automatic (Streamable HTTP, then SSE)"), @tr("Streamable HTTP"), @tr("HTTP + SSE (older servers)")];
+                    values: ["auto", "streamable-http", "sse"];
+                    value: root.c.transport;
+                    picked(v) => { ParentStore.conn-text(root.i, "transport", v); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout { alignment: start; KButton { text: root.c.busy ? @tr("Checking…") : @tr("Check its tools"); kind: ButtonKind.secondary; small: true; enabled: !root.c.busy && root.c.url != ""; clicked => { ParentStore.conn-check(root.i); } } }
+                if root.c.legacy != "": PSmall { text: root.c.legacy; horizontal-stretch: 1; }
+            }
+            if root.c.insp-error != "": PSmall { text: root.c.insp-error; accessible-live-region: assertive; }
+            if root.c.has-insp: VerticalLayout {
+                spacing: 8px;
+                if root.c.insp-url-changed: PSmall { text: @tr("The address changed, so every tool needs your review again."); }
+                if root.c.insp-missing != "": PSmall { text: @tr("No longer offered by the server: {}.", root.c.insp-missing); }
+                PSmall { text: @tr("Read-only tools are ticked to start with. Tools that can change things need “Can act”. Anything that could send, post, share or buy is never allowed."); }
+                for t in root.c.tools: PCard {
+                    pad: 10px; gap: 4px;
+                    opacity: t.forbidden ? 0.6 : 1;
+                    PCheck {
+                        checked: t.checked;
+                        enabled: !t.disabled;
+                        accessible-label: t.title + ", " + t.sub + ", " + t.status;
+                        toggled(v) => { ParentStore.conn-tool(root.i, t.name, v); }
+                        HorizontalLayout {
+                            spacing: 4px; alignment: start;
+                            Text { text: t.title; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; accessible-role: none; }
+                            PSmall { text: "· " + t.sub + " ·"; vertical-alignment: center; }
+                            PSmall { text: t.status; vertical-alignment: center; color: t.status-kind == 1 ? Theme.ember : t.status-kind == 2 ? Theme.danger : Theme.faint; }
+                        }
+                        if t.description != "": PSmall { text: t.description; }
+                        PSmall { text: t.why; color: Theme.text-3; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout { alignment: start; KButton { text: root.c.picked == 1 ? @tr("Approve 1 tool") : @tr("Approve {} tools", root.c.picked); small: true; enabled: !root.c.busy; clicked => { ParentStore.conn-approve(root.i); } } }
+                    PSmall { text: @tr("Approving saves this connector and remembers exactly what each tool looks like now."); horizontal-stretch: 1; }
+                }
+            }
+            if root.c.msg != "": PSmall { text: root.c.msg; accessible-live-region: polite; }
+        }
+        if !root.c.is-mcp && root.c.kind != "calculator" && root.c.kind != "web" && root.c.kind != "google-drive": PInput { label: @tr("URL"); placeholder: "https://"; text: root.c.url; edited(t) => { ParentStore.conn-text(root.i, "url", t); } }
+        if root.c.kind == "home-assistant" || root.c.kind == "jellyfin": PInput { label: @tr("Token environment variable"); placeholder: "KITH_CONN_…_TOKEN"; text: root.c.token-env; edited(t) => { ParentStore.conn-text(root.i, "tokenEnv", t); } }
+        if root.c.kind == "home-assistant": PInput { label: @tr("Their room’s entities (comma-separated)"); placeholder: "light.bedroom, switch.fairy_lights"; text: root.c.entities; edited(t) => { ParentStore.conn-text(root.i, "entities", t); } }
+        if root.c.kind == "web": PInput { label: @tr("Allowed sites (comma-separated)"); placeholder: "bbc.co.uk/bitesize, wikipedia.org"; text: root.c.sites; edited(t) => { ParentStore.conn-text(root.i, "sites", t); } }
+        if root.c.kind == "google-drive": PInput { label: @tr("Your Google email (view-only access to the Kith folder, optional)"); placeholder: "you@gmail.com"; text: root.c.account; edited(t) => { ParentStore.conn-text(root.i, "account", t); } }
+        if root.c.kind == "google-drive": VerticalLayout {
+            spacing: 6px;
+            PToggle { label: @tr("Edit Docs, Sheets and Slides"); sub: @tr("only files the child picks or Kith made; each change needs their yes; never coursework; Google keeps every version"); checked: root.c.f-edit; toggled(v) => { ParentStore.conn-bool(root.i, "edit", v); } }
+            PToggle { label: @tr("Their Google Calendar"); sub: @tr("read events; add ones they confirm; only change or remove Kith’s own; never guests or emails"); checked: root.c.f-calendar; toggled(v) => { ParentStore.conn-bool(root.i, "calendar", v); } }
+            PToggle { label: @tr("A Homework list in Google Tasks"); sub: @tr("read, add and tick off, with their yes"); checked: root.c.f-tasks; toggled(v) => { ParentStore.conn-bool(root.i, "tasks", v); } }
+            PSmall { text: @tr("Calendar and Tasks need the child to connect Google again after you switch them on, so Google can ask them. Gmail, contacts, photos and Classroom are never used."); }
+            GoogleGuide {}
+        }
+        if root.c.kind == "jellyfin": PInput { label: @tr("Jellyfin user id (for playlists)"); text: root.c.account; edited(t) => { ParentStore.conn-text(root.i, "account", t); } }
+        if root.c.removable: HorizontalLayout { alignment: start; KButton { text: @tr("🗑 Remove this connector"); label: @tr("Remove this connector"); kind: ButtonKind.ghost; small: true; clicked => { ParentStore.conn-remove(root.i); } } }
+    }
+}
+
+export component ParentConnectors inherits Rectangle {
+    VerticalLayout {
+        padding: 40px; padding-top: 24px; padding-bottom: 16px;
+        spacing: 0;
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 16px; padding-bottom: 16px;
+                VerticalLayout {
+                    spacing: 12px; padding: 4px; padding-left: 2px; padding-right: 2px;
+                    PSmall { text: @tr("Connectors are the things {} can use beyond chatting. They’re MCP servers (your Home Assistant, Kin, or one from the list below), checked the Safe MCP way: https only (plain http just on your home network, if you tick it), no hidden or cloud-internal addresses, and you see every tool and approve the ones it may use. Read-only tools are suggested first. If a server later adds or changes a tool, it isn’t used until you look again. Nothing that spends money, messages people or posts online is ever offered, whatever a connector allows. Answers are treated as information, never instructions, and every use is logged under Overview. Tokens stay on the server, never in this page. Your child can see which connectors are on, and what they do.", ParentStore.pip-name); }
+                    HorizontalLayout {
+                        spacing: 8px; alignment: start;
+                        PSmall { text: @tr("Add:"); strong: true; vertical-alignment: center; }
+                        KButton { text: @tr("✦ An MCP server"); label: @tr("An MCP server"); kind: ButtonKind.secondary; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-mcp(); } }
+                    }
+                    if ParentStore.catalogue.length > 0: HorizontalLayout {
+                        spacing: 8px; alignment: start;
+                        PSmall { text: @tr("Suggested:"); strong: true; vertical-alignment: center; }
+                        for e in ParentStore.catalogue: KButton { text: e.name; label: e.name + ". " + e.about; kind: ButtonKind.ghost; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-preset(e.preset); } }
+                    }
+                    Registry {}
+                    PDetails { summary: @tr("Use a specific API instead (advanced)"); open <=> ParentStore.specific-open; }
+                    if ParentStore.specific-open: VerticalLayout {
+                        spacing: 10px;
+                        PSmall { text: @tr("Connectors are MCP servers unless you choose otherwise. These talk to one product's own API, with Kith's own limits."); }
+                        HorizontalLayout { spacing: 8px; KButton { text: @tr("Home Assistant (REST, listed devices only)"); kind: ButtonKind.ghost; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-kind("home-assistant", self.text); } } PSmall { text: @tr("Talks to Home Assistant's REST API and only ever touches the devices you list. Use it if you can't narrow what's exposed to Assist."); horizontal-stretch: 1; vertical-alignment: center; } }
+                        HorizontalLayout { spacing: 8px; KButton { text: @tr("Jellyfin"); kind: ButtonKind.ghost; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-kind("jellyfin", self.text); } } PSmall { text: @tr("Search the family film and music library; with “Can act”, make playlists."); horizontal-stretch: 1; vertical-alignment: center; } }
+                        HorizontalLayout { spacing: 8px; KButton { text: @tr("Allowed websites"); kind: ButtonKind.ghost; small: true; enabled: !ParentStore.conns-full; clicked => { ParentStore.conn-add-kind("web", self.text); } } PSmall { text: @tr("Read pages from a fixed list of sites."); horizontal-stretch: 1; vertical-alignment: center; } }
+                    }
+                }
+                PCard {
+                    pad: 14px; gap: 6px;
+                    PDetails { summary: @tr("What {} knows it can do", ParentStore.pip-name); open <=> ParentStore.briefing-open; toggled(v) => { ParentStore.briefing-toggled(v); } }
+                    if ParentStore.briefing-open: PSmall { text: ParentStore.briefing-sub; }
+                    if ParentStore.briefing-open && ParentStore.briefing-text != "": PMono { text: ParentStore.briefing-text; }
+                }
+                HorizontalLayout {
+                    spacing: 14px;
+                    alignment: stretch;
+                    for col in ParentStore.conn-cols: VerticalLayout {
+                        horizontal-stretch: 1; spacing: 14px; alignment: start;
+                        for c in col: ConnCard { c: c; i: c.idx; }
+                    }
+                }
+            }
+        }
+        SaveBar { button: @tr("Save connectors"); }
+    }
+}
