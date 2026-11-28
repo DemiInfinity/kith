@@ -47,6 +47,10 @@
   - Effort `low`, adaptive thinking (the model default).
   - Prompt caching on the stable part of the system prompt (rules + personality). Memories and the time go in a second,
     uncached block.
+  - A capabilities briefing (`companion/briefing.ts`) is built each turn from the real tool list and settings: its
+    tools by area, the app's sections and the hard limits ride with the cached safeguards block; what's off right now
+    and why (switched off, not linked, not shared, desk energy, quiet hours) goes in the uncached block. The parent
+    sees the latest one read-only under Connectors.
 - **Operator notes:** per-turn guidance from the safety check, and the "tell them first" instruction, are added as a
   mid-conversation `role: "system"` message after the child's message. The history stays append-only within a turn's
   tool loop.
