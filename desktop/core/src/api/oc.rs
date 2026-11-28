@@ -14,6 +14,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
+/// The character sheet as a PDF (printing).
+#[path = "oc_pdf.rs"]
+pub mod pdf;
+
 pub const ROUTES: &[&str] = &[
     "GET /api/oc",
     "POST /api/oc/backstory",

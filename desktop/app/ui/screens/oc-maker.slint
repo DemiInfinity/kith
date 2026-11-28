@@ -1,0 +1,532 @@
+// One character in the OC workshop (CharacterMaker in client/src/screens/OC.tsx): their picture
+// on the left, and on the right the Interview (screens/oc/Interview.tsx), Story (every field, the
+// personality chips, the backstory with Pip's help, palette and relationships), the Sheet
+// (screens/oc/SheetView.tsx, with story seeds, the moodboard and version history from
+// screens/oc/Extras.tsx and History.tsx), then Save character.
+//
+// The 3D maker (Describe, Look, Mood, the live 3D view, Take a picture, Character card) is the web
+// app's three.js maker and isn't drawn here yet: those tabs say so and offer the web app. The
+// character's saved picture stands in for the 3D view.
+
+import { Theme } from "../theme.slint";
+import { ScreenTitle, Hand, SmallText, LButton, LKind, Chip, Chips, Input, TextArea, XButton, Select } from "../components/learning.slint";
+import { ScrollView } from "std-widgets.slint";
+import { ShellStore } from "../shell-store.slint";
+import { OcStore } from "oc-store.slint";
+import { MkLabel, Thumb, CreditTag, WrotePill } from "oc-bits.slint";
+
+/// A field's label in capitals, with who wrote it.
+component FieldLabel inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> field;
+    spacing: 8px;
+    alignment: start;
+    Text { text: root.text; font-family: Theme.sans; font-size: 14px; font-weight: 900; color: Theme.text-3; vertical-alignment: center; accessible-role: none; }
+    if root.field != "": CreditTag { words: OcStore.credit(root.field, OcStore.rev); kind: OcStore.credit-kind(root.field, OcStore.rev); y: (parent.height - self.height) / 2; }
+}
+
+/// One line: label, credit, input (`text` in Story's `text(...)`).
+component LineField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> field;
+    in property <bool> credited;
+    in property <string> placeholder;
+    in property <int> max;
+    in-out property <string> text;
+    spacing: 6px;
+    horizontal-stretch: 1;
+    FieldLabel { text: root.label; field: root.credited ? root.field : ""; }
+    Input { placeholder: root.placeholder; text <=> root.text; max-length: root.max; edited(t) => { OcStore.edited(root.field, t); } }
+}
+
+/// Several lines (`long(...)` and the backstory).
+component LongField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> field;
+    in property <string> placeholder;
+    in property <length> box-height: 90px;
+    in-out property <string> text;
+    spacing: 6px;
+    FieldLabel { text: root.label; field: root.field; }
+    TextArea { placeholder: root.placeholder; label: root.label; text <=> root.text; min-lines-height: root.box-height; }
+    changed text => { OcStore.edited(root.field, root.text); }
+}
+
+component StoryTab inherits VerticalLayout {
+    spacing: 14px;
+    HorizontalLayout {
+        spacing: 20px;
+        LineField { label: @tr("PRONOUNS"); field: "pronouns"; max: 40; placeholder: @tr("she/her, he/him, they/them…"); text <=> OcStore.pronouns; }
+        LineField { label: @tr("AGE"); field: "age"; max: 40; placeholder: @tr("14, or 300 for a forest spirit"); text <=> OcStore.age; }
+    }
+    HorizontalLayout {
+        spacing: 20px;
+        LineField { label: @tr("SPECIES OR KIND"); field: "species"; credited: true; max: 60; placeholder: OcStore.species-guess; text <=> OcStore.species; }
+        LineField { label: @tr("CATCHPHRASE"); field: "catchphrase"; credited: true; max: 80; placeholder: @tr("Something they always say"); text <=> OcStore.catchphrase; }
+    }
+    HorizontalLayout {
+        spacing: 20px;
+        LineField { label: @tr("LIKES"); field: "likes"; credited: true; max: 300; placeholder: @tr("rainy days, drawing, ramen"); text <=> OcStore.likes; }
+        LineField { label: @tr("DISLIKES"); field: "dislikes"; credited: true; max: 300; placeholder: @tr("loud noises, mornings"); text <=> OcStore.dislikes; }
+    }
+    MkLabel { text: @tr("PERSONALITY"); }
+    Chips {
+        accessible-role: list;
+        accessible-label: @tr("Personality");
+        for t[i] in OcStore.traits: Chip { text: t; on: OcStore.traits-on[i]; clicked => { OcStore.toggle-trait(i); } }
+    }
+    LongField { label: @tr("BACKSTORY"); field: "backstory"; box-height: 140px; placeholder: @tr("Where do they come from? What happened to them? What do they want?"); text <=> OcStore.backstory; }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        LButton { kind: LKind.ghost; enabled: !OcStore.writing; text: OcStore.writing ? @tr("Writing…") : "✦ " + @tr("Help me write it with {}", OcStore.pip-name); label: @tr("Help me write it with {}", OcStore.pip-name); clicked => { OcStore.help-write(); } }
+        if OcStore.can-put-back && !OcStore.writing: LButton { kind: LKind.ghost; text: @tr("Put back what I had"); clicked => { OcStore.put-back(); } }
+        SmallText { text: @tr("{} suggests, you edit. It keeps stories kind.", OcStore.pip-name); vertical-alignment: center; horizontal-stretch: 1; }
+    }
+    LongField { label: @tr("POWERS OR TALENTS"); field: "powers"; placeholder: @tr("What can they do?"); text <=> OcStore.powers; }
+    LongField { label: @tr("PERSONALITY, IN YOUR WORDS"); field: "personality"; placeholder: @tr("What are they like?"); text <=> OcStore.personality; }
+    LongField { label: @tr("LOOK NOTES"); field: "look"; placeholder: @tr("Anything about how they look that the 3D parts can’t show"); text <=> OcStore.look; }
+    LineField { label: @tr("THEME SONG"); field: "themeSong"; credited: true; max: 200; placeholder: @tr("An idea, or a song you love"); text <=> OcStore.theme-song; }
+    MkLabel { text: @tr("PALETTE"); }
+    Chips {
+        spacing: 10px;
+        for c[i] in OcStore.palette: HorizontalLayout {
+            spacing: 4px;
+            Rectangle { width: 44px; height: 44px; border-radius: 10px; background: OcStore.swatch(hx.text); border-width: 1px; border-color: Theme.line; }
+            hx := Input { width: 120px; placeholder: "#D9A3E0"; text: c.hex; max-length: 7; edited(t) => { OcStore.palette-set(i, t); } }
+            XButton { label: @tr("Remove colour"); clicked => { OcStore.palette-remove(i); } }
+        }
+        if OcStore.palette.length < 6: LButton { kind: LKind.ghost; text: "+ " + @tr("colour"); label: @tr("Add a colour"); clicked => { OcStore.palette-add(); } }
+    }
+    MkLabel { text: @tr("RELATIONSHIPS"); }
+    for r[i] in OcStore.rels: HorizontalLayout {
+        spacing: 6px;
+        Select { width: 150px; name: @tr("What they are"); options: OcStore.rel-kinds; index: r.kind; picked(k) => { OcStore.rel-kind(i, k); } }
+        Select { name: @tr("Of whom"); options: OcStore.rel-others; index: r.other; picked(k) => { OcStore.rel-other(i, k); } }
+        if !r.linked: Input { placeholder: @tr("who"); text: r.with; max-length: 40; edited(t) => { OcStore.rel-with(i, t); } }
+        XButton { label: @tr("Remove"); clicked => { OcStore.rel-remove(i); } }
+    }
+    if OcStore.rels.length < 12: HorizontalLayout { alignment: start; LButton { kind: LKind.ghost; text: "+ " + @tr("relationship"); label: @tr("Add a relationship"); clicked => { OcStore.rel-add(); } } }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Input { width: 64px; text <=> OcStore.icon; max-length: 4; placeholder: "⭐"; edited(t) => { OcStore.edited("icon", t); } }
+        SmallText { text: @tr("Their icon, for lists and the desk"); vertical-alignment: center; }
+    }
+    if OcStore.open-id > 0: HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        LButton { kind: LKind.ghost; text: @tr("Make something with {}", OcStore.name); clicked => { OcStore.make-with(); } }
+        LButton { kind: LKind.ghost; text: @tr("Delete"); clicked => { OcStore.delete(); } }
+    }
+}
+
+/// The question cards (Interview.tsx).
+component InterviewTab inherits VerticalLayout {
+    spacing: 12px;
+    if !OcStore.iv-ready: SmallText { text: OcStore.iv-err != "" ? OcStore.iv-err : "…"; }
+    if OcStore.iv-ready && OcStore.iv-done: Rectangle {
+        background: Theme.card-hi;
+        border-radius: 22px;
+        border-width: 1px; border-color: Theme.line;
+        VerticalLayout {
+            padding: 18px; spacing: 12px;
+            alignment: center;
+            Text { text: @tr("That’s every question!"); font-family: Theme.serif; font-size: 20px; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
+            SmallText { text: @tr("Read it all on the Sheet, change anything you like in Story, then save."); horizontal-alignment: center; }
+            HorizontalLayout { alignment: center; WrotePill { text: OcStore.wrote; } }
+            HorizontalLayout {
+                alignment: center; spacing: 10px;
+                LButton { kind: LKind.ghost; text: @tr("Start again from the top"); clicked => { OcStore.iv-restart(); } }
+                LButton { text: @tr("See the sheet"); clicked => { OcStore.pick-tab("sheet"); } }
+            }
+        }
+    }
+    if OcStore.iv-ready && !OcStore.iv-done: HorizontalLayout {
+        MkLabel { text: @tr("QUESTION {} OF {}", OcStore.iv-index + 1, OcStore.iv-count); vertical-alignment: center; horizontal-stretch: 1; }
+        WrotePill { text: OcStore.wrote; }
+    }
+    if OcStore.iv-ready && !OcStore.iv-done: Rectangle {
+        background: Theme.card-hi;
+        border-radius: 22px;
+        border-width: 1px; border-color: Theme.line;
+        drop-shadow-blur: 24px; drop-shadow-offset-y: 10px; drop-shadow-color: #00000040;
+        accessible-role: groupbox;
+        accessible-label: OcStore.iv-ask;
+        VerticalLayout {
+            padding: 18px; spacing: 12px;
+            Text { text: OcStore.iv-ask; font-family: Theme.serif; font-size: 20px; font-weight: 600; color: Theme.text; wrap: word-wrap; accessible-live-region: polite; }
+            Chips {
+                accessible-role: list;
+                accessible-label: @tr("Ideas");
+                for idea in OcStore.iv-ideas: Chip { text: idea; on: OcStore.ghost == idea; clicked => { OcStore.iv-pick(idea); } }
+                if OcStore.iv-ideas.length == 0: Chip { enabled: !OcStore.iv-busy; text: OcStore.iv-busy ? @tr("Thinking…") : "✦ " + @tr("3 ideas from {}", OcStore.pip-name); label: @tr("3 ideas from {}", OcStore.pip-name); clicked => { OcStore.iv-ask-ideas(); } }
+                Chip { text: "✎ " + @tr("My own idea"); label: @tr("My own idea"); clicked => { OcStore.iv-own(); } }
+            }
+            Rectangle {
+                TextArea {
+                    placeholder: OcStore.ghost != "" && OcStore.iv-value == "" ? "" : @tr("For example: {}", OcStore.iv-hint);
+                    label: OcStore.iv-ask;
+                    min-lines-height: OcStore.iv-long ? 130px : 90px;
+                    text <=> OcStore.iv-value;
+                    changed text => { OcStore.iv-type(self.text); }
+                }
+                if OcStore.ghost != "" && OcStore.iv-value == "": Text {
+                    x: 16px; y: 12px; width: parent.width - 32px;
+                    text: OcStore.ghost; font-family: Theme.sans; font-size: 16px; font-italic: true; color: Theme.faint; wrap: word-wrap;
+                    accessible-role: none;
+                }
+            }
+            if OcStore.ghost != "": Rectangle {
+                border-radius: 16px; border-width: 1px; border-color: Theme.line;
+                VerticalLayout {
+                    padding: 10px; padding-left: 12px; spacing: 8px;
+                    SmallText { text: OcStore.iv-value != "" ? @tr("{}’s idea: “{}”", OcStore.pip-name, OcStore.ghost) : @tr("{}’s idea, in grey. It’s only yours if you take it.", OcStore.pip-name); }
+                    HorizontalLayout {
+                        alignment: start; spacing: 10px;
+                        LButton { text: OcStore.iv-value != "" ? @tr("Swap it in") : @tr("Use it"); clicked => { OcStore.iv-take(false); } }
+                        LButton { kind: LKind.ghost; text: @tr("Use it and change it"); clicked => { OcStore.iv-take(true); } }
+                        LButton { kind: LKind.ghost; text: @tr("No thanks"); clicked => { OcStore.iv-no-thanks(); } }
+                    }
+                }
+            }
+            if OcStore.iv-err != "": SmallText { warn: true; text: OcStore.iv-err; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: assertive; }
+            HorizontalLayout {
+                LButton { kind: LKind.ghost; enabled: OcStore.iv-index > 0; text: "← " + @tr("Back"); label: @tr("Back"); clicked => { OcStore.iv-go(OcStore.iv-index - 1); } }
+                Rectangle { horizontal-stretch: 1; }
+                LButton { kind: LKind.ghost; text: OcStore.tlen(OcStore.iv-value) > 0 ? @tr("Next") : @tr("Skip"); clicked => { OcStore.iv-go(OcStore.iv-index + 1); } }
+            }
+        }
+    }
+    SmallText { text: @tr("{} only suggests. You choose, and you can change every word. Friendships, rivalries and adventures: yes. Romance: not here.", OcStore.pip-name); }
+}
+
+/// .oc-sh-sec: a section of the sheet.
+component Sec inherits Rectangle {
+    in property <string> title;
+    in property <string> credit-words;
+    in property <string> credit-kind;
+    horizontal-stretch: 1;
+    min-width: 0;
+    border-radius: 16px;
+    background: Theme.card-2;
+    border-width: 1px; border-color: Theme.line-soft;
+    accessible-role: groupbox;
+    accessible-label: title;
+    VerticalLayout {
+        padding-left: 14px; padding-right: 14px; padding-top: 12px; padding-bottom: 12px; spacing: 8px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 8px; alignment: start;
+            Text { text: root.title.to-uppercase(); font-family: Theme.sans; font-size: 12px; font-weight: 900; letter-spacing: 1px; color: Theme.faint; vertical-alignment: center; }
+            if root.credit-words != "": CreditTag { words: root.credit-words; kind: root.credit-kind; }
+        }
+        @children
+    }
+}
+
+component Body inherits Text {
+    font-family: Theme.sans; font-size: 15px; color: Theme.text; wrap: word-wrap;
+}
+
+component SheetDoc inherits Rectangle {
+    border-radius: 22px;
+    background: Theme.hearth;
+    border-width: 1px; border-color: Theme.line;
+    accessible-role: groupbox;
+    accessible-label: @tr("{}’s character sheet", OcStore.sh-name);
+    VerticalLayout {
+        padding: 18px; spacing: 14px;
+        HorizontalLayout {
+            spacing: 14px;
+            Thumb { size: 96px; picture: OcStore.thumb; has-picture: OcStore.has-thumb; icon: OcStore.icon; ring: true; y: (parent.height - self.height) / 2; }
+            VerticalLayout {
+                alignment: center; spacing: 2px;
+                MkLabel { text: @tr("CHARACTER SHEET"); }
+                Text { text: OcStore.sh-name; font-family: Theme.serif; font-size: 28px; font-weight: 600; color: Theme.text; wrap: word-wrap; }
+                if OcStore.sh-kind != "": Text { text: OcStore.sh-kind; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.muted; wrap: word-wrap; }
+                if OcStore.sh-quote != "": Text { text: "“" + OcStore.sh-quote + "”"; font-family: Theme.sans; font-italic: true; font-size: 20px; color: Theme.lilac-soft; wrap: word-wrap; }
+            }
+        }
+        // Kept for the 3D export (front, side and back, and a row of faces).
+        Rectangle {
+            border-radius: 16px; border-width: 2px; border-color: Theme.line;
+            accessible-role: groupbox;
+            accessible-label: @tr("Turnaround and expressions (coming soon)");
+            VerticalLayout {
+                padding: 12px; spacing: 8px;
+                MkLabel { text: @tr("TURNAROUND AND EXPRESSIONS"); }
+                HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    for v in [@tr("front"), @tr("side"), @tr("back")]: Rectangle {
+                        width: 76px; height: 100px; border-radius: 10px; border-width: 1px; border-color: Theme.line-soft; background: #ffffff08;
+                        Text { y: parent.height - 18px; text: v; font-family: Theme.sans; font-size: 11px; font-weight: 800; color: Theme.faint; accessible-role: none; }
+                    }
+                    for v in [@tr("happy"), @tr("cross"), @tr("surprised"), @tr("sleepy")]: Rectangle {
+                        width: 60px; height: 60px; y: 20px; border-radius: 30px; border-width: 1px; border-color: Theme.line-soft; background: #ffffff08;
+                        Text { text: v; font-family: Theme.sans; font-size: 11px; font-weight: 800; color: Theme.faint; accessible-role: none; }
+                    }
+                }
+                SmallText { text: @tr("Coming soon: views from every side and a row of faces, from their 3D look."); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Sec {
+                title: @tr("Traits");
+                if OcStore.sh-traits.length == 0: SmallText { text: @tr("None picked yet."); }
+                Chips {
+                    spacing: 6px;
+                    for t in OcStore.sh-traits: Rectangle {
+                        height: 26px; width: tt.preferred-width + 20px; border-radius: 13px; background: #e7b4ee24;
+                        tt := Text { text: t; font-family: Theme.sans; font-size: 13px; font-weight: 800; color: Theme.lilac-soft; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+            }
+            Sec {
+                title: @tr("Palette");
+                if OcStore.sh-palette.length == 0: SmallText { text: @tr("No colours yet."); }
+                Chips {
+                    spacing: 10px;
+                    for c in OcStore.sh-palette: VerticalLayout {
+                        spacing: 4px;
+                        HorizontalLayout { alignment: center; Rectangle { width: 40px; height: 40px; border-radius: 20px; background: c.colour; border-width: 2px; border-color: #ffffff26; } }
+                        Text { text: c.hex; font-family: Theme.sans; font-size: 11px; font-weight: 800; color: Theme.muted; horizontal-alignment: center; }
+                    }
+                }
+            }
+        }
+        Sec {
+            title: @tr("About them");
+            for r in OcStore.sh-rows: VerticalLayout {
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    Text { text: r.label; font-family: Theme.sans; font-size: 12px; font-weight: 900; color: Theme.text-3; vertical-alignment: center; }
+                    if r.credit != "": CreditTag { words: r.credit; kind: r.kind; }
+                }
+                Body { text: r.value; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Sec {
+                title: @tr("Relationships");
+                if OcStore.sh-rels.length == 0: SmallText { text: @tr("No one yet."); }
+                for r in OcStore.sh-rels: Body { text: "• " + r.kind + " " + @tr("of") + " " + r.who + (r.note != "" ? " · " + r.note : ""); }
+            }
+            Sec {
+                title: @tr("Story hooks");
+                if OcStore.sh-hooks.length == 0: SmallText { text: @tr("No story hooks yet."); }
+                for h in OcStore.sh-hooks: Body { text: "• " + h.title + (h.pitch != "" ? " · " + h.pitch : ""); }
+            }
+        }
+        if OcStore.sh-backstory != "": Sec {
+            title: @tr("Backstory");
+            credit-words: OcStore.credit("backstory", OcStore.rev);
+            credit-kind: OcStore.credit-kind("backstory", OcStore.rev);
+            Body { text: OcStore.sh-backstory; }
+        }
+        HorizontalLayout {
+            Text { text: @tr("Made in the Kith OC workshop"); font-family: Theme.sans; font-size: 12px; font-weight: 800; color: Theme.faint; vertical-alignment: center; horizontal-stretch: 1; }
+            WrotePill { text: OcStore.wrote; }
+        }
+    }
+}
+
+component SheetTab inherits VerticalLayout {
+    spacing: 14px;
+    HorizontalLayout {
+        spacing: 10px; alignment: start;
+        LButton { kind: LKind.ghost; text: "📜 " + @tr("Print or save as PDF"); label: @tr("Print or save as PDF"); clicked => { OcStore.print(); } }
+        SmallText { text: @tr("Your name isn’t on it, and nor is anyone else’s real name."); vertical-alignment: center; }
+    }
+    if OcStore.print-msg != "": SmallText { text: OcStore.print-msg; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: polite; }
+    SheetDoc {}
+    if OcStore.open-id > 0: Sec {
+        title: @tr("Three story seeds for {}", OcStore.name);
+        if OcStore.seeds.length == 0: SmallText { text: @tr("{} suggests three ideas for a story starring {}. You write it.", OcStore.pip-name, OcStore.name); }
+        for s[i] in OcStore.seeds: Rectangle {
+            border-radius: 14px; background: #ffffff08; border-width: 1px; border-color: Theme.line-soft;
+            VerticalLayout {
+                padding: 12px; spacing: 6px;
+                Text { text: s.title; font-family: Theme.serif; font-size: 17px; font-weight: 600; color: Theme.text; wrap: word-wrap; }
+                Text { text: s.pitch; font-family: Theme.sans; font-size: 14px; color: Theme.text-3; wrap: word-wrap; }
+                HorizontalLayout {
+                    alignment: start; spacing: 10px;
+                    LButton { text: @tr("Write this story"); clicked => { OcStore.write-story(i); } }
+                    LButton { kind: LKind.ghost; enabled: !s.kept && OcStore.hook-count < 3; text: s.kept ? @tr("On the sheet") : @tr("Keep on the sheet"); clicked => { OcStore.keep-seed(i); } }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: start; spacing: 10px;
+            LButton { kind: LKind.ghost; enabled: !OcStore.seeds-busy; text: "✦ " + (OcStore.seeds-busy ? @tr("Thinking…") : OcStore.seeds.length > 0 ? @tr("Three more") : @tr("Three story seeds")); label: OcStore.seeds.length > 0 ? @tr("Three more") : @tr("Three story seeds"); clicked => { OcStore.ask-seeds(); } }
+            if OcStore.hook-count > 0: LButton { kind: LKind.ghost; text: @tr("Clear the story hooks"); clicked => { OcStore.clear-hooks(); } }
+        }
+        if OcStore.seeds-msg != "": SmallText { warn: true; text: OcStore.seeds-msg; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: assertive; }
+    }
+    if OcStore.open-id > 0: Sec {
+        title: @tr("Moodboard");
+        if OcStore.has-moodboard: Image {
+            source: OcStore.moodboard;
+            width: parent.width - 28px;
+            height: self.width * 0.75;
+            image-fit: contain;
+            accessible-role: image;
+            accessible-label: @tr("{}’s moodboard: their palette, traits and theme song", OcStore.name);
+        }
+        SmallText { text: @tr("Made from their palette, traits, icon and theme song: change those and save, and it changes too.") + (OcStore.saved ? "" : " " + @tr("Save first to see your latest changes here.")); }
+        HorizontalLayout { alignment: start; LButton { kind: LKind.ghost; enabled: !OcStore.mood-busy; text: "🖥 " + (OcStore.mood-busy ? @tr("Saving…") : @tr("Put it on the desk")); label: @tr("Put it on the desk"); clicked => { OcStore.keep-moodboard(); } } }
+        if OcStore.mood-msg != "": SmallText { text: OcStore.mood-msg; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: polite; }
+    }
+    if OcStore.open-id > 0 && OcStore.history-loaded: Sec {
+        title: @tr("Version history");
+        SmallText { text: @tr("The last 20 saves of {}. Putting one back saves it as the newest, so you can always change your mind.", OcStore.name); }
+        if !OcStore.saved: SmallText { warn: true; text: @tr("You have changes that aren’t saved: putting a version back replaces them."); }
+        for v in OcStore.versions: Rectangle {
+            min-height: 44px;
+            border-radius: 12px; background: #ffffff08;
+            HorizontalLayout {
+                padding-left: 10px; padding-right: 4px; padding-top: 4px; padding-bottom: 4px; spacing: 8px;
+                Text { width: 92px; text: v.when; font-family: Theme.sans; font-size: 12.5px; font-weight: 900; color: Theme.lilac-soft; vertical-alignment: center; }
+                Text { text: v.what; font-family: Theme.sans; font-size: 13px; color: Theme.text-3; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                if v.restore: LButton { kind: LKind.ghost; text: @tr("Restore"); label: @tr("Restore the version from {}", v.when); clicked => { OcStore.restore(v.id); } }
+            }
+        }
+    }
+}
+
+/// Describe, Look and Mood belong to the 3D maker, which is the web app's for now.
+component ThreeDTab inherits VerticalLayout {
+    spacing: 12px;
+    alignment: start;
+    if OcStore.tab == "look": LineField { label: @tr("CHARACTER NAME"); field: "name"; max: 40; placeholder: ""; text <=> OcStore.name; }
+    SmallText { text: @tr("Their 3D look is made in the web app for now: describing them, picking their parts and their mood. Their story, interview and sheet are all here."); }
+    HorizontalLayout { alignment: start; LButton { kind: LKind.ghost; text: @tr("Open in the web app"); clicked => { ShellStore.open-web("oc"); } } }
+}
+
+/// Their picture where the web shows the live 3D view, with what they say and their look in words.
+component Stage inherits Rectangle {
+    border-radius: 22px;
+    background: @radial-gradient(circle, #3a2540 0%, #24182a 100%);
+    border-width: 1px; border-color: Theme.line;
+    clip: true;
+    accessible-role: image;
+    accessible-label: @tr("{}’s picture", OcStore.title);
+    if OcStore.say != "": Rectangle {
+        y: 110px;
+        x: (parent.width - self.width) / 2;
+        width: st.preferred-width + 32px; height: 52px;
+        border-radius: 16px; background: #140c12e6;
+        st := Text { text: OcStore.say; font-family: Theme.sans; font-size: 16px; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: polite; }
+    }
+    Thumb {
+        size: OcStore.has-thumb ? min(300px, parent.width - 80px) : 160px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        picture: OcStore.thumb; has-picture: OcStore.has-thumb; icon: OcStore.icon;
+    }
+    VerticalLayout {
+        y: parent.height - self.preferred-height - 20px;
+        x: 32px; width: parent.width - 64px;
+        spacing: 4px;
+        Text { text: OcStore.title; font-family: Theme.serif; font-size: 40px; font-weight: 600; color: Theme.text; wrap: word-wrap; }
+        Text { text: OcStore.look-words; font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.lilac-soft; wrap: word-wrap; }
+    }
+}
+
+component Tab inherits Rectangle {
+    in property <string> id;
+    in property <string> text;
+    property <bool> on: OcStore.tab == id;
+    height: 56px;
+    horizontal-stretch: 1;
+    border-radius: 28px;
+    background: on ? @linear-gradient(90deg, #e7b4ee 0%, #f7a055 100%) : ta.has-hover ? Theme.card-hi : transparent;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selectable: true;
+    accessible-item-selected: on;
+    accessible-action-default => { OcStore.pick-tab(id); }
+    Text { text: root.text; font-family: Theme.sans; font-size: 16px; font-weight: 800; color: root.on ? Theme.ink : Theme.text-3; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); OcStore.pick-tab(root.id); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { OcStore.pick-tab(root.id); return accept; } reject } }
+    Rectangle { border-radius: 28px; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+}
+
+export component OcMaker inherits VerticalLayout {
+    padding-left: 36px; padding-right: 36px; padding-top: 36px; padding-bottom: 24px;
+    spacing: 14px;
+    VerticalLayout {
+        spacing: 2px;
+        ScreenTitle { text: @tr("OC workshop"); }
+        Hand { font-size: 22px; text: @tr("your characters in 3D, with their whole story. {} isn’t one of them.", OcStore.pip-name); }
+    }
+    HorizontalLayout { alignment: start; LButton { kind: LKind.ghost; small: false; text: "← " + @tr("My characters"); label: @tr("My characters"); clicked => { OcStore.back(); } } }
+    HorizontalLayout {
+        spacing: 28px;
+        vertical-stretch: 1;
+        Stage { horizontal-stretch: 1; min-width: 300px; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 16px;
+            accessible-role: groupbox;
+            accessible-label: @tr("{}’s details", OcStore.title);
+            Rectangle {
+                height: 70px;
+                border-radius: 35px;
+                background: Theme.card-2;
+                border-width: 1px; border-color: Theme.line-soft;
+                accessible-role: tab-list;
+                accessible-label: @tr("Character sections");
+                HorizontalLayout {
+                    padding: 7px; spacing: 4px;
+                    Tab { id: "interview"; text: @tr("Interview"); }
+                    Tab { id: "story"; text: @tr("Story"); }
+                    Tab { id: "sheet"; text: @tr("Sheet"); }
+                    Tab { id: "describe"; text: @tr("Describe"); }
+                    Tab { id: "look"; text: @tr("Look"); }
+                    Tab { id: "mood"; text: @tr("Mood"); }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: 22px;
+                background: Theme.card-2;
+                border-width: 1px; border-color: Theme.line-soft;
+                clip: true;
+                VerticalLayout {
+                    sv := ScrollView {
+                        vertical-stretch: 1;
+                        content-width: self.visible-width;
+                        VerticalLayout {
+                            width: sv.visible-width;
+                            padding: 32px; padding-top: 28px;
+                            if OcStore.tab == "story": StoryTab {}
+                            if OcStore.tab == "interview": InterviewTab {}
+                            if OcStore.tab == "sheet": SheetTab {}
+                            if OcStore.tab == "describe" || OcStore.tab == "look" || OcStore.tab == "mood": ThreeDTab {}
+                        }
+                    }
+                    if OcStore.err != "": HorizontalLayout {
+                        padding-left: 20px; padding-right: 20px; padding-top: 8px;
+                        Text {
+                            text: OcStore.err; font-family: Theme.sans; font-size: 12.5px; color: Theme.ember; wrap: word-wrap;
+                            accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: assertive;
+                        }
+                    }
+                    Rectangle {
+                        height: 1px; background: Theme.line-soft;
+                    }
+                    HorizontalLayout {
+                        padding: 16px; spacing: 14px;
+                        Text { text: OcStore.status; font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.faint; vertical-alignment: center; horizontal-stretch: 1; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: polite; }
+                        WrotePill { y: (parent.height - self.height) / 2; text: OcStore.wrote; }
+                        LButton { small: false; enabled: !OcStore.busy; text: OcStore.busy ? @tr("Saving…") : @tr("Save character"); clicked => { OcStore.save(); } }
+                    }
+                }
+            }
+        }
+    }
+}
