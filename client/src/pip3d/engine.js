@@ -278,7 +278,17 @@ function applyStyle(){
   if (s === "clay")   Object.assign(bodyMat, { roughness:.88, normalMap:noiseNormal, normalScale:new THREE.Vector2(.12,.12) });
   if (s === "plush")  Object.assign(bodyMat, { roughness:1, sheen:state.kind === "chibi" ? .4 : 1, sheenRoughness:.75, sheenColor:new THREE.Color("#FFE9F6"), normalMap:noiseNormal, normalScale:new THREE.Vector2(.45,.45) });
   bodyMat.needsUpdate = true;
+  // "Toon": the blob drawn the same way as the chibis (three-step purple-shifted shading, the rim
+  // light and an ink outline), so both kinds can share one look.
+  const toonBlob = s === "toon" && state.kind !== "chibi";
+  if (toonBlob) { toonBody ??= toonMat({ color: 0xffffff, gradientMap: toonRamp }); toonBody.map?.dispose(); toonBody.map = bodyMat.map; bodyMat.map = null; toonBody.needsUpdate = true; }
+  body.material = toonBlob ? toonBody : bodyMat;
+  if (toonBlob && !body.userData.ol) { withOutline(body, "thick"); body.userData.ol = body.children[body.children.length - 1]; }
+  if (body.userData.ol) body.userData.ol.visible = toonBlob;
 }
+let toonBody = null;
+/** What the blob's body (and its ears) is made of now. */
+const blobSkin = () => (state.style === "toon" && toonBody ? toonBody : bodyMat);
 const dark = new THREE.MeshPhysicalMaterial({ color:"#2A1C27", roughness:.25, clearcoat:1, clearcoatRoughness:.05 });
 const irisMat = new THREE.MeshPhysicalMaterial({ color:"#2A1C27", roughness:.25, clearcoat:1, clearcoatRoughness:.05 });
 const pupilMat = new THREE.MeshBasicMaterial({ color:"#1A1018" });
@@ -419,10 +429,28 @@ const tails = {};
 
 // ── ANIME CHIBI v2: cel shading, outlines, layered anime eyes, tapered hair locks, mitten hands, props ──
 const chibiRoot = new THREE.Group(); chibiRoot.visible = false; root.add(chibiRoot);
-const toonRamp = (() => { const d = new Uint8Array([120, 120, 200, 255]); const t = new THREE.DataTexture(d, 4, 1, THREE.RedFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
-const toon = (color) => new THREE.MeshToonMaterial({ color, gradientMap: toonRamp });
-const skinRamp = (() => { const d = new Uint8Array([228, 228, 246, 255]); const t = new THREE.DataTexture(d, 4, 1, THREE.RedFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
-const skinToon = (color) => new THREE.MeshToonMaterial({ color, gradientMap: skinRamp });
+// Toon shading in three steps, the shadows hue-shifted towards purple (the way anime paints them)
+// rather than just darker; skin gets a softer, warmer ramp. The ramps are colours, so the toon
+// shader reads all three channels (toonMat), and a soft fresnel rim lights the edges.
+const ramp = (steps) => { const d = new Uint8Array(steps.flat().flatMap((v, i) => (i % 3 === 2 ? [v, 255] : [v]))); const t = new THREE.DataTexture(d, steps.length, 1, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
+const toonRamp = ramp([[104, 88, 150], [104, 88, 150], [196, 180, 222], [255, 252, 250]]);
+const skinRamp = ramp([[222, 186, 210], [222, 186, 210], [244, 228, 238], [255, 253, 250]]);
+const RIM = { color: new THREE.Color("#F6D2FF"), strength: .32, power: 3.2 };
+function toonMat(params) {
+  const m = new THREE.MeshToonMaterial(params);
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.rimColor = { value: RIM.color }; sh.uniforms.rimStrength = { value: RIM.strength };
+    sh.fragmentShader = sh.fragmentShader
+      .replace("texture2D( gradientMap, coord ).r", "texture2D( gradientMap, coord ).rgb")
+      .replace("#include <common>", "#include <common>\nuniform vec3 rimColor; uniform float rimStrength;")
+      .replace("#include <opaque_fragment>", `float kithRim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), ${RIM.power.toFixed(2)});\n outgoingLight += rimColor * kithRim * rimStrength * diffuseColor.rgb;\n#include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => "kith-toon";
+  return m;
+}
+const toon = (color) => toonMat({ color, gradientMap: toonRamp });
+const skinToon = (color) => toonMat({ color, gradientMap: skinRamp });
+
 const lighten = (hex, k) => { const c = new THREE.Color(hex); c.lerp(new THREE.Color("#ffffff"), k); return c; };
 const darken = (hex, k) => { const c = new THREE.Color(hex); c.lerp(new THREE.Color("#140a12"), k); return c; };
 function outlineMaterial(width, color = "#2A1C27") {
@@ -437,7 +465,7 @@ function withOutline(mesh, kind = "mid", color) {
 }
 // Shared materials for merged parts (merge.js): one per toon ramp, and one outline.
 const merged = { outline: mergedOutlineMaterial(), byRamp: new Map(), keep: new Set() };
-merged.toon = (ramp) => { if (!merged.byRamp.has(ramp)) { const m = new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: ramp }); merged.byRamp.set(ramp, m); merged.keep.add(m); } return merged.byRamp.get(ramp); };
+merged.toon = (ramp) => { if (!merged.byRamp.has(ramp)) { const m = toonMat({ color: 0xffffff, vertexColors: true, gradientMap: ramp }); merged.byRamp.set(ramp, m); merged.keep.add(m); } return merged.byRamp.get(ramp); };
 merged.keep.add(merged.outline);
 const sph = (theta, a, r = 1) => new THREE.Vector3(Math.sin(theta) * Math.sin(a) * r, Math.cos(theta) * r, Math.sin(theta) * Math.cos(a) * r);
 
@@ -622,8 +650,12 @@ function hairLockGeo(points, rMax, flat, center, offset, ring = true, seg = 30, 
     for (let j = 0; j < radial; j++) { const a = j / radial * Math.PI * 2, cx = Math.cos(a) * r, cy = Math.sin(a) * r * flat;
       pos.push(P.x + S.x * cx + Ov.x * cy, P.y + S.y * cx + Ov.y * cy, P.z + S.z * cx + Ov.z * cy);
       let k = .78 + .22 * Math.min(1, t / .35) + .05 * t;
-      if (ring && Math.sin(a) > -.2) { const band = .5 + .04 * Math.sin(ang * 13); const d = Math.abs(W.y - band); if (d < .05) k = 1.55; else if (d < .075) k = 1.22; }
-      col.push(k, k, k); }
+      // the "angel ring": a shine band round the crown, scalloped lock by lock, brightest in its
+      // middle and tinted cool lilac (it rides in the vertex colours, so it survives the merge)
+      let tint = 0;
+      if (ring && Math.sin(a) > -.2) { const band = .5 + .04 * Math.sin(ang * 13); const d = Math.abs(W.y - band); if (d < .04) { k = 1.62; tint = 1; } else if (d < .075) { k = 1.26; tint = .5; } }
+      col.push(k * (1 - .05 * tint), k * (1 - .03 * tint), k * (1 + .06 * tint)); }
+
   }
   for (let i = 0; i < seg; i++) for (let j = 0; j < radial; j++) { const a = i * radial + j, b = i * radial + (j + 1) % radial, c = a + radial, d = b + radial; idx.push(a, c, b, b, c, d); }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
@@ -739,8 +771,8 @@ function buildChibi() {
   const O = new THREE.Vector3(0, .05, 0);
   const style = state.hairStyle;
   let hs = 11 + style.length; const rnd = () => (hs = (hs * 16807) % 2147483647) / 2147483647; const jit = (k) => (rnd() - .5) * k;
-  const hairToon = new THREE.MeshToonMaterial({ color: hairHex, gradientMap: toonRamp, vertexColors: true });
-  const innerToon = new THREE.MeshToonMaterial({ color: darken(hairHex, .3), gradientMap: toonRamp, vertexColors: true });
+  const hairToon = toonMat({ color: hairHex, gradientMap: toonRamp, vertexColors: true });
+  const innerToon = toonMat({ color: darken(hairHex, .3), gradientMap: toonRamp, vertexColors: true });
   const locks = [];
   // Locks sway in a few groups (fringe and sides, the back, each tail), so each group can be merged
   // into one mesh; stiff locks (crown, buns, braids, coils) don't sway and merge with the head.
@@ -827,7 +859,7 @@ function buildChibi() {
     sh.bezierCurveTo(-w * 1.05, h * .45, tipX - w * .35 - round, h * .9, tipX - round * .5, h); if (round) sh.quadraticCurveTo(tipX, h + round * .6, tipX + round * .5, h);
     sh.bezierCurveTo(tipX + w * .35 + round, h * .9, w * 1.05, h * .45, w, 0); sh.quadraticCurveTo(0, -w * .25, -w, 0); return sh; };
   const earMesh = (shape, depth, mat, ol = "mid", olc) => { const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelSize: depth * .45, bevelThickness: depth * .45, bevelSegments: 4, curveSegments: 24 }); g.translate(0, 0, -depth / 2); const m = new THREE.Mesh(g, mat); if (ol) withOutline(m, ol, olc); return m; };
-  const furInner = new THREE.MeshToonMaterial({ color: e === "fox" ? "#FFF6EE" : lighten(hairHex, .55), gradientMap: toonRamp, vertexColors: true });
+  const furInner = toonMat({ color: e === "fox" ? "#FFF6EE" : lighten(hairHex, .55), gradientMap: toonRamp, vertexColors: true });
   if (e !== "none") for (const sx of [-1, 1]) {
     const ear = new THREE.Group(); ears.add(ear); ear.userData.sx = sx; ear.userData.anim = true;
     const spec = { fox: [.33, .9, 0, 0, .14], wolf: [.33, .78, 0, .02, .14], cat: [.32, .58, 0, .07, .13], bunny: [.2, 1.3, sx * .05, .14, .12], bear: [.27, .38, 0, .22, .13] }[e];
@@ -848,8 +880,8 @@ function buildChibi() {
   // tail: a fluffy bundle of fur locks from a tuft on the lower back (fox plume with a white tip, bushy wolf, slim cat, bunny puff)
   let tail = null;
   if (e !== "none") { tail = new THREE.Group(); tail.position.set(0, -.27, -.17); tail.userData.anim = true; body.add(tail);
-    const furToon = new THREE.MeshToonMaterial({ color: hairHex, gradientMap: toonRamp, vertexColors: true });
-    const tipToon = new THREE.MeshToonMaterial({ color: "#FFF6EE", gradientMap: toonRamp, vertexColors: true });
+    const furToon = toonMat({ color: hairHex, gradientMap: toonRamp, vertexColors: true });
+    const tipToon = toonMat({ color: "#FFF6EE", gradientMap: toonRamp, vertexColors: true });
     const Z = new THREE.Vector3();
     const fur = (pts, r, mat = furToon, flat = .75) => { const m = new THREE.Mesh(hairLockGeo(pts.map(p => new THREE.Vector3(...p)), r, flat, new THREE.Vector3(0, .1, .1), Z, false, 26, 12), mat); withOutline(m, "thin", hairOutline); tail.add(m); return m; };
     if (e === "fox" || e === "wolf") {
@@ -858,7 +890,7 @@ function buildChibi() {
       for (const [dx, dy, dz, r] of [[0, 0, 0, .17], [.03, .03, .02, .14], [-.03, .02, -.02, .14], [.0, -.03, .03, .13]])
         fur(spine.map(([x, y, z], i) => [x + dx * i * .5, y + dy * i * .5, z + dz * i * .5]), r * big);
       if (e === "fox") fur([[.24, rise * .62, -.42], [.27, rise * .86, -.41], [.28, rise * 1.12, -.38]], .13, tipToon, .8);
-      else fur([[.25, rise * .75, -.41], [.27, rise * .95, -.4], [.27, rise * 1.1, -.38]], .1, new THREE.MeshToonMaterial({ color: darken(hairHex, .3), gradientMap: toonRamp, vertexColors: true }), .8);
+      else fur([[.25, rise * .75, -.41], [.27, rise * .95, -.4], [.27, rise * 1.1, -.38]], .1, toonMat({ color: darken(hairHex, .3), gradientMap: toonRamp, vertexColors: true }), .8);
       for (const s2 of [-1, 1]) fur([[0, .02, 0], [s2 * .05, .03, -.06], [s2 * .07, .0, -.1]], .06);  // base tuft
     }
     if (e === "cat") { fur([[0, 0, 0], [.04, -.08, -.15], [.12, .05, -.28], [.06, .3, -.33], [.13, .45, -.3], [.2, .48, -.24]], .055, furToon, .9); }
@@ -1192,7 +1224,7 @@ function apply() {
   longHair.visible = state.hairStyle === "long"; twin.visible = state.hairStyle === "twin"; bob.visible = state.hairStyle === "bob";
   for (const k in tails) tails[k].visible = isChibi && state.ears === k;
   parts.scarf.position.y = isChibi ? -.18 : 0;
-  for (const e of ["wolf", "fox", "cat", "bunny", "bear"]) { parts[e].visible = state.ears === e; parts[e].traverse(o => { if (o.isMesh && o.material !== pinkInner) o.material = isChibi ? hairMat : bodyMat; }); }
+  for (const e of ["wolf", "fox", "cat", "bunny", "bear"]) { parts[e].visible = state.ears === e; parts[e].traverse(o => { if (o.isMesh && o.material !== pinkInner) o.material = isChibi ? hairMat : blobSkin(); }); }
   for (const w of ["beanie", "scarf", "glasses", "headphones"]) parts[w].visible = state.wear.has(w);
   S.relight(); S.reframe();
   invalidate();
@@ -1246,7 +1278,8 @@ function dispose() {
   S.scene.remove(root);
   const mats = new Set(), texs = new Set();
   root.traverse(o => { if (o.geometry) o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []; for (const m of ms) mats.add(m); });
-  for (const m of [bodyMat, dark, irisMat, pupilMat, hairMat, outfitMat, shoeMat, white, mouthMat, tongueMat, cheekMat, pinkInner, beanieMat, scarfMat, frameMat, lensMat, phoneMat, OL.thick, OL.mid, OL.thin, ...merged.keep]) mats.add(m);
+  for (const m of [bodyMat, ...(toonBody ? [toonBody] : []), dark,
+ irisMat, pupilMat, hairMat, outfitMat, shoeMat, white, mouthMat, tongueMat, cheekMat, pinkInner, beanieMat, scarfMat, frameMat, lensMat, phoneMat, OL.thick, OL.mid, OL.thin, ...merged.keep]) mats.add(m);
   for (const m of mats) { for (const k of ["map", "normalMap", "gradientMap"]) if (m[k]) texs.add(m[k]); m.dispose(); }
   for (const t of [noiseNormal, shadowTex, faceTex, toonRamp, skinRamp, ...texs]) t.dispose();
 }

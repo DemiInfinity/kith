@@ -16,7 +16,7 @@ export type MakerFor = "pip" | "oc";
 
 const LABEL = {
   kind: { blob: "Creature", chibi: "Anime chibi" },
-  style: { glossy: "Glossy toy", clay: "Soft clay", plush: "Plush" },
+  style: { glossy: "Glossy toy", clay: "Soft clay", plush: "Plush", toon: "Toon (like the chibis)" },
   pattern: { plain: "Plain", galaxy: "Galaxy", spots: "Spots", stripes: "Stripes" },
   ears: { none: "None", wolf: "Wolf", fox: "Fox", bunny: "Bunny", bear: "Bear", cat: "Cat" },
   wear: { beanie: "Beanie", scarf: "Scarf", glasses: "Glasses", headphones: "Headphones" },

@@ -14,7 +14,7 @@ import { checkOutputRules } from "../safety/rules.js";
 
 // Keep these lists in step with client/src/pip3d/look.ts.
 export const KINDS = ["blob", "chibi"] as const;
-export const STYLES = ["glossy", "clay", "plush"] as const;
+export const STYLES = ["glossy", "clay", "plush", "toon"] as const;
 export const PALETTES = ["pip", "mint", "sunset", "sky", "lemon", "snow", "galaxy"] as const;
 export const PATTERNS = ["plain", "galaxy", "spots", "stripes"] as const;
 export const EARS = ["none", "wolf", "fox", "bunny", "bear", "cat"] as const;
@@ -170,6 +170,7 @@ const LEX: Rule[] = [
   [/\blemon\b|\byellow\s+(fur|body|blob|creature)\b/, (s) => { s.palette = "lemon"; }, "lemon"],
   [/\b(shiny|glossy|toy|vinyl)\b/, (s) => { s.style = "glossy"; }, "glossy"], [/\b(clay|matte|squishy)\b/, (s) => { s.style = "clay"; }, "clay"],
   [/\b(plush|fluffy|soft|fuzzy|cuddly|felt)\b/, (s) => { s.style = "plush"; }, "plush"],
+  [/\b(toon|cel[- ]?shaded|cartoony?)\b/, (s) => { s.style = "toon"; }, "toon"],
   [/\b(dark|black|raven)\s+hair/, (s) => { s.hair = "dark"; }, "dark hair"], [/\b(brown|chestnut)\s+hair/, (s) => { s.hair = "brown"; }, "brown hair"],
   [/\b(blonde?|golden)\s+hair/, (s) => { s.hair = "blonde"; }, "blonde hair"], [/\b(orange|ginger)\s+hair/, (s) => { s.hair = "orange"; }, "orange hair"],
   [/\b(silver|white|grey|gray)\s+hair/, (s) => { s.hair = "silver"; }, "silver hair"], [/\bpink\s+hair/, (s) => { s.hair = "pink"; }, "pink hair"],

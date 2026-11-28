@@ -2,7 +2,7 @@
 // lists (server/src/pip/look.ts): anything not on them is refused, so keep the two in step.
 
 export const KINDS = ["blob", "chibi"] as const;
-export const STYLES = ["glossy", "clay", "plush"] as const;
+export const STYLES = ["glossy", "clay", "plush", "toon"] as const;
 export const PATTERNS = ["plain", "galaxy", "spots", "stripes"] as const;
 export const EARS = ["none", "wolf", "fox", "bunny", "bear", "cat"] as const;
 export const WEAR = ["beanie", "scarf", "glasses", "headphones"] as const;
@@ -106,7 +106,7 @@ export function describeLook(l: Look): string {
     const hair = l.hairStyle === "twin" ? "twin tails" : l.hairStyle === "curly" ? "curly hair" : `${l.hairStyle} hair`;
     return `Anime chibi · ${l.hair} ${hair} · ${l.ears === "none" ? "human" : `${l.ears} ears and tail`} · ${l.eyesC} eyes${wear}`;
   }
-  const finish = { glossy: "Glossy toy", clay: "Soft clay", plush: "Plush" }[l.style];
+  const finish = { glossy: "Glossy toy", clay: "Soft clay", plush: "Plush", toon: "Toon" }[l.style];
   const colour = l.pattern === "galaxy" ? "galaxy" : PALETTES[l.palette].name.toLowerCase() + (l.pattern === "plain" ? "" : ` ${l.pattern}`);
   return `${finish} · ${colour} · ${l.ears === "none" ? "no ears" : `${l.ears} ears`}${wear}`;
 }
