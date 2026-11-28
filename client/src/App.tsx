@@ -29,6 +29,7 @@ import { action, Toaster } from "./lib/action";
 import { WorrySheet } from "./components/WorrySheet";
 import { CallProvider, useCallActive } from "./components/CallBits";
 import { MiniCall } from "./components/MiniCall";
+import { GetAppBanner } from "./components/AppUpdates";
 import { CallSession } from "./lib/callSession";
 
 // The bigger screens load when they're first opened, so the chat starts quickly on a phone.
@@ -489,8 +490,8 @@ function Root() {
   if (err) return <CantReach text={err === OFFLINE_WORDS ? err : `Kith can’t reach home right now. ${err}`} retry={loadMe} />;
   if (me === null) return <div className="main" aria-busy="true" />;
   if (me === "signed-out") return <SignIn />;
-  if (me.role === "parent") return <Suspense fallback={<div className="main"><Loading /></div>}><Parent me={me} /></Suspense>;
-  return <ChildApp me={me} />;
+  if (me.role === "parent") return <><Suspense fallback={<div className="main"><Loading /></div>}><Parent me={me} /></Suspense><GetAppBanner app="parent" /></>;
+  return <><ChildApp me={me} /><GetAppBanner app="child" /></>;
 }
 
 export function App() {

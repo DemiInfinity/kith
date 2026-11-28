@@ -12,10 +12,11 @@
 # Both apps are signed ad hoc ("signingIdentity": "-" in tauri.conf.json), so the whole bundle is sealed and a
 # downloaded copy isn't called "damaged". Set APPLE_SIGNING_IDENTITY for a Developer ID build (docs/macos.md).
 #
-# Updates (docs/macos.md › Updates): when mac/kith.config.json has both updateUrl and updatePublicKey, the build also
-# makes the signed update archives (bundle.createUpdaterArtifacts), and needs TAURI_SIGNING_PRIVATE_KEY for that.
-# They're copied to mac/dist as Kith.app.tar.gz and Kith-Parent.app.tar.gz, each with its .sig; then
-# installer/update-manifest.py writes the latest.json files for a GitHub release.
+# Updates (docs/updates.md): when mac/kith.config.json has updatePublicKey, the build also makes the signed update
+# archives (bundle.createUpdaterArtifacts), and needs TAURI_SIGNING_PRIVATE_KEY for that. They're copied to mac/dist
+# as Kith.app.tar.gz and Kith-Parent.app.tar.gz, each with its .sig, plus Kith.update.tar and Kith-Parent.update.tar
+# (the archive and its .sig in one file, for the parent view's App updates upload). For a GitHub release instead,
+# installer/update-manifest.py writes the latest.json files.
 set -eu
 cd "$(dirname "$0")/src-tauri"
 out=../dist
@@ -42,10 +43,10 @@ else
   echo "Building universal apps (Apple silicon and Intel)."
 fi
 
-# The update switch: the same two settings that turn the updater on in the app (updater.rs).
+# The update switch: the same setting that turns the updater on in the app (updater.rs).
 setting() { plutil -extract "$1" raw -o - ../kith.config.json 2>/dev/null || true; }
 updates=no
-if [ -n "$(setting updateUrl)" ] && [ -n "$(setting updatePublicKey)" ]; then
+if [ -n "$(setting updatePublicKey)" ]; then
   if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
     echo "error: mac/kith.config.json turns updates on, so the update archives must be signed:" >&2
     echo "  set TAURI_SIGNING_PRIVATE_KEY (the key or its path) and TAURI_SIGNING_PRIVATE_KEY_PASSWORD (docs/macos.md › Updates)" >&2
@@ -62,6 +63,8 @@ copy_out() {
   if [ "$updates" = yes ]; then
     cp "$B/macos/$1.app.tar.gz" "$out/$2.app.tar.gz"
     cp "$B/macos/$1.app.tar.gz.sig" "$out/$2.app.tar.gz.sig"
+    # One file to upload: plain ustar, no macOS extras (._ files).
+    (cd "$out" && COPYFILE_DISABLE=1 tar --format ustar -cf "$2.update.tar" "$2.app.tar.gz" "$2.app.tar.gz.sig")
   fi
 }
 

@@ -27,6 +27,7 @@ import { registerGoogle } from "./routes-google.js";
 import { registerStudy } from "./routes-study.js";
 import { registerNative } from "./native.js";
 import { registerBriefing } from "./companion/briefing.js";
+import { registerUpdates } from "./routes-updates.js";
 
 // The Google Picker (choosing a doc to hand to Kith) loads from Google; only allowed when it's set up.
 // (With the shared Kith Connect helper, the Picker key comes from the helper.)
@@ -150,6 +151,7 @@ async function main() {
   registerStudy(app, { db, llm, safety, storage });
   registerNative(app, db);
   registerBriefing(app, db);
+  registerUpdates(app, db);
 
   web = await registerWeb(app, path.resolve(config.clientDir), (req) => Boolean(sessionFor(db, req.cookies?.kith_sid)), {
     publicSite: config.publicSite, publicUrl: config.publicUrl, csp: appCsp,

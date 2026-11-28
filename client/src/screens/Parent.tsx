@@ -10,6 +10,7 @@ import { isMacApp } from "../lib/native";
 import { parentStatusWords } from "../lib/worry";
 import { ParentHelp } from "./HelpCentre";
 import { AddConnector, isMcp, McpSettings, statusWords, type CatalogueEntry, type Connection, type ConnStatus, type TokenState } from "./ParentConnectors";
+import { AppUpdatesCard } from "../components/AppUpdates";
 
 // The desk is big (a whole little computer), so it loads the first time it's opened.
 const DeskComputer = lazy(() => import("./DeskComputer").then((m) => ({ default: m.DeskComputer })));
@@ -777,6 +778,7 @@ function SettingsForm({ initial, onSaved, onDirty, section = "settings", compani
       </section>
 
       <SessionsCard child={childName} />
+      <AppUpdatesCard />
         </>}
         {section === "connectors" && <>
         <div className="pintro">
