@@ -1,7 +1,7 @@
 import { Icon, IL } from "../components/Icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pip3D, prefersStill } from "../pip3d/Stage";
-import { api, OC_TRAITS, type Character, type Me, type Mood, type Sheet, type Turn } from "../api";
+import { api, OC_TRAITS, type Character, type Me, type Mood, type Sheet, type Turn, type WorldEntry } from "../api";
 import { ItemViewer, MakeSheet, useDesk } from "./Desk";
 import { action } from "../lib/action";
 import type { PipStage } from "../pip3d/engine";
@@ -10,6 +10,12 @@ import { ago, DescribePanel, fileName, LookPanel, MakerStage, MakerTabs, MoodPan
 import { characterCard } from "../pip3d/card";
 import { ensureThumb } from "../pip3d/thumbs";
 import { refreshCharacters } from "../lib/characters";
+import { CreditTag, Interview, YouWrote } from "./oc/Interview";
+import { SheetView } from "./oc/SheetView";
+import { History } from "./oc/History";
+import { Moodboard, StorySeeds } from "./oc/Extras";
+import { RelationshipWeb, Timeline, WorldMap } from "./oc/World";
+import type { CreditField } from "../lib/authorship";
 
 const EMPTY: Sheet = { name: "", icon: "⭐", look: "", personality: "", powers: "", backstory: "", likes: "", dislikes: "", palette: [], themeSong: "", relationships: [] };
 const REL = ["friend", "best friend", "rival", "family", "mentor", "teammate", "nemesis", "pet", "sidekick"];
@@ -27,7 +33,7 @@ function takePending(): number | null {
   return id;
 }
 
-type MakerTab = "story" | "describe" | "look" | "mood";
+type MakerTab = "interview" | "story" | "sheet" | "describe" | "look" | "mood";
 const thumbOk = (u?: string) => typeof u === "string" && u.startsWith("data:image/png;base64,");
 
 /** A round picture of a character: their saved thumbnail, or their icon until one is made. */
@@ -43,8 +49,8 @@ export const kindLine = (c: Character) =>
   [c.sheet.species || speciesGuess(normaliseLook(c.sheet.model ?? NEW_CHARACTER)), c.sheet.pronouns].filter(Boolean).join(" · ");
 
 /** One character in the 3D maker: Story, Describe, Look and Mood, then Save character. */
-function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
-  me: Me; initial: Character | null; onSaved: (c: Character) => void; onDeleted: () => void; onMake: (id: number) => void;
+function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake, go }: {
+  me: Me; initial: Character | null; all: Character[]; onSaved: (c: Character) => void; onDeleted: () => void; onMake: (id: number) => void; go: (to: string) => void;
 }) {
   const companion = me.profile.name;
   const [sheet, setSheet] = useState<Sheet>(() => ({ ...EMPTY, ...(initial?.sheet ?? {}) }));
@@ -60,6 +66,16 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
   const [writing, setWriting] = useState(false);
   const [before, setBefore] = useState<string | null>(null);
   const set = (patch: Partial<Sheet>) => { setSheet((s) => ({ ...s, ...patch })); setDirty(true); };
+  const replaceSheet = (s: Sheet) => { setSheet(s); setDirty(true); };
+  // A version put back from the history is already saved: the maker shows it as it is now.
+  const restored = (c: Character) => {
+    setSheet({ ...EMPTY, ...c.sheet });
+    setLookRaw(normaliseLook(c.sheet.model ?? { ...NEW_CHARACTER, name: c.sheet.name.slice(0, 20) }));
+    setBefore(null);
+    setDirty(false);
+    onSaved(c);
+    setSay(`Put back ${c.sheet.name} as they were.`);
+  };
   const setLook = (l: Look) => { setLookRaw(l); setDirty(true); };
   const title = sheet.name.trim() || "New character";
 
@@ -99,7 +115,9 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
         },
       });
       setBefore(was);
-      set({ backstory: r.text.slice(0, 1200) });
+      // The draft is the companion's idea: every word she changes after this counts as hers.
+      const text = r.text.slice(0, 1200);
+      setSheet((s) => ({ ...s, backstory: text, pipText: { ...(s.pipText ?? {}), backstory: text } })); setDirty(true);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -108,17 +126,19 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
   };
 
   const card = stage ? () => characterCard(stage, look, sheet.name, { ...sheet, traits: sheet.traits }) : undefined;
+  const credit = (k: string) => (["species", "catchphrase", "likes", "dislikes", "look", "personality", "powers"].includes(k) ? <> <CreditTag sheet={sheet} field={k as CreditField} companion={companion} /></> : null);
   const text = (k: "pronouns" | "age" | "species" | "catchphrase" | "likes" | "dislikes", label: string, max: number, placeholder: string) => (
-    <label className="field">{label}
+    <label className="field"><span>{label}{credit(k)}</span>
       <input className="input" value={(sheet[k] as string | undefined) ?? ""} maxLength={max} placeholder={placeholder} onChange={(e) => set({ [k]: e.target.value } as Partial<Sheet>)} />
     </label>
   );
   const long = (k: "look" | "personality" | "powers", label: string, placeholder: string) => (
-    <label className="field">{label}
+    <label className="field"><span>{label}{credit(k)}</span>
       <textarea className="textarea" value={sheet[k]} maxLength={400} placeholder={placeholder} onChange={(e) => set({ [k]: e.target.value } as Partial<Sheet>)} />
     </label>
   );
   const traits = sheet.traits ?? [];
+  const others = all.filter((c) => c.id !== initial?.id);
 
   return (
     <div className="maker">
@@ -127,7 +147,7 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
         menu={<SnapMenu stage={stage} name={sheet.name} fallbackName="character" card={card} />} />
       <section className="mk-panel" aria-label={`${title}’s details`}>
         <MakerTabs label="Character sections" tab={tab} setTab={setTab}
-          tabs={[["story", "Story"], ["describe", "Describe"], ["look", "Look"], ["mood", "Mood"]]} />
+          tabs={[["interview", "Interview"], ["story", "Story"], ["sheet", "Sheet"], ["describe", "Describe"], ["look", "Look"], ["mood", "Mood"]]} />
         <div className="mk-body" role="tabpanel">
           {tab === "story" && (
             <div className="mk-pane">
@@ -146,19 +166,19 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
                   return <button key={t} className={`chip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => set({ traits: on ? traits.filter((x) => x !== t) : [...traits, t] })}>{t}</button>;
                 })}
               </div>
-              <label className="field">BACKSTORY
+              <label className="field"><span>BACKSTORY <CreditTag sheet={sheet} field="backstory" companion={companion} /></span>
                 <textarea className="textarea" rows={6} value={sheet.backstory} maxLength={1200} placeholder="Where do they come from? What happened to them? What do they want?"
                   onChange={(e) => set({ backstory: e.target.value })} />
               </label>
               <div className="row" style={{ flexWrap: "wrap", alignItems: "center" }}>
                 <button className="btn ghost small" disabled={writing} onClick={helpWrite}><Icon name="sparkle" size={16} /> {writing ? "Writing…" : `Help me write it with ${companion}`}</button>
-                {before !== null && !writing && <button className="btn ghost small" onClick={() => { set({ backstory: before }); setBefore(null); }}>Put back what I had</button>}
+                {before !== null && !writing && <button className="btn ghost small" onClick={() => { setSheet((s) => { const pipText = { ...(s.pipText ?? {}) }; delete pipText.backstory; return { ...s, backstory: before, pipText }; }); setDirty(true); setBefore(null); }}>Put back what I had</button>}
                 <span className="small">{companion} suggests, you edit. It keeps stories kind.</span>
               </div>
               {long("powers", "POWERS OR TALENTS", "What can they do?")}
               {long("personality", "PERSONALITY, IN YOUR WORDS", "What are they like?")}
               {long("look", "LOOK NOTES", "Anything about how they look that the 3D parts can’t show")}
-              <label className="field">THEME SONG
+              <label className="field"><span>THEME SONG <CreditTag sheet={sheet} field="themeSong" companion={companion} /></span>
                 <input className="input" value={sheet.themeSong} maxLength={200} placeholder="An idea, or a song you love" onChange={(e) => set({ themeSong: e.target.value })} />
               </label>
               <div className="stack">
@@ -175,14 +195,23 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
               </div>
               <div className="stack">
                 <span className="mk-lbl">RELATIONSHIPS</span>
-                {sheet.relationships.map((r, i) => (
-                  <div key={i} className="row">
-                    <select className="select" style={{ width: 140 }} value={r.kind} onChange={(e) => set({ relationships: sheet.relationships.map((x, j) => (j === i ? { ...x, kind: e.target.value } : x)) })}>{REL.map((k) => <option key={k}>{k}</option>)}</select>
-                    <span className="small">of</span>
-                    <input className="input" value={r.with} placeholder="who" onChange={(e) => set({ relationships: sheet.relationships.map((x, j) => (j === i ? { ...x, with: e.target.value } : x)) })} />
-                    <button className="x" aria-label="Remove" onClick={() => set({ relationships: sheet.relationships.filter((_, j) => j !== i) })}><Icon name="close" size={16} /></button>
-                  </div>
-                ))}
+                {sheet.relationships.map((r, i) => {
+                  const change = (patch: Partial<Sheet["relationships"][number]>) => set({ relationships: sheet.relationships.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+                  const linked = r.withId ? others.find((o) => o.id === r.withId) : undefined;
+                  return (
+                    <div key={i} className="oc-rel">
+                      <select className="select" aria-label="What they are" value={r.kind} onChange={(e) => change({ kind: e.target.value })}>{REL.map((k) => <option key={k}>{k}</option>)}</select>
+                      {/* Another of her characters (linked, so it shows in the web), or someone else, in her words. */}
+                      <select className="select" aria-label="Of whom" value={linked ? String(linked.id) : ""}
+                        onChange={(e) => { const o = others.find((c) => c.id === Number(e.target.value)); change(o ? { withId: o.id, with: o.sheet.name } : { withId: undefined, with: "" }); }}>
+                        <option value="">of someone else…</option>
+                        {others.map((o) => <option key={o.id} value={o.id}>of {o.sheet.name}</option>)}
+                      </select>
+                      {!linked && <input className="input oc-rel-other" aria-label="Who" value={r.with} maxLength={40} placeholder="who" onChange={(e) => change({ with: e.target.value, withId: undefined })} />}
+                      <button className="x" aria-label="Remove" onClick={() => set({ relationships: sheet.relationships.filter((_, j) => j !== i) })}><Icon name="close" size={16} /></button>
+                    </div>
+                  );
+                })}
                 {sheet.relationships.length < 12 && <button className="btn ghost small" onClick={() => set({ relationships: [...sheet.relationships, { with: "", kind: "friend", note: "" }] })}><IL i="plus">relationship</IL></button>}
               </div>
               <div className="row">
@@ -197,6 +226,14 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
               )}
             </div>
           )}
+          {tab === "interview" && <Interview sheet={sheet} setSheet={replaceSheet} companion={companion} onDone={() => setTab("sheet")} />}
+          {tab === "sheet" && (
+            <SheetView me={me} sheet={sheet} character={initial} all={all}>
+              {initial && <StorySeeds character={initial} sheet={sheet} companion={companion} keep={(hooks) => set({ hooks })} go={go} />}
+              {initial && <Moodboard character={initial} dirty={dirty} />}
+              {initial && <History character={initial} dirty={dirty} onRestored={restored} />}
+            </SheetView>
+          )}
           {tab === "describe" && <DescribePanel forWhat="oc" look={look} setLook={setLook} say={setSay} companion={companion} />}
           {tab === "look" && <LookPanel forWhat="oc" look={look} setLook={setLook} companion={companion} name={{ value: sheet.name, set: (v) => set({ name: v }) }} />}
           {tab === "mood" && <MoodPanel forWhat="oc" look={look} setLook={setLook} still={still} setStill={setStill} companion={companion} />}
@@ -204,6 +241,7 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
         {err && <span className="small mk-err" role="alert">{err}</span>}
         <div className="mk-foot">
           <span className="mk-status" role="status">{dirty ? "Not saved yet" : initial ? `Saved · ${ago(initial.updated)}` : ""}</span>
+          <YouWrote sheet={sheet} />
           {card && <button className="btn ghost" onClick={action(async () => savePng(await card(), fileName(sheet.name, "character", "card")), "make the card")}>Character card</button>}
           <button className="btn primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save character"}</button>
         </div>
@@ -214,7 +252,7 @@ function CharacterMaker({ me, initial, onSaved, onDeleted, onMake }: {
 
 /**
  * OC workshop: her characters as cards; picking one (or building a new one with the companion)
- * opens the 3D maker with their whole story. The world list isn't shown any more (its data is kept).
+ * opens the 3D maker with their whole story. Below: their world (who knows who, a map and a timeline).
  */
 export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: Mood) => void; openHelp: () => void; go: (to: string) => void }) {
   const [chars, setChars] = useState<Character[] | null>(null);
@@ -223,7 +261,9 @@ export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: 
   const [open, setOpen] = useState<string | null>(null);
   const [thumbs, setThumbs] = useState<Record<number, string>>({});
   const { desk, reload } = useDesk(10000);
-  const load = useCallback(() => api<{ characters: Character[] }>("/api/oc").then((r) => { setChars(r.characters); }).catch(() => { setChars((c) => c ?? []); }), []);
+  const [world, setWorld] = useState<WorldEntry[]>([]);
+  const [worldTab, setWorldTab] = useState<"web" | "map" | "timeline">("web");
+  const load = useCallback(() => api<{ characters: Character[]; world: WorldEntry[] }>("/api/oc").then((r) => { setChars(r.characters); setWorld(r.world ?? []); }).catch(() => { setChars((c) => c ?? []); }), []);
   useEffect(() => { void load(); }, [load]);
   const name = me.profile.name;
   const gallery = (desk?.items ?? []).filter((i) => i.characterIds.length > 0);
@@ -274,10 +314,10 @@ export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: 
         <div className="row" style={{ flexWrap: "wrap" }}>
           <button className="btn ghost small" onClick={() => setPicked(null)}><Icon name="back" size={16} /> My characters</button>
         </div>
-        <CharacterMaker key={picked === "new" ? "new" : current!.id} me={me} initial={picked === "new" ? null : current}
+        <CharacterMaker key={picked === "new" ? "new" : current!.id} me={me} initial={picked === "new" ? null : current} all={chars ?? []}
           onSaved={(c) => { void load(); setPicked(c.id); refreshCharacters(); }}
           onDeleted={() => { setPicked(null); void load(); refreshCharacters(); }}
-          onMake={(id) => setMaking([id])} />
+          onMake={(id) => setMaking([id])} go={go} />
         {making && <MakeSheet me={me} characterIds={making} onClose={() => setMaking(null)} onStarted={reload} />}
       </div>
     );
@@ -310,6 +350,17 @@ export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: 
         </button>
       </div>
       {chars !== null && chars.length === 0 && <span className="small">No characters yet. Tap New character: describe them, pick their look and write their story, with {name} helping.</span>}
+      <section className="oc-world" aria-label="Their world">
+        <span className="mk-lbl">THEIR WORLD</span>
+        <div className="chips" role="tablist" aria-label="Their world">
+          {([["web", "Who knows who"], ["map", "World map"], ["timeline", "Timeline"]] as const).map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={worldTab === k} className={`chip ${worldTab === k ? "on" : ""}`} onClick={() => setWorldTab(k)}>{l}</button>
+          ))}
+        </div>
+        {worldTab === "web" && <RelationshipWeb chars={chars ?? []} thumbs={thumbs} onOpen={setPicked} />}
+        {worldTab === "map" && <WorldMap world={world} onChanged={load} />}
+        {worldTab === "timeline" && <Timeline world={world} onChanged={load} />}
+      </section>
       <b>Gallery</b>
       {gallery.length === 0 && <span className="small">Sketches, palettes, comics and stories starring your OCs will show up here (and on {name}’s desk).</span>}
       <div className="grid2">

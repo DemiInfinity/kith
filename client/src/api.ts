@@ -8,6 +8,7 @@ import { createApi, type OcTrait, type RequestOpts } from "@kith/core";
 import { appHint } from "./lib/appHint";
 import { announceToldGrownUp } from "./lib/worry";
 import type { Look as Look3D } from "./pip3d/look";
+import type { CreditField } from "./lib/authorship";
 
 export { ApiError, OFFLINE_WORDS, timeoutFor, isAbort } from "@kith/core";
 
@@ -38,12 +39,16 @@ export { OC_TRAITS } from "@kith/core";
 
 export interface Sheet {
   name: string; icon: string; look: string; personality: string; powers: string; backstory: string; likes: string; dislikes: string;
-  palette: string[]; themeSong: string; relationships: { with: string; kind: string; note: string }[];
+  palette: string[]; themeSong: string; relationships: { with: string; withId?: number; kind: string; note: string }[];
   // From the 3D maker (older characters don't have them).
   pronouns?: string; age?: string; species?: string; catchphrase?: string; traits?: OcTrait[];
   model?: Look3D;
   /** A small PNG data URL, made in the browser from the 3D look. */
   thumb?: string;
+  /** Per written field: the companion's idea she took (see lib/authorship). */
+  pipText?: Partial<Record<CreditField, string>>;
+  /** Story hooks kept on the sheet. */
+  hooks?: { title: string; pitch: string }[];
 }
 /** What "Describe" gives back. */
 export interface Described { look: Look3D; understood: string[]; notYet: string[]; refused: boolean; source: "claude" | "words" }

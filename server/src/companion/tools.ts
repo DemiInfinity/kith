@@ -207,7 +207,7 @@ export function builtinTools(db: DB, studio: Studio, effects: TurnEffects, llm?:
           pronouns: { type: "string" }, age: { type: "string" }, species: { type: "string", description: "Species or kind, e.g. 'wolf girl'" },
           catchphrase: { type: "string" }, traits: { type: "array", items: { type: "string", enum: [...OC_TRAITS] } },
           palette: { type: "array", items: { type: "string", description: "#RRGGBB" } }, themeSong: { type: "string" },
-          relationships: { type: "array", items: obj({ with: { type: "string" }, kind: { type: "string", enum: [...RELATIONSHIPS] }, note: { type: "string" } }, ["with", "kind"]) },
+          relationships: { type: "array", items: obj({ with: { type: "string" }, withId: { type: "integer", description: "The id of another of their characters, when the relationship is with one of them" }, kind: { type: "string", enum: [...RELATIONSHIPS] }, note: { type: "string" } }, ["with", "kind"]) },
         }, []),
       }, ["fields"]),
       async (input) => {
@@ -229,17 +229,22 @@ export function builtinTools(db: DB, studio: Studio, effects: TurnEffects, llm?:
     ),
     tool(
       "add_to_world",
-      "Add a place, event or group to their OCs' world (used for maps and timelines).",
-      obj({ kind: { type: "string", enum: ["place", "event", "group"] }, name: { type: "string" }, note: { type: "string" }, when: { type: "string" } }, ["kind", "name"]),
+      "Add a place, event or group to their OCs' world. Places are pins on their world map: give x and y (0–100, from the left and from the top; left out, the place still gets a pin). Events go on their timeline in order of when: always give when (e.g. 'Year 1', 'the night of the storm').",
+      obj({
+        kind: { type: "string", enum: ["place", "event", "group"] }, name: { type: "string" }, note: { type: "string" },
+        when: { type: "string", description: "For an event: when it happens" },
+        x: { type: "number", description: "For a place: 0 (west) to 100 (east)" }, y: { type: "number", description: "For a place: 0 (north) to 100 (south)" },
+      }, ["kind", "name"]),
       async (input) => {
         const dry = addWorld(db, input as never, true);
         if (!dry.ok) return `Not saved: ${dry.problems.join("; ")}`;
-        const v = input as { name?: string; note?: string; when?: string };
+        const e = dry.entry;
         await stage(effects, {
-          label: "world entry", text: [v.name, v.note, v.when].filter(Boolean).join("\n"),
-          commit: () => { addWorld(db, input as never); },
+          label: "world entry", text: [e.name, e.note, e.when].filter(Boolean).join("\n"),
+          commit: () => { addWorld(db, e); },
         });
-        return `Added to their world. ${HELD}`;
+        const where = e.kind === "place" ? ` It's on their world map at ${Math.round(e.x ?? 0)}, ${Math.round(e.y ?? 0)}.` : e.kind === "event" ? (e.when ? ` It's on their timeline (${e.when}).` : " It's on their timeline; it has no 'when' yet, so ask them when it happens.") : "";
+        return `Added to their world.${where} ${HELD}`;
       },
     ),
   ];
