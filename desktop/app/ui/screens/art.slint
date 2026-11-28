@@ -178,7 +178,7 @@ component MoodTab inherits VerticalLayout {
             accessible-label: m.value + ". " + @tr("Tap to remove");
             accessible-action-default => { ArtStore.unpin(m.id); }
             t := Text {
-                text: (m.kind == "reference" ? "🏛 " : m.kind == "word" ? "“" : "") + m.value + (m.kind == "word" ? "”" : "");
+                text: (m.kind == "reference" ? "🏛️ " : m.kind == "word" ? "“" : "") + m.value + (m.kind == "word" ? "”" : "");
                 font-family: Theme.sans; font-size: 14px; font-weight: 800;
                 color: m.kind == "colour" ? Theme.ink : Theme.text;
                 horizontal-alignment: center; vertical-alignment: center;

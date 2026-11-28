@@ -79,7 +79,7 @@ component StoryTab inherits VerticalLayout {
     HorizontalLayout {
         spacing: 10px;
         alignment: start;
-        LButton { kind: LKind.ghost; enabled: !OcStore.writing; text: OcStore.writing ? @tr("Writing…") : "✦ " + @tr("Help me write it with {}", OcStore.pip-name); label: @tr("Help me write it with {}", OcStore.pip-name); clicked => { OcStore.help-write(); } }
+        LButton { kind: LKind.ghost; enabled: !OcStore.writing; text: OcStore.writing ? @tr("Writing…") : "✨ " + @tr("Help me write it with {}", OcStore.pip-name); label: @tr("Help me write it with {}", OcStore.pip-name); clicked => { OcStore.help-write(); } }
         if OcStore.can-put-back && !OcStore.writing: LButton { kind: LKind.ghost; text: @tr("Put back what I had"); clicked => { OcStore.put-back(); } }
         SmallText { text: @tr("{} suggests, you edit. It keeps stories kind.", OcStore.pip-name); vertical-alignment: center; horizontal-stretch: 1; }
     }
@@ -160,8 +160,8 @@ component InterviewTab inherits VerticalLayout {
                 accessible-role: list;
                 accessible-label: @tr("Ideas");
                 for idea in OcStore.iv-ideas: Chip { text: idea; on: OcStore.ghost == idea; clicked => { OcStore.iv-pick(idea); } }
-                if OcStore.iv-ideas.length == 0: Chip { enabled: !OcStore.iv-busy; text: OcStore.iv-busy ? @tr("Thinking…") : "✦ " + @tr("3 ideas from {}", OcStore.pip-name); label: @tr("3 ideas from {}", OcStore.pip-name); clicked => { OcStore.iv-ask-ideas(); } }
-                Chip { text: "✎ " + @tr("My own idea"); label: @tr("My own idea"); clicked => { OcStore.iv-own(); } }
+                if OcStore.iv-ideas.length == 0: Chip { enabled: !OcStore.iv-busy; text: OcStore.iv-busy ? @tr("Thinking…") : "✨ " + @tr("3 ideas from {}", OcStore.pip-name); label: @tr("3 ideas from {}", OcStore.pip-name); clicked => { OcStore.iv-ask-ideas(); } }
+                Chip { text: "✏️ " + @tr("My own idea"); label: @tr("My own idea"); clicked => { OcStore.iv-own(); } }
             }
             Rectangle {
                 TextArea {
@@ -256,14 +256,14 @@ component SheetDoc inherits Rectangle {
             VerticalLayout {
                 padding: 12px; spacing: 8px;
                 MkLabel { text: @tr("TURNAROUND AND EXPRESSIONS"); }
-                HorizontalLayout {
-                    spacing: 8px; alignment: start;
+                Chips {
+                    spacing: 8px;
                     for v in [@tr("front"), @tr("side"), @tr("back")]: Rectangle {
                         width: 76px; height: 100px; border-radius: 10px; border-width: 1px; border-color: Theme.line-soft; background: #ffffff08;
                         Text { y: parent.height - 18px; text: v; font-family: Theme.sans; font-size: 11px; font-weight: 800; color: Theme.faint; accessible-role: none; }
                     }
                     for v in [@tr("happy"), @tr("cross"), @tr("surprised"), @tr("sleepy")]: Rectangle {
-                        width: 60px; height: 60px; y: 20px; border-radius: 30px; border-width: 1px; border-color: Theme.line-soft; background: #ffffff08;
+                        width: 60px; height: 60px; border-radius: 30px; border-width: 1px; border-color: Theme.line-soft; background: #ffffff08;
                         Text { text: v; font-family: Theme.sans; font-size: 11px; font-weight: 800; color: Theme.faint; accessible-role: none; }
                     }
                 }
@@ -361,7 +361,7 @@ component SheetTab inherits VerticalLayout {
         }
         HorizontalLayout {
             alignment: start; spacing: 10px;
-            LButton { kind: LKind.ghost; enabled: !OcStore.seeds-busy; text: "✦ " + (OcStore.seeds-busy ? @tr("Thinking…") : OcStore.seeds.length > 0 ? @tr("Three more") : @tr("Three story seeds")); label: OcStore.seeds.length > 0 ? @tr("Three more") : @tr("Three story seeds"); clicked => { OcStore.ask-seeds(); } }
+            LButton { kind: LKind.ghost; enabled: !OcStore.seeds-busy; text: "✨ " + (OcStore.seeds-busy ? @tr("Thinking…") : OcStore.seeds.length > 0 ? @tr("Three more") : @tr("Three story seeds")); label: OcStore.seeds.length > 0 ? @tr("Three more") : @tr("Three story seeds"); clicked => { OcStore.ask-seeds(); } }
             if OcStore.hook-count > 0: LButton { kind: LKind.ghost; text: @tr("Clear the story hooks"); clicked => { OcStore.clear-hooks(); } }
         }
         if OcStore.seeds-msg != "": SmallText { warn: true; text: OcStore.seeds-msg; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: assertive; }
@@ -428,7 +428,7 @@ component Stage inherits Rectangle {
         picture: OcStore.thumb; has-picture: OcStore.has-thumb; icon: OcStore.icon;
     }
     VerticalLayout {
-        y: parent.height - self.preferred-height - 20px;
+        y: parent.height - self.height - 20px; height: self.preferred-height;
         x: 32px; width: parent.width - 64px;
         spacing: 4px;
         Text { text: OcStore.title; font-family: Theme.serif; font-size: 40px; font-weight: 600; color: Theme.text; wrap: word-wrap; }

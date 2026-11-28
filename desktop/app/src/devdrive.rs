@@ -118,6 +118,22 @@ pub fn start(ui: &AppWindow) {
                 ui.global::<crate::OcStore>().invoke_pick_tab(v.as_str().into());
                 true
             }
+            // ocEdit=<field>:<value>; ocSave=1
+            "ocEdit" if phase == "app" => {
+                let (f, val) = v.split_once(':').unwrap_or((v.as_str(), ""));
+                ui.global::<crate::OcStore>().invoke_edited(f.into(), val.into());
+                true
+            }
+            // ocState=1 prints what the sheet tab has loaded, for checking from a script.
+            "ocState" if phase == "app" => {
+                let o = ui.global::<crate::OcStore>();
+                eprintln!("[kith] oc: moodboard={} versions={} status={:?}", o.get_has_moodboard(), o.get_versions().row_count(), o.get_status());
+                true
+            }
+            "ocSave" if phase == "app" => {
+                ui.global::<crate::OcStore>().invoke_save();
+                true
+            }
             "world" if phase == "app" => {
                 ui.global::<crate::OcStore>().set_world_tab(v.as_str().into());
                 true

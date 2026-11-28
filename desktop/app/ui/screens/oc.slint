@@ -17,8 +17,8 @@ component CharCard inherits Rectangle {
     in property <bool> is-new;
     in property <string> pip;
     callback clicked;
-    width: 220px;
-    height: 276px;
+    width: 156px;
+    height: 196px;
     border-radius: 22px;
     background: ta.has-hover ? Theme.card-hi : Theme.card-2;
     border-width: 1px;
@@ -27,11 +27,11 @@ component CharCard inherits Rectangle {
     accessible-label: is-new ? @tr("New character") : @tr("Open {}", c.name);
     accessible-action-default => { root.clicked(); }
     VerticalLayout {
-        padding: 20px; spacing: 8px;
+        padding: 14px; spacing: 6px;
         alignment: start;
-        HorizontalLayout { alignment: center; Thumb { picture: c.thumb; has-picture: c.has-thumb && !is-new; icon: c.icon; plus: is-new; size: 124px; } }
-        Text { text: is-new ? @tr("New character") : c.name; font-family: Theme.serif; font-size: 24px; font-weight: 600; color: is-new ? Theme.lilac-soft : Theme.text; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
-        Text { text: is-new ? @tr("{} helps you make them", pip) : c.kind; font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
+        HorizontalLayout { alignment: center; Thumb { picture: c.thumb; has-picture: c.has-thumb && !is-new; icon: c.icon; plus: is-new; size: 88px; } }
+        Text { text: is-new ? @tr("New character") : c.name; font-family: Theme.serif; font-size: 18px; font-weight: 600; color: is-new ? Theme.lilac-soft : Theme.text; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
+        Text { text: is-new ? @tr("{} helps you make them", pip) : c.kind; font-family: Theme.sans; font-size: 13px; font-weight: 800; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
     fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
@@ -250,11 +250,23 @@ component Workshop inherits ScrollView {
             Hand { font-size: 22px; text: @tr("your characters in 3D, with their whole story. {} isn’t one of them.", OcStore.pip-name); }
         }
         MkLabel { text: @tr("MY CHARACTERS"); }
-        Chips {
+        // The cards in rows (.oc-grid): as many to a row as fit, New character last.
+        VerticalLayout {
+            property <int> per-row: max(1, floor((root.visible-width - 72px + 18px) / 168px));
+            property <int> n: OcStore.characters.length + 1;
             spacing: 18px;
             accessible-role: list;
-            for c in OcStore.characters: CharCard { c: c; pip: OcStore.pip-name; clicked => { OcStore.open(c.id); } }
-            CharCard { is-new: true; pip: OcStore.pip-name; clicked => { OcStore.open-new(); } }
+            for row in ceil(n / per-row): HorizontalLayout {
+                spacing: 18px;
+                alignment: start;
+                for j in per-row: Rectangle {
+                    property <int> k: row * per-row + j;
+                    width: k < n ? 156px : 0px;
+                    height: k < n ? 196px : 0px;
+                    if k < n - 1: CharCard { c: OcStore.characters[k]; pip: OcStore.pip-name; clicked => { OcStore.open(OcStore.characters[k].id); } }
+                    if k == n - 1: CharCard { is-new: true; pip: OcStore.pip-name; clicked => { OcStore.open-new(); } }
+                }
+            }
         }
         if OcStore.chars-loaded && OcStore.characters.length == 0: SmallText { text: @tr("No characters yet. Tap New character: describe them, pick their look and write their story, with {} helping.", OcStore.pip-name); }
         MkLabel { text: @tr("THEIR WORLD"); }

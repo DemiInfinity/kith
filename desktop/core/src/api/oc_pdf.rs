@@ -306,6 +306,11 @@ mod tests {
         }))
         .unwrap();
         let pdf = character_sheet(&sheet, &[], "Sam Lee", "Pip", Some((1, 1, &[255, 0, 0])));
+        // KITH_PDF_OUT=<file> keeps it, to look at.
+        if let Some(p) = std::env::var_os("KITH_PDF_OUT") {
+            let px: Vec<u8> = (0..64 * 64).flat_map(|i| [(i % 64 * 4) as u8, 120, 200]).collect();
+            std::fs::write(p, character_sheet(&sheet, &[], "Sam Lee", "Pip", Some((64, 64, &px)))).unwrap();
+        }
         let s = String::from_utf8_lossy(&pdf);
         assert!(s.starts_with("%PDF-1.4"));
         assert!(s.ends_with("%%EOF\n"));
