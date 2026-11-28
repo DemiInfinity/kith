@@ -151,6 +151,9 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
     const ro = new ResizeObserver(toBottom);
     const watch = () => el.querySelectorAll(".msg, img, canvas").forEach((n) => ro.observe(n));
     watch();
+    // The list itself getting shorter (the keyboard opening, the composer growing, a card above it)
+    // keeps the newest message in view too.
+    ro.observe(el);
     const mo = new MutationObserver(() => { watch(); toBottom(); });
     mo.observe(el, { childList: true, subtree: true });
     el.addEventListener("scroll", onScroll, { passive: true });

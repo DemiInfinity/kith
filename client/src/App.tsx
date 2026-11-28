@@ -232,6 +232,17 @@ function ChildApp({ me: initialMe }: { me: Me }) {
   const setDock = (v: boolean) => { setDockRaw(v); try { localStorage.setItem("kith-dock", v ? "1" : "0"); } catch { /* fine */ } };
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileTab, setProfileTab] = useState<"desk" | "scheduled" | "who">("desk");
+  // Once a page or the chat has scrolled, the hanging picture tucks up into the header so it never
+  // sits over messages (theme.css: .tb-compact). Scroll events don't bubble, so listen in capture.
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const t = e.target;
+      if (t instanceof HTMLElement && t.matches(".main > .screen, .main > .messages")) setCompact(t.scrollTop > 24);
+    };
+    document.addEventListener("scroll", on, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", on, { capture: true });
+  }, []);
   // The profile isn't a page any more: it slides in over whatever you were doing. Old links to
   // /pip (and /desk) open it and leave you where you were.
   const lastPath = useRef("/");
@@ -257,6 +268,7 @@ function ChildApp({ me: initialMe }: { me: Me }) {
   const callActive = useCallActive(callSession);
   const beforeTalk = useRef("/");
   useEffect(() => { if (path !== "/talk") beforeTalk.current = path + location.search; }, [path]);
+  useEffect(() => setCompact(false), [path, thread]);
   const narrow = typeof window !== "undefined" && window.innerWidth < 600;
   const pickThread = (id: number) => {
     setThread(id);
@@ -387,7 +399,7 @@ function ChildApp({ me: initialMe }: { me: Me }) {
       {dock && path === "/" && <SideChats me={me} open docked current={thread} onClose={() => setDock(false)} onPick={pickThread} />}
       {/* Room under the header for Pip's hanging picture: on a computer only in chat (other pages start right
           under it); on a phone wherever the picture shows, so it never covers a page's title. */}
-      <div className={`main ${path === "/" ? "hang-d" : ""} ${path !== "/talk" && !onProfile && !makerPage ? "hang-m" : ""}`}>
+      <div className={`main ${path === "/" ? "hang-d" : ""} ${path !== "/talk" && !onProfile && !makerPage ? "hang-m" : ""} ${compact ? "tb-compact" : ""}`}>
         {path !== "/talk" && !onProfile && (
           <header className="topbar deskbar desktop-only">
             <span className="tb-left">{path === "/" && !dock && <button className="iconbtn" onClick={() => setDock(true)} aria-label="Show side chats"><Icon name="sidechats" size={22} on={thread !== 1} /></button>}</span>
