@@ -126,7 +126,7 @@ component List inherits VerticalLayout {
                 Text { text: @tr("Start a story"); font-weight: 800; font-size: 15px; color: Theme.text; }
                 Input { placeholder: @tr("Title"); text <=> StoriesStore.new-title; max-length: 80; }
                 Input { placeholder: @tr("What do you call your co-writer? (first name or nickname)"); text <=> StoriesStore.new-friend; max-length: 30; }
-                HorizontalLayout { alignment: start; LButton { text: @tr("Start"); enabled: StoriesStore.tlen(StoriesStore.new-title) > 0; clicked => { StoriesStore.start(); } } }
+                LButton { text: @tr("Start"); enabled: StoriesStore.tlen(StoriesStore.new-title) > 0; clicked => { StoriesStore.start(); } }
             }
             if i > 0: CardButton {
                 property <StoryItem> s: StoriesStore.stories[i * 2 - 1];

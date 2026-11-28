@@ -194,7 +194,7 @@ component LangCard inherits Rectangle {
                     lv := Text { text: l.level; font-size: 13px; font-weight: 900; color: Theme.ink; horizontal-alignment: center; vertical-alignment: center; }
                 }
             }
-            if l.kind == "active": VerticalLayout { alignment: center; RoundButton { glyph: "⚙"; label: @tr("{} settings", l.name); clicked => { LanguagesStore.open-settings(l.lang); } } }
+            if l.kind == "active": VerticalLayout { alignment: center; RoundButton { glyph: "⚙️"; label: @tr("{} settings", l.name); clicked => { LanguagesStore.open-settings(l.lang); } } }
             if l.kind == "pending": Text { text: "⏳"; font-size: 20px; vertical-alignment: center; accessible-role: none; }
             if l.kind == "declined": VerticalLayout { alignment: center; XButton { label: @tr("Tidy away {}", l.name); clicked => { LanguagesStore.dismiss(l.lang); } } }
         }
@@ -209,46 +209,54 @@ component LangCard inherits Rectangle {
     }
 }
 
+/// The web's <details> "What your grown-up sees".
+component GrownUpSees inherits LCard {
+    Rectangle {
+        height: 26px;
+        accessible-role: button;
+        accessible-label: @tr("What your grown-up sees");
+        accessible-expandable: true;
+        accessible-expanded: LanguagesStore.summary-open;
+        accessible-action-default => { LanguagesStore.summary-open = !LanguagesStore.summary-open; }
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: LanguagesStore.summary-open ? "▾" : "▸"; color: Theme.text; font-size: 14px; vertical-alignment: center; accessible-role: none; }
+            Text { text: @tr("What your grown-up sees"); font-weight: 800; font-size: 15px; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; accessible-role: none; }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { sfs.focus(); LanguagesStore.summary-open = !LanguagesStore.summary-open; } }
+        sfs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { LanguagesStore.summary-open = !LanguagesStore.summary-open; return accept; } reject } }
+    }
+    if LanguagesStore.summary-open: SmallText { text: @tr("Your level, how many words you know, and the topics you chatted about. Never your practice chats."); }
+    if LanguagesStore.summary-open: VerticalLayout {
+        spacing: 6px;
+        for s in LanguagesStore.summary: MemRow {
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: s.title; font-size: 14px; color: Theme.text; wrap: word-wrap; }
+                SmallText { text: s.sub; }
+            }
+        }
+    }
+}
+
 component Home inherits VerticalLayout {
     spacing: 16px;
     PageHead { title: @tr("Languages"); sub: @tr("a little every day"); }
     if LanguagesStore.all-off: Notice { text: @tr("Your languages are switched off. Turn one on in its settings below."); }
-    // Two to a row, as the web's desktop grid lays out its cards.
-    for i in ceil(LanguagesStore.langs.length / 2): Pair {
+    // Two to a row, as the web's desktop grid lays out its cards; "What your grown-up sees"
+    // fills the gap beside an odd last language (the grid's dense flow), else comes last.
+    property <int> n: LanguagesStore.langs.length;
+    for i in ceil(n / 2): Pair {
         Half { LangCard { l: LanguagesStore.langs[i * 2]; } }
-        Half { if i * 2 + 1 < LanguagesStore.langs.length: LangCard { l: LanguagesStore.langs[i * 2 + 1]; } }
+        Half {
+            if i * 2 + 1 < n: LangCard { l: LanguagesStore.langs[i * 2 + 1]; }
+            if i * 2 + 1 == n: GrownUpSees {}
+        }
     }
     HorizontalLayout { alignment: start; LButton { small: false; kind: LKind.ghost; min-width: 240px; text: "＋ " + @tr("Add a language"); label: @tr("Add a language"); clicked => { LanguagesStore.open-add(); } } }
     Notice { text: LanguagesStore.week; }
-    LCard {
-        Rectangle {
-            height: 26px;
-            accessible-role: button;
-            accessible-label: @tr("What your grown-up sees");
-            accessible-expandable: true;
-            accessible-expanded: LanguagesStore.summary-open;
-            accessible-action-default => { LanguagesStore.summary-open = !LanguagesStore.summary-open; }
-            HorizontalLayout {
-                spacing: 6px;
-                Text { text: LanguagesStore.summary-open ? "▾" : "▸"; color: Theme.text; font-size: 14px; vertical-alignment: center; accessible-role: none; }
-                Text { text: @tr("What your grown-up sees"); font-weight: 800; font-size: 15px; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; accessible-role: none; }
-            }
-            TouchArea { mouse-cursor: pointer; clicked => { sfs.focus(); LanguagesStore.summary-open = !LanguagesStore.summary-open; } }
-            sfs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { LanguagesStore.summary-open = !LanguagesStore.summary-open; return accept; } reject } }
-        }
-        if LanguagesStore.summary-open: SmallText { text: @tr("Your level, how many words you know, and the topics you chatted about. Never your practice chats."); }
-        if LanguagesStore.summary-open: VerticalLayout {
-            spacing: 6px;
-            for s in LanguagesStore.summary: MemRow {
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 1;
-                    Text { text: s.title; font-size: 14px; color: Theme.text; wrap: word-wrap; }
-                    SmallText { text: s.sub; }
-                }
-            }
-        }
-    }
+    if mod(n, 2) == 0: Pair { Half { GrownUpSees {} } Half {} }
 }
 
 component Cards inherits VerticalLayout {
@@ -297,7 +305,7 @@ component Cards inherits VerticalLayout {
                 Input { placeholder: LanguagesStore.front-placeholder; text <=> LanguagesStore.front; max-length: 200; }
                 if LanguagesStore.show-reading: Input { placeholder: LanguagesStore.reading-placeholder; text <=> LanguagesStore.card-reading; max-length: 120; }
                 Input { placeholder: @tr("English"); text <=> LanguagesStore.back; max-length: 300; }
-                HorizontalLayout { alignment: start; LButton { text: @tr("Add card"); kind: LKind.ghost; enabled: LanguagesStore.tlen(LanguagesStore.front) > 0 && LanguagesStore.tlen(LanguagesStore.back) > 0; clicked => { LanguagesStore.add-card(); } } }
+                LButton { text: @tr("Add card"); kind: LKind.ghost; enabled: LanguagesStore.tlen(LanguagesStore.front) > 0 && LanguagesStore.tlen(LanguagesStore.back) > 0; clicked => { LanguagesStore.add-card(); } }
                 if LanguagesStore.cards-msg != "": SmallText { text: LanguagesStore.cards-msg; accessible-live-region: polite; }
             }
         }
@@ -502,7 +510,7 @@ component Add inherits VerticalLayout {
                 }
                 Input { label: @tr("Things you’d love to talk about in it"); placeholder: @tr("e.g. music, drawing, football"); text <=> LanguagesStore.add-interests; max-length: 200; }
                 if LanguagesStore.add-err != "": SmallText { text: LanguagesStore.add-err; warn: true; accessible-live-region: assertive; }
-                HorizontalLayout { alignment: start; LButton { text: @tr("Ask my grown-up"); enabled: !other || LanguagesStore.tlen(LanguagesStore.add-other) >= 2; clicked => { LanguagesStore.ask(); } } }
+                LButton { text: @tr("Ask my grown-up"); enabled: !other || LanguagesStore.tlen(LanguagesStore.add-other) >= 2; clicked => { LanguagesStore.ask(); } }
             }
         }
         Half {}
