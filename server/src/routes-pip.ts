@@ -10,7 +10,9 @@ import { energyNow } from "./companion/chat.js";
 import { loadProfile, saveProfile } from "./settings.js";
 import { checkOutputRules } from "./safety/rules.js";
 import { screenInput } from "./reporting/outside.js";
-import { OC_TRAITS } from "./desk/oc.js";
+import { getCharacter, OC_TRAITS } from "./desk/oc.js";
+import { checkOutputAll } from "./safety/chunks.js";
+import { PanelBody, panelSvg } from "./pip/panel.js";
 import { describe, Look, loadPipLook, PICTURE_MOODS, pipPicture, PICTURE_MAX_BYTES, pngFromDataUrl, savePipLook, type PictureMood } from "./pip/look.js";
 import type { AppDeps } from "./routes.js";
 
@@ -124,6 +126,30 @@ export function registerPip(app: FastifyInstance, d: AppDeps) {
     } catch (err) {
       if (err instanceof OfflineError) return reply.code(503).send({ error: err.message });
       throw err;
+    }
+  });
+
+  // ── A comic panel from the scene composer, saved on the desk ──────────────────────────────
+  // The picture is drawn in the app (procedural 3D, never photo-real); every word in it (the title
+  // and each bubble) gets the input check (worries reported) and the output check before anything
+  // is saved, and the bubbles are drawn here from that checked text.
+  app.post("/api/pip/panel", { preHandler: child, bodyLimit: 600_000, config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const parsed = PanelBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "That panel can’t be saved." });
+    const p = parsed.data;
+    if (p.characterIds.some((id) => !getCharacter(db, id))) return reply.code(400).send({ error: "One of those characters isn’t there any more." });
+    const words = [p.title, ...p.bubbles.map((b) => b.text)];
+    if (!(await okText(reply, words.join("\n"), "a comic panel"))) return;
+    const v = await checkOutputAll(safety, words, words.join("\n"), "desk");
+    if (!v.ok) return reply.code(422).send({ error: `${COSY} Try different words in the bubbles?` });
+    try {
+      const n = p.bubbles.length;
+      return await d.studio.desk.create({
+        kind: "panel", title: p.title, icon: "💬", format: "svg", characterIds: p.characterIds,
+        summary: n ? `a comic panel · ${n} speech bubble${n === 1 ? "" : "s"}` : "a comic panel", content: panelSvg(p),
+      });
+    } catch (err) {
+      return reply.code(502).send({ error: `The desk couldn’t save it: ${(err as Error).message}` });
     }
   });
 }

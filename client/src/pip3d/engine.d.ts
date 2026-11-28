@@ -23,12 +23,15 @@ export interface StageOptions {
   music?: boolean;
 }
 
-export interface PipStage {
+/** One character on a stage (createStage().addActor). PipStage is a stage with one of these. */
+export interface Actor {
   setLook(look: Look): void;
   setMood(mood: Mood3D): void;
   setActivity(activity: Activity): void;
-  setStill(still: boolean): void;
-  setActive(active: boolean): void;
+  /** A held pose for a picture: one of the gestures at its peak (no touching or close-contact poses exist), or null. */
+  pose(name: Gesture | null): void;
+  /** Where it stands on the stage (x across, z towards you) and which way it faces (yaw, radians). */
+  place(x?: number, z?: number, facing?: number): void;
   /** A little reaction to a sentence: a head tilt and raised brow, a bounce, or a nod. Not with still or reduced motion. */
   react(kind: Reaction): void;
   /** A gesture from the reply, from a closed list (nod, wave, clap, shrug, think). Anything else is ignored. */
@@ -51,10 +54,36 @@ export interface PipStage {
   getLook(): Look;
   /** A still head-and-shoulders PNG (data URL) for each mood, posed with no movement. */
   moodPictures<M extends Mood3D>(moods: readonly M[], px?: number): Record<M, string>;
+}
+
+export interface PipStage extends Actor {
+  setStill(still: boolean): void;
+  setActive(active: boolean): void;
   /** Frees every GL resource and stops listening. The stage can't be used afterwards. */
   dispose(): void;
 }
 
+export type ViewAngle = "front" | "above" | "below" | "close" | "wide";
+
+export interface StageWithActors {
+  /** Puts a character on the stage (its own look, face, materials and motion). */
+  addActor(look?: Look, opts?: { mood?: Mood3D; activity?: Activity; yaw?: number; music?: boolean }): Actor;
+  removeActor(actor: Actor): void;
+  readonly actors: Actor[];
+  /** The scene camera: every actor in view, from a fixed angle. Null goes back to single-character framing. */
+  setView(view: { angle: ViewAngle } | null): void;
+  setStill(still: boolean): void;
+  setActive(active: boolean): void;
+  /** Where the top of an actor’s head is on screen, as fractions (x from the left, y from the top). */
+  headOf(actor: Actor): { x: number; y: number } | null;
+  /** The scene as the scene camera sees it, w × h, see-through by default (for drawing over a backdrop). */
+  sceneSnapshot(w: number, h: number, clear?: boolean): HTMLCanvasElement;
+  dispose(): void;
+}
+
+/** Throws when WebGL can't be started. `drag: false` turns off drag-to-turn. */
+export function createStage(canvas: HTMLCanvasElement, opts?: StageOptions & { drag?: boolean }): StageWithActors;
 /** Throws when WebGL can't be started. */
 export function createPipStage(canvas: HTMLCanvasElement, look?: Look, opts?: StageOptions): PipStage;
+
 export function webglAvailable(): boolean;

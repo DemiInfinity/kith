@@ -29,41 +29,31 @@ export function webglAvailable() {
   try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; }
 }
 
-export function createPipStage(canvas, look = DEFAULT_LOOK, opts = {}) {
-let state = toState(look);
-// Music playing on her Mac: headphones (with the notes and the head-bob) on top of the look's own
-// things. Shown only: never in a picture (snapshot, moodPictures) and never part of the look.
-let ownWear = new Set(state.wear), music = !!opts.music, lending = false;
-if (music) state.wear = musicWear(ownWear, true);
-if (opts.mood) state.mood = opts.mood;
-if (opts.activity) state.activity = opts.activity;
-let still = !!opts.still, active = opts.active !== false, disposed = false;
+/**
+ * A stage: the renderer, camera, lights and frame budget, with any number of actors on it (Pip and
+ * up to three characters in a scene). Each actor has its own look, face, materials and motion;
+ * the stage draws them together. createPipStage below is a stage with one actor.
+ */
+export function createStage(canvas, opts = {}) {
+let active = opts.active !== false, disposed = false, stillAll = !!opts.still;
 const maxFps = opts.maxFps || 0;
 // Small or phone views: a lighter blob (fewer segments, no clearcoat).
 const small = opts.framing === "portrait" || !!maxFps || opts.active === false || (() => { try { return matchMedia("(pointer: coarse)").matches || innerWidth < 700; } catch { return false; } })();
 // The frame budget (frameBudget.ts): full speed after an event, calmer when idle, then nothing.
 let lastEvent = performance.now(), timer = 0, due = 0, onScreen = true;
-
 const motionQuery = (() => { try { return matchMedia("(prefers-reduced-motion: reduce)"); } catch { return null; } })();
 let reduced = !!motionQuery?.matches;
-let yaw = -0.25, yawV = 0, dragging = false, lastX = 0;
+let dragging = false, lastX = 0;
 let need = true, running = false, raf = 0;
 // framing "portrait": the live view is framed on the head and shoulders (small previews), like a profile picture.
 // framing "full": the whole character standing, filling the view (the call screen).
 let frameBox = null;
-// Talking: how open the mouth is (0 = the mood's own mouth), set from the voice while it plays.
-let talkOpen = 0, talkShape = null;
-const VISEME_SET = new Set(["A", "E", "I", "O", "U", "MBP", "FV", "rest"]);
-
-// A gesture or a little reaction playing now (react(), gesture()): { kind, t0 } in seconds.
-let move = null;
-const MOVE_SECS = { tilt: 1.2, bounce: .5, nod: .9, wave: 1.8, clap: 1.4, shrug: 1.4, think: 2.2 };
-/** How far into the current move (0–1), or -1 when there's none. */
-function moveAt(t, kind) { if (!move || (kind && move.kind !== kind)) return -1; const p = (t - move.t0) / MOVE_SECS[move.kind]; if (p >= 1) { move = null; return -1; } return Math.max(0, p); }
+// A scene's own camera: framed on every actor, from an angle (setView).
+let view = null;
+const actors = [];
 
 // ── renderer ─────────────────────────────────────────────────────────────────────
-// ── renderer ─────────────────────────────────────────────────────────────────────
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: !!opts.keepFrame });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene();
@@ -72,13 +62,189 @@ scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50); camera.position.set(0, 0.25, 6.2);
 const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(-3, 4, 5); scene.add(key);
 const rim = new THREE.DirectionalLight(0xffc6e8, 1.2); rim.position.set(3, 2, -4); scene.add(rim);
-scene.add(new THREE.HemisphereLight(0xfbeaf6, 0x2a1020, 0.5));
+const hemi = new THREE.HemisphereLight(0xfbeaf6, 0x2a1020, 0.5); scene.add(hemi);
 
 // A tall stage steps the camera back, so wide things (the bed, the easel) still fit across it.
 function resize(){ const r = canvas.parentElement.getBoundingClientRect(); if (!r.width || !r.height) return; renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height;
+  if (view) { aimView(); return; }
   if (frameBox) { aimAt(frameBox, opts.framing, opts.framing === "full" ? 1.16 : undefined); return; }
   camera.position.set(0, 0.25, Math.min(9, 6.2 / Math.min(1, camera.aspect))); camera.lookAt(0, 0.25, 0); camera.updateProjectionMatrix(); }
 const ro = new ResizeObserver(() => { resize(); invalidate(); }); ro.observe(canvas.parentElement);
+function aimAt(box, framing, margin) {
+  const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+  const half = Math.max(sz.y / 2, sz.x / 2 / camera.aspect) * (margin ?? (framing === "full" ? 1.08 : 1.12));
+  camera.position.set(c.x, c.y, c.z + half / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) + sz.z / 2); camera.lookAt(c);
+  camera.updateProjectionMatrix();
+}
+/** The scene camera: every actor in view, from one of a few fixed angles. */
+const ANGLES = { front: [0, 0, 1.12], above: [.42, 0, 1.15], below: [-.28, 0, 1.12], close: [0, 0, 1.05], wide: [.12, 0, 1.6] };
+function aimView() {
+  const box = new THREE.Box3();
+  for (const a of actors) box.union(a.framingBox(view.angle === "close" ? "portrait" : "full"));
+  if (box.isEmpty()) return;
+  const [pitch, , margin] = ANGLES[view.angle] ?? ANGLES.front;
+  const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+  const half = Math.max(sz.y / 2, sz.x / 2 / camera.aspect) * margin;
+  const dist = half / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) + sz.z / 2;
+  camera.position.set(c.x, c.y + Math.sin(pitch) * dist, c.z + Math.cos(pitch) * dist); camera.lookAt(c);
+  camera.updateProjectionMatrix();
+}
+/** One look for the lights: the toon look when every actor is a chibi, the soft-toy look otherwise. */
+function relight() {
+  const allChibi = actors.length > 0 && actors.every(a => a.kind() === "chibi");
+  renderer.toneMapping = allChibi ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  key.intensity = allChibi ? 2.2 : 1.6; rim.intensity = allChibi ? 0 : 1.2; hemi.intensity = allChibi ? 1.1 : .5; hemi.groundColor.set(allChibi ? "#6a4a78" : "#2a1020");
+  // a chibi next to a blob keeps its flat toon colours
+  for (const a of actors) a.toneMapped(!allChibi && a.kind() !== "chibi");
+}
+function reframe() {
+  if (!view && actors[0] && (opts.framing === "portrait" || opts.framing === "full")) frameBox = actors[0].framingBox(opts.framing);
+  resize();
+}
+
+// ── pointer: drag turns (the eyes never follow the pointer) ───────────────────────────
+const dragTarget = () => opts.drag === false ? null : actors[0];
+const onDown = e => { if (!dragTarget()) return; dragging = true; lastX = e.clientX; try { canvas.setPointerCapture(e.pointerId); } catch { /* fine */ } canvas.style.cursor = "grabbing"; poke(); };
+const onMove = e => { if (!dragging) return; dragTarget()?.turnBy((e.clientX - lastX) * 0.01); lastX = e.clientX; poke(); };
+const onUp = () => { if (!dragging) return; dragging = false; canvas.style.cursor = "grab"; poke(); };
+canvas.addEventListener("pointerdown", onDown); canvas.addEventListener("pointermove", onMove);
+canvas.addEventListener("pointerup", onUp); canvas.addEventListener("pointercancel", onUp);
+if (opts.drag !== false) { canvas.style.cursor = "grab"; canvas.style.touchAction = "pan-y"; }
+
+// ── animation loop (renders only while needed; pauses when hidden or inactive) ──────────
+// Full speed for a moment after an event, the idle rate after that, then nothing after a quiet
+// while until the next blink (frameBudget.ts).
+function invalidate() { need = true; if (disposed) return; if (timer) { clearTimeout(timer); timer = 0; running = false; } if (!running) { running = true; raf = requestAnimationFrame(loop); } }
+/** Something happened: full speed for a moment. */
+function poke() { lastEvent = performance.now(); invalidate(); }
+function later(ms) { running = true; timer = setTimeout(() => { timer = 0; raf = requestAnimationFrame(loop); }, Math.max(0, ms)); }
+const onMotion = () => { reduced = !!motionQuery?.matches; poke(); };
+motionQuery?.addEventListener?.("change", onMotion);
+// Off screen (scrolled away): no frames at all.
+const io = typeof IntersectionObserver === "function" ? new IntersectionObserver((es) => { const v = es.some(e => e.isIntersecting); if (v === onScreen) return; onScreen = v; if (v) invalidate(); }) : null;
+io?.observe(canvas);
+
+function loop(now) {
+  running = false; if (disposed || document.hidden) return;
+  if (!active && !need) return;
+  // Idle rate: skip animation frames until this one is due (an event draws straight away).
+  if (!need && due && now < due - 4) { running = true; raf = requestAnimationFrame(loop); return; }
+  due = 0;
+  let busy = dragging, nextBlink = Infinity;
+  for (const a of actors) { if (a.tick(now)) busy = true; nextBlink = Math.min(nextBlink, a.nextBlink()); }
+  renderer.render(scene, camera);
+  need = false;
+  if (!active) return;
+  const b = { now, lastEvent, busy, calm: stillAll || reduced, hidden: document.hidden || !onScreen, maxFps };
+  const d = frameDelay(b);
+  if (d === 0) { running = true; raf = requestAnimationFrame(loop); }
+  else if (d !== null) { due = now + d; running = true; raf = requestAnimationFrame(loop); }
+  else { const w = wakeAt(b, nextBlink); if (w !== null) later(w - now); }
+}
+const onVisible = () => { if (!document.hidden) invalidate(); };
+document.addEventListener("visibilitychange", onVisible);
+
+/** One frame of the pose without scheduling another (for pictures taken before anything moved). */
+function loopOnce() { const a = active, n = need; active = false; need = true; const r = running; running = false; loop(performance.now()); running = r; active = a; need = n; }
+
+/**
+ * A picture of the stage as it is now: the pose made current, then framed on `boxFn()` (or the
+ * scene camera when there's none), with the plum backdrop unless `clear`.
+ */
+function capture(boxFn, framing = "portrait", px = 1024, clear = false, size = null) {
+  const w = size ? size[0] : px, h = size ? size[1] : framing === "full" ? Math.round(px * 1.25) : px;
+  const pr = renderer.getPixelRatio(), pos = camera.position.clone(), quat = camera.quaternion.clone(), aspect = camera.aspect;
+  loopOnce();
+  const box = boxFn ? boxFn() : null;
+  const shadows = actors.map(a => a.shadowShown(clear ? false : null)); // no floor shadow on a see-through picture
+  renderer.setPixelRatio(1); renderer.setSize(w, h, false); camera.aspect = w / h;
+  if (box) aimAt(box, framing); else { camera.updateProjectionMatrix(); if (view) aimView(); }
+  renderer.render(scene, camera);
+  const out = document.createElement("canvas"); out.width = w; out.height = h; const g = out.getContext("2d");
+  if (!clear) { g.fillStyle = "#211520"; g.fillRect(0, 0, w, h); const r = g.createRadialGradient(w / 2, h * .42, 0, w / 2, h * .42, Math.max(w, h) * .7); r.addColorStop(0, "rgba(231,180,238,.30)"); r.addColorStop(1, "rgba(231,180,238,0)"); g.fillStyle = r; g.fillRect(0, 0, w, h); }
+  g.drawImage(renderer.domElement, 0, 0, w, h);
+  actors.forEach((a, i) => a.shadowShown(shadows[i]));
+  renderer.setPixelRatio(pr); camera.position.copy(pos); camera.quaternion.copy(quat); camera.aspect = box ? 1 : aspect; resize(); invalidate();
+  return out;
+}
+
+const S = {
+  THREE, scene, small,
+  poke, invalidate, loopOnce, capture, reframe, relight,
+  /** An event happened at `now` (a mood change): full speed for a moment, without asking for a frame. */
+  mark(now) { lastEvent = now; },
+  reduced: () => reduced,
+  isDragging: (api) => dragging && dragTarget()?.api === api,
+};
+
+// ── tidy up ────────────────────────────────────────────────────────────────────────
+function dispose() {
+  if (disposed) return;
+  disposed = true; cancelAnimationFrame(raf); clearTimeout(timer); ro.disconnect(); io?.disconnect(); motionQuery?.removeEventListener?.("change", onMotion);
+  document.removeEventListener("visibilitychange", onVisible);
+  canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointermove", onMove);
+  canvas.removeEventListener("pointerup", onUp); canvas.removeEventListener("pointercancel", onUp);
+  for (const a of actors.splice(0)) a.dispose();
+  if (scene.environment) scene.environment.dispose();
+  pmrem.dispose(); renderer.dispose();
+  try { renderer.forceContextLoss(); } catch { /* fine */ }
+}
+
+resize();
+return {
+  /** Puts a character on the stage. Returns its actor (see Actor in engine.d.ts). */
+  addActor(look = DEFAULT_LOOK, aopts = {}) {
+    const a = makeActor(S, look, { still: stillAll, ...aopts, small });
+    actors.push(a); a.apply(); relight(); poke();
+    return a.api;
+  },
+  removeActor(api) { const i = actors.findIndex(a => a.api === api); if (i < 0) return; actors.splice(i, 1)[0].dispose(); relight(); reframe(); poke(); },
+  get actors() { return actors.map(a => a.api); },
+  /** The scene camera: every actor in view, from a fixed angle ("front", "above", "below", "close", "wide"). Null: back to the single-character framing. */
+  setView(v) { view = v ? { angle: ANGLES[v.angle] ? v.angle : "front" } : null; resize(); poke(); },
+  setStill(s) { stillAll = !!s; for (const a of actors) a.setStillRaw(stillAll); poke(); },
+  setActive(a) { active = !!a; poke(); },
+  /** Where the top of an actor's head is on screen, as fractions (x from the left, y from the top). */
+  headOf(api) {
+    const a = actors.find(x => x.api === api); if (!a) return null;
+    const b = a.framingBox("full"); if (b.isEmpty()) return null;
+    const v = new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2).project(camera);
+    return { x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
+  },
+  /** A picture of the whole scene as the scene camera sees it (see-through, for drawing over a backdrop). */
+
+  sceneSnapshot(w, h, clear = true) { return capture(null, "full", w, clear, [w, h]); },
+  /** Framing helpers for actors' own pictures. */
+  capture,
+  dispose,
+};
+}
+
+/** Builds one character: its look, face, materials and motion, on stage S. */
+function makeActor(S, look, opts) {
+const { scene } = S;
+const invalidate = () => S.invalidate(), poke = () => S.poke(), loopOnce = () => S.loopOnce();
+const small = opts.small;
+let state = toState(look);
+// Music playing on her Mac: headphones (with the notes and the head-bob) on top of the look's own
+// things. Shown only: never in a picture (snapshot, moodPictures) and never part of the look.
+let ownWear = new Set(state.wear), music = !!opts.music, lending = false;
+if (music) state.wear = musicWear(ownWear, true);
+if (opts.mood) state.mood = opts.mood;
+if (opts.activity) state.activity = opts.activity;
+let still = !!opts.still;
+let yaw = opts.yaw ?? -0.25, yawV = 0;
+// Talking: how open the mouth is (0 = the mood's own mouth), set from the voice while it plays.
+let talkOpen = 0, talkShape = null;
+const VISEME_SET = new Set(["A", "E", "I", "O", "U", "MBP", "FV", "rest"]);
+
+// A gesture or a little reaction playing now (react(), gesture()): { kind, t0 } in seconds. A held
+// pose (pose()) stays at its peak: the scene composer's fixed poses.
+let move = null;
+const MOVE_SECS = { tilt: 1.2, bounce: .5, nod: .9, wave: 1.8, clap: 1.4, shrug: 1.4, think: 2.2 };
+/** How far into the current move (0–1), or -1 when there's none. */
+function moveAt(t, kind) { if (!move || (kind && move.kind !== kind)) return -1; if (move.hold != null) return move.hold; const p = (t - move.t0) / MOVE_SECS[move.kind]; if (p >= 1) { move = null; return -1; } return Math.max(0, p); }
+const posing = () => move?.hold != null;
 
 // ── textures ─────────────────────────────────────────────────────────────────────
 function canvasTex(w, h, draw, color = true){ const cv = document.createElement("canvas"); cv.width = w; cv.height = h; draw(cv.getContext("2d"), w, h); const t = new THREE.CanvasTexture(cv); if (color) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
@@ -253,7 +419,6 @@ const tails = {};
 
 // ── ANIME CHIBI v2: cel shading, outlines, layered anime eyes, tapered hair locks, mitten hands, props ──
 const chibiRoot = new THREE.Group(); chibiRoot.visible = false; root.add(chibiRoot);
-const hemi = scene.children.find(o => o.isHemisphereLight);
 const toonRamp = (() => { const d = new Uint8Array([120, 120, 200, 255]); const t = new THREE.DataTexture(d, 4, 1, THREE.RedFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
 const toon = (color) => new THREE.MeshToonMaterial({ color, gradientMap: toonRamp });
 const skinRamp = (() => { const d = new Uint8Array([228, 228, 246, 255]); const t = new THREE.DataTexture(d, 4, 1, THREE.RedFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
@@ -858,7 +1023,7 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   if (mood === "loving") { hz += .14 + (still ? 0 : Math.sin(t * 1.6) * .04); }
   if (talking && !still) hx += Math.sin(t * 9) * .035;
   // reactions and gestures (none touch anyone: a tilt, a nod, a wave, a clap, a shrug, a think)
-  if (!still) {
+  if (!still || posing()) {
     hz += env(pTilt) * .17 + env(pThink) * .12 + (pShrug < 0 ? 0 : Math.sin(pShrug * Math.PI * 2) * .1);
     if (pNod >= 0) hx += Math.sin(pNod * Math.PI * 4) * .14 * (1 - pNod);
     if (pWave >= 0) hz += Math.sin(t * 7) * .04 * env(pWave);
@@ -907,7 +1072,7 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     if (talking && !["excited", "happy", "thinking", "surprised", "loving", "cheeky", "proud", "shy"].includes(mood)) tr = T(.22 + (still ? 0 : Math.sin(t * 2.1) * .04), -.08 + (still ? 0 : Math.sin(t * 3.3) * .05), .17);
     if (mood === "sleepy") { tl = T(-.2, -.3, .05); tr = T(.2, -.3, .05); }
   } else if (mood === "excited" || mood === "happy") { if (act !== "cocoa" && act !== "sleepy") tl = T(-.26, .3 + (still ? 0 : Math.sin(t * 9) * .03), .05); }
-  if (!still && act === "none") { // arm gestures, only when her hands are free
+  if ((!still || posing()) && act === "none") { // arm gestures, only when her hands are free
     if (pWave >= 0) tr = T(.3 + Math.sin(t * 14) * .05, .42, .12);
     if (pClap >= 0) { const c = .015 + Math.abs(Math.sin(t * 11)) * .085; tl = T(-c, .0, .24); tr = T(c, .0, .24); }
     if (pShrug >= 0) { tl = T(-.34, -.02 + env(pShrug) * .06, .14); tr = T(.34, -.02 + env(pShrug) * .06, .14); }
@@ -1019,8 +1184,6 @@ function apply() {
   beanieMat.color.set(state.beanie);
   const isChibi = state.kind === "chibi";
   pip.visible = !isChibi; chibiRoot.visible = isChibi;
-  renderer.toneMapping = isChibi ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-  key.intensity = isChibi ? 2.2 : 1.6; rim.intensity = isChibi ? 0 : 1.2; if (hemi) { hemi.intensity = isChibi ? 1.1 : .5; hemi.groundColor.set(isChibi ? "#6a4a78" : "#2a1020"); }
   if (isChibi) buildChibi();
   chibi.visible = hair.visible = isChibi;
   head.position.y = isChibi ? .5 : 0; head.scale.setScalar(isChibi ? .62 : 1);
@@ -1031,122 +1194,14 @@ function apply() {
   parts.scarf.position.y = isChibi ? -.18 : 0;
   for (const e of ["wolf", "fox", "cat", "bunny", "bear"]) { parts[e].visible = state.ears === e; parts[e].traverse(o => { if (o.isMesh && o.material !== pinkInner) o.material = isChibi ? hairMat : bodyMat; }); }
   for (const w of ["beanie", "scarf", "glasses", "headphones"]) parts[w].visible = state.wear.has(w);
-  if (opts.framing === "portrait" || opts.framing === "full") { frameBox = framingBox(opts.framing); resize(); }
+  S.relight(); S.reframe();
   invalidate();
 }
 
-// ── pointer: drag turns (the eyes never follow the pointer) ───────────────────────────
-const onDown = e => { dragging = true; lastX = e.clientX; try { canvas.setPointerCapture(e.pointerId); } catch { /* fine */ } canvas.style.cursor = "grabbing"; poke(); };
-const onMove = e => { if (!dragging) return; yawV = (e.clientX - lastX) * 0.01; yaw += yawV; lastX = e.clientX; poke(); };
-const onUp = () => { dragging = false; canvas.style.cursor = "grab"; poke(); };
-canvas.addEventListener("pointerdown", onDown); canvas.addEventListener("pointermove", onMove);
-canvas.addEventListener("pointerup", onUp); canvas.addEventListener("pointercancel", onUp);
-canvas.style.cursor = "grab"; canvas.style.touchAction = "pan-y";
-
-// ── animation loop (renders only while needed; pauses when hidden or inactive) ──────────
-// Full speed for a moment after an event, the idle rate after that, then nothing after a quiet
-// while until the next blink (frameBudget.ts).
-function invalidate() { need = true; if (disposed) return; if (timer) { clearTimeout(timer); timer = 0; running = false; } if (!running) { running = true; raf = requestAnimationFrame(loop); } }
-/** Something happened: full speed for a moment. */
-function poke() { lastEvent = performance.now(); invalidate(); }
-function later(ms) { running = true; timer = setTimeout(() => { timer = 0; raf = requestAnimationFrame(loop); }, Math.max(0, ms)); }
-const onMotion = () => { reduced = !!motionQuery?.matches; poke(); };
-motionQuery?.addEventListener?.("change", onMotion);
-// Off screen (scrolled away): no frames at all.
-const io = typeof IntersectionObserver === "function" ? new IntersectionObserver((es) => { const v = es.some(e => e.isIntersecting); if (v === onScreen) return; onScreen = v; if (v) invalidate(); }) : null;
-io?.observe(canvas);
 let nextBlink = performance.now() + 2500, blinkT = -1, nextLook = 0, lastMood = "", moodT = 0;
 const gaze = new THREE.Vector2(), wander = new THREE.Vector2(), zero = new THREE.Vector2();
 
-function loop(now) {
-  running = false; if (disposed || document.hidden) return;
-  if (!active && !need) return;
-  // Idle rate: skip animation frames until this one is due (an event draws straight away).
-  if (!need && due && now < due - 4) { running = true; raf = requestAnimationFrame(loop); return; }
-  due = 0;
-  // gaze: where it likes to look, mostly at you, sometimes a glance away or up
-  if (now > nextLook) { const r = Math.random();
-    if (r < .5) wander.set((Math.random() - .5) * .15, (Math.random() - .5) * .1); else if (r < .75) wander.set((Math.random() < .5 ? -1 : 1) * (.5 + Math.random() * .5), (Math.random() - .4) * .4); else wander.set((Math.random() - .5) * .8, .45 + Math.random() * .3);
-    nextLook = now + (r < .5 ? 2200 : 900) + Math.random() * 2200; }
-  gaze.lerp(still ? zero : wander, still ? 1 : 0.08);
-  const gx = gaze.x * .055, gy = gaze.y * .04;
-  for (const e of [eL, eR]) e.position.y = gy, e.children.forEach(c => c.position.x = (c.userData.ox ??= c.position.x) + gx);
-  pip.rotation.y = yaw + (still ? 0 : gaze.x * .22); pip.rotation.x = still ? 0 : -gaze.y * .08;
-  if (!dragging) { yaw += yawV; yawV *= .9; if (Math.abs(yawV) < 1e-4) yawV = 0; }
-  // breathe + idle bob
-  const t = now / 1000;
-  const breathe = still ? 0 : Math.sin(t * 1.6) * .018;
-  pip.scale.set(1 + breathe * .6, 1 - breathe, 1 + breathe * .6); pip.position.y = still ? 0 : Math.sin(t * 1.6) * .015;
-  // blink
-  if (!still && now > nextBlink) { blinkT = now; nextBlink = now + 2500 + Math.random() * 3500; }
-  let lid = 1; if (blinkT > 0) { const k = (now - blinkT) / 160; lid = k < 1 ? Math.abs(1 - 2 * k) * .9 + .1 : 1; if (k >= 1) blinkT = -1; }
-  // mood → face
-  const m = state.mood;
-  const closedUp = m === "happy", closedDown = m === "sleepy" || m === "proud";
-  eyes.visible = !(closedUp || closedDown || m === "loving"); eR.visible = m !== "cheeky"; heartEyes.visible = m === "loving";
-  happyEyes.visible = closedUp || m === "cheeky"; happyEyes.children[0].visible = m !== "cheeky"; sleepyEyes.visible = closedDown;
-  if (m === "loving") heartEyes.children.forEach((h, i) => h.scale.setScalar(still ? 1 : 1 + Math.max(0, Math.sin(t * 6 + i * .3)) * .12)); // heartbeat
-  const big = m === "excited" ? 1.18 : m === "surprised" ? 1.28 : 1, sq = m === "sad" ? .8 : m === "shy" ? .85 : 1;
-  eL.scale.set(big, big * lid * sq, big); eR.scale.set(big, big * lid * sq, big);
-  if (m === "shy") for (const e of [eL, eR]) { e.position.y = -.04; e.children.forEach(c => c.position.x = c.userData.ox + .045); }
-  if (m === "sad") for (const e of [eL, eR]) { e.position.y = -.03; e.children.forEach(c => c.position.x = c.userData.ox); }
-  for (const c of blobCheeks) { const b = m === "shy" || m === "loving" ? 1.45 : m === "excited" ? 1.15 : 1; c.scale.set(1.25 * b, .8 * b, 1); }
-  if (m === "thinking") { eL.position.y = eR.position.y = .05; for (const e of [eL, eR]) e.children.forEach(c => c.position.x = c.userData.ox + .045); }
-  smile.visible = open.visible = flat.visible = smirk.visible = tongueOut.visible = false; smile.rotation.z = Math.PI; smile.position.y = 0; flat.scale.set(1, 1, 1);
-  const moodMouth = { happy: "smile", excited: "grin", thinking: "smirk", sleepy: "O-small", surprised: "O", shy: "wavy", sad: "frown", proud: "smirk", loving: "smile", cheeky: "tongue" }[m] || "smile-small";
-  // while talking, the voice picks the shape: a closed "M", then "E", "O" and a wide "A" as it gets louder
-  // while talking, the voice picks the shape (a viseme: audio.ts and visemes.ts); loudness alone if there's none
-  const mouth = talkOpen <= 0 ? moodMouth : talkShape && talkShape !== "rest" ? talkShape : talkOpen < .3 ? "MBP" : talkOpen < .55 ? "E" : talkOpen < .8 ? "O" : "A";
-  if (mouth === "smile") { smile.visible = true; smile.scale.set(1.25, 1.25, 1); }
-  else if (mouth === "smile-small") { smile.visible = true; smile.scale.set(.85, .7, 1); }
-  else if (mouth === "smirk") smirk.visible = true;
-  else if (mouth === "frown") { smile.visible = true; smile.rotation.z = 0; smile.scale.set(.85, .75, 1.6); smile.position.y = -.03; }
-  else if (mouth === "wavy") { flat.visible = true; flat.scale.set(1, .7, 1); }
-  else if (mouth === "tongue") { smile.visible = true; smile.scale.set(.8, .7, 1); tongueOut.visible = true; }
-  else if (mouth === "grin") { open.visible = true; open.scale.set(1.6, 1.3, 1); tongue.visible = true; }
-  else if (mouth === "M" || mouth === "MBP") { flat.visible = true; flat.scale.set(.8, mouth === "MBP" ? 1.25 : 1, 1); }
-  else if (mouth === "FV") { flat.visible = true; flat.scale.set(1.05, .8, 1); open.visible = true; open.scale.set(.9, .28, 1); tongue.visible = false; }
-  else if (mouth === "E") { open.visible = true; open.scale.set(1.15, .5 * (.6 + .4 * talkOpen), 1); tongue.visible = false; }
-  else if (mouth === "I") { open.visible = true; open.scale.set(1.3, .3, 1); tongue.visible = false; }
-  else if (mouth === "U") { open.visible = true; open.scale.set(.48, .58, 1); tongue.visible = false; }
-  else if (mouth === "A") { open.visible = true; open.scale.set(1.05, 1.15 * (.6 + .4 * talkOpen), 1); tongue.visible = true; }
-  else { open.visible = true; const s = { O: [.75, 1.05], "O-small": [.55, .55] }[mouth] || [1, 1]; open.scale.set(s[0], s[1], 1); tongue.visible = false; }
-  // gentle sway of the blob's ears and the chibi's tail
-  const sway = still ? 0 : Math.sin(t * 2.2) * .04;
-  for (const t2 of Object.values(tails)) if (t2.visible) t2.rotation.y = still ? 0 : Math.sin(t * 2.6) * .35;
-  for (const e of ["wolf", "fox", "cat", "bunny", "bear"]) parts[e].children.forEach((c, i) => c.rotation.y = (i ? -1 : 1) * sway);
-  if (state.kind === "chibi") animateChibi(now, still, gaze, lid, m, mouth);
-  if (m !== lastMood) { lastMood = m; moodT = t; lastEvent = now; }
-  const ms = t - moodT;
-  if (state.kind !== "chibi" && !still) { // the blob moves with its mood too
-    pip.rotation.z = m === "happy" || m === "loving" ? Math.sin(t * 1.6) * .07 : m === "shy" ? .1 + Math.sin(t * 1.1) * .03 : m === "cheeky" ? -.12 : 0;
-    if (m === "excited") pip.position.y += Math.abs(Math.sin(t * 5)) * .14;
-    if (m === "surprised") pip.position.y += Math.sin(Math.min(1, ms / .45) * Math.PI) * .22;
-    if (m === "sad") { pip.rotation.x += .14; pip.position.y -= .03; }
-    if (m === "proud") pip.rotation.x -= .12;
-    if (m === "shy") pip.rotation.y -= .25;
-    // reactions and gestures on the blob: it has no arms, so the whole body says it
-    const env = (p) => p < 0 ? 0 : Math.sin(Math.PI * p), pAt = (k) => moveAt(t, k);
-    const pN = pAt("nod"), pB = pAt("bounce"), pT = pAt("tilt"), pW = pAt("wave"), pC = pAt("clap"), pS = pAt("shrug"), pK = pAt("think");
-    if (pN >= 0) pip.rotation.x += Math.sin(pN * Math.PI * 4) * .12 * (1 - pN);
-    if (pB >= 0) pip.position.y += env(pB) * .1;
-    pip.rotation.z += env(pT) * .14 + env(pK) * .1 + (pW >= 0 ? Math.sin(t * 12) * .08 * env(pW) : 0) + (pS >= 0 ? Math.sin(pS * Math.PI * 2) * .1 : 0);
-    if (pC >= 0) pip.position.y += Math.abs(Math.sin(t * 11)) * .05 * env(pC);
-  } else if (state.kind !== "chibi") pip.rotation.z = 0;
-  moodFx(t, still, m, ms);
-  renderer.render(scene, camera);
-  need = false;
-  if (!active) return;
-  const b = { now, lastEvent, busy: dragging || yawV !== 0 || blinkT > 0 || talkOpen > 0 || move !== null, calm: still || reduced, hidden: document.hidden || !onScreen, maxFps };
-  const d = frameDelay(b);
-  if (d === 0) { running = true; raf = requestAnimationFrame(loop); }
-  else if (d !== null) { due = now + d; running = true; raf = requestAnimationFrame(loop); }
-  else { const w = wakeAt(b, nextBlink); if (w !== null) later(w - now); }
-}
-const onVisible = () => { if (!document.hidden) invalidate(); };
-document.addEventListener("visibilitychange", onVisible);
-
-// ── pictures: render into an image, framed on the head and shoulders or the whole character ──
+// ── pictures: framed on the head and shoulders or the whole character ──
 function visBox(obj) { const b = new THREE.Box3(), tb = new THREE.Box3(); obj.updateWorldMatrix(true, true);
   (function walk(o) { if (!o.visible) return; if (o.isMesh && o.geometry) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); tb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); b.union(tb); } for (const c of o.children) walk(c); })(obj);
   return b; }
@@ -1159,17 +1214,15 @@ function framingBox(framing) {
   box.min.y = hc.y - .78; box.min.x = Math.max(box.min.x, hc.x - .75); box.max.x = Math.min(box.max.x, hc.x + .75);
   return box;
 }
-function aimAt(box, framing, margin) {
-  const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
-  const half = Math.max(sz.y / 2, sz.x / 2 / camera.aspect) * (margin ?? (framing === "full" ? 1.08 : 1.12));
-  camera.position.set(c.x, c.y, c.z + half / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) + sz.z / 2); camera.lookAt(c);
-  camera.updateProjectionMatrix();
-}
 /** Runs `fn` with the look's own things only (no music headphones), for pictures. */
 function plain(fn) {
   if (!music || lending || ownWear.has("headphones")) return fn();
   lending = true; state.wear = new Set(ownWear); apply();
   try { return fn(); } finally { lending = false; state.wear = musicWear(ownWear, music); apply(); }
+}
+function snapshotNow(framing = "portrait", px = 1024, clear = false, fixedBox = null) {
+  if (state.kind === "chibi" && !CH) buildChibi();
+  return S.capture(() => fixedBox ?? framingBox(framing), framing, px, clear);
 }
 function snapshot(framing, px, clear) { return plain(() => snapshotNow(framing, px, clear)); }
 /**
@@ -1187,67 +1240,40 @@ function turnaround(yaws, framing = "full", px = 512, clear = false) {
     } finally { still = wasStill; yaw = wasYaw; yawV = wasV; invalidate(); }
   });
 }
-function snapshotNow(framing = "portrait", px = 1024, clear = false, fixedBox = null) {
-  const w = px, h = framing === "full" ? Math.round(px * 1.25) : px;
-  const pr = renderer.getPixelRatio(), pos = camera.position.clone(), quat = camera.quaternion.clone();
-  if (state.kind === "chibi" && !CH) buildChibi();
-  // make sure the pose is current, even when nothing has animated yet
-  loopOnce();
-  const box = fixedBox ?? framingBox(framing);
-  const shadowWas = shadow.visible; if (clear) shadow.visible = false; // no floor shadow on a see-through picture
-  renderer.setPixelRatio(1); renderer.setSize(w, h, false); camera.aspect = w / h;
-  aimAt(box, framing);
-  renderer.render(scene, camera);
-  const out = document.createElement("canvas"); out.width = w; out.height = h; const g = out.getContext("2d");
-  if (!clear) { g.fillStyle = "#211520"; g.fillRect(0, 0, w, h); const r = g.createRadialGradient(w / 2, h * .42, 0, w / 2, h * .42, Math.max(w, h) * .7); r.addColorStop(0, "rgba(231,180,238,.30)"); r.addColorStop(1, "rgba(231,180,238,0)"); g.fillStyle = r; g.fillRect(0, 0, w, h); }
-  g.drawImage(renderer.domElement, 0, 0, w, h);
-  shadow.visible = shadowWas; renderer.setPixelRatio(pr); camera.position.copy(pos); camera.quaternion.copy(quat); camera.aspect = 1; resize(); invalidate();
-  return out;
-}
-/** One frame of the pose without scheduling another (for pictures taken before anything moved). */
-function loopOnce() { const a = active, n = need; active = false; need = true; const r = running; running = false; loop(performance.now()); running = r; active = a; need = n; }
 
 // ── tidy up ────────────────────────────────────────────────────────────────────────
 function dispose() {
-  if (disposed) return;
-  disposed = true; cancelAnimationFrame(raf); clearTimeout(timer); ro.disconnect(); io?.disconnect(); motionQuery?.removeEventListener?.("change", onMotion);
-  document.removeEventListener("visibilitychange", onVisible);
-  canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointermove", onMove);
-  canvas.removeEventListener("pointerup", onUp); canvas.removeEventListener("pointercancel", onUp);
+  S.scene.remove(root);
   const mats = new Set(), texs = new Set();
-  scene.traverse(o => { if (o.geometry) o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []; for (const m of ms) mats.add(m); });
+  root.traverse(o => { if (o.geometry) o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []; for (const m of ms) mats.add(m); });
   for (const m of [bodyMat, dark, irisMat, pupilMat, hairMat, outfitMat, shoeMat, white, mouthMat, tongueMat, cheekMat, pinkInner, beanieMat, scarfMat, frameMat, lensMat, phoneMat, OL.thick, OL.mid, OL.thin, ...merged.keep]) mats.add(m);
   for (const m of mats) { for (const k of ["map", "normalMap", "gradientMap"]) if (m[k]) texs.add(m[k]); m.dispose(); }
   for (const t of [noiseNormal, shadowTex, faceTex, toonRamp, skinRamp, ...texs]) t.dispose();
-  if (scene.environment) scene.environment.dispose();
-  pmrem.dispose(); renderer.dispose();
-  try { renderer.forceContextLoss(); } catch { /* fine */ }
 }
 
-resize(); apply();
 const api = {
   setLook(l) { state = toState(l); ownWear = new Set(state.wear); state.wear = musicWear(ownWear, music); apply(); poke(); },
   setMusic(on) { on = !!on; if (on === music) return; music = on; state.wear = musicWear(ownWear, music); apply(); poke(); },
-  setMood(m) { if (state.mood !== m) lastEvent = performance.now(); state.mood = m; invalidate(); },
+  setMood(m) { if (state.mood !== m) S.mark(performance.now()); state.mood = m; invalidate(); },
   setActivity(a) { if (state.activity === a) return; state.activity = a; apply(); poke(); },
-  setStill(s) { still = !!s; poke(); },
-  setActive(a) { active = !!a; poke(); },
   /** A little reaction to a sentence: "tilt" (a question), "bounce" (an exclamation), "nod" (a yes). */
-  react(kind) { if (!MOVE_SECS[kind] || still || reduced) return; move = { kind, t0: performance.now() / 1000 }; poke(); },
+  react(kind) { if (!MOVE_SECS[kind] || still || S.reduced()) return; move = { kind, t0: performance.now() / 1000 }; poke(); },
   /** A gesture from the reply (a closed list: nod, wave, clap, shrug, think). */
-  gesture(name) { if (!isGesture(name) || still || reduced) return; move = { kind: name, t0: performance.now() / 1000 }; poke(); },
+  gesture(name) { if (!isGesture(name) || still || S.reduced()) return; move = { kind: name, t0: performance.now() / 1000 }; poke(); },
+  /** A held pose for a picture (the scene composer): one of the gestures at its peak, or null for none. */
+  pose(name) { move = isGesture(name) ? { kind: name, t0: 0, hold: name === "nod" ? .12 : name === "shrug" ? .25 : .5 } : null; poke(); },
   /** Talking: a number (how open, 0–1) or { open, shape } with a viseme (A, E, I, O, U, MBP, FV, rest). */
   setMouth(m) {
     const o = typeof m === "object" && m ? m : { open: m };
     const v = Math.max(0, Math.min(1, Number(o.open) || 0)), s = VISEME_SET.has(o.shape) ? o.shape : null;
     if (v === talkOpen && s === talkShape) return; talkOpen = v; talkShape = s; poke(); },
-
+  /** Where it stands on the stage (x, z) and which way it faces (yaw, radians). */
+  place(x = 0, z = 0, facing = yaw) { root.position.set(x, 0, z); yaw = facing; yawV = 0; S.reframe(); poke(); },
   snapshot,
-  /** A still head-and-shoulders picture (PNG data URL) for each mood, posed with no movement. */
   turnaround,
   getLook() { return normaliseLook({ ...state, wear: [...ownWear] }); },
+  /** A still head-and-shoulders picture (PNG data URL) for each mood, posed with no movement. */
   moodPictures(moods, px = 256) {
-
     return plain(() => {
       const wasStill = still, wasMood = state.mood, out = {};
       still = true;
@@ -1256,9 +1282,104 @@ const api = {
       return out;
     });
   },
-  dispose,
 };
-// In development only: the stage on its canvas, for poking at from the console and the screenshot scripts.
-if (import.meta.env?.DEV) canvas.__pipStage = api;
-return api;
+
+// What the stage needs from an actor.
+return {
+  api, apply, dispose, framingBox,
+  kind: () => state.kind,
+  nextBlink: () => nextBlink,
+  setStillRaw(s) { still = s; },
+  turnBy(d) { yawV = d; yaw += d; },
+  shadowShown(v) { const was = shadow.visible; if (v !== null) shadow.visible = v; return was; },
+  toneMapped(on) { chibiRoot.traverse(o => { for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) if (m.toneMapped !== on) { m.toneMapped = on; m.needsUpdate = true; } }); },
+  /** One frame of motion. True while something is moving (a blink, talking, a gesture, a spin). */
+  tick(now) {
+    // gaze: where it likes to look, mostly at you, sometimes a glance away or up
+    if (now > nextLook) { const r = Math.random();
+      if (r < .5) wander.set((Math.random() - .5) * .15, (Math.random() - .5) * .1); else if (r < .75) wander.set((Math.random() < .5 ? -1 : 1) * (.5 + Math.random() * .5), (Math.random() - .4) * .4); else wander.set((Math.random() - .5) * .8, .45 + Math.random() * .3);
+      nextLook = now + (r < .5 ? 2200 : 900) + Math.random() * 2200; }
+    gaze.lerp(still ? zero : wander, still ? 1 : 0.08);
+    const gx = gaze.x * .055, gy = gaze.y * .04;
+    for (const e of [eL, eR]) e.position.y = gy, e.children.forEach(c => c.position.x = (c.userData.ox ??= c.position.x) + gx);
+    pip.rotation.y = yaw + (still ? 0 : gaze.x * .22); pip.rotation.x = still ? 0 : -gaze.y * .08;
+    if (!S.isDragging(api)) { yaw += yawV; yawV *= .9; if (Math.abs(yawV) < 1e-4) yawV = 0; }
+    // breathe + idle bob
+    const t = now / 1000;
+    const breathe = still ? 0 : Math.sin(t * 1.6) * .018;
+    pip.scale.set(1 + breathe * .6, 1 - breathe, 1 + breathe * .6); pip.position.y = still ? 0 : Math.sin(t * 1.6) * .015;
+    // blink
+    if (!still && now > nextBlink) { blinkT = now; nextBlink = now + 2500 + Math.random() * 3500; }
+    let lid = 1; if (blinkT > 0) { const k = (now - blinkT) / 160; lid = k < 1 ? Math.abs(1 - 2 * k) * .9 + .1 : 1; if (k >= 1) blinkT = -1; }
+    // mood → face
+    const m = state.mood;
+    const closedUp = m === "happy", closedDown = m === "sleepy" || m === "proud";
+    eyes.visible = !(closedUp || closedDown || m === "loving"); eR.visible = m !== "cheeky"; heartEyes.visible = m === "loving";
+    happyEyes.visible = closedUp || m === "cheeky"; happyEyes.children[0].visible = m !== "cheeky"; sleepyEyes.visible = closedDown;
+    if (m === "loving") heartEyes.children.forEach((h, i) => h.scale.setScalar(still ? 1 : 1 + Math.max(0, Math.sin(t * 6 + i * .3)) * .12)); // heartbeat
+    const big = m === "excited" ? 1.18 : m === "surprised" ? 1.28 : 1, sq = m === "sad" ? .8 : m === "shy" ? .85 : 1;
+    eL.scale.set(big, big * lid * sq, big); eR.scale.set(big, big * lid * sq, big);
+    if (m === "shy") for (const e of [eL, eR]) { e.position.y = -.04; e.children.forEach(c => c.position.x = c.userData.ox + .045); }
+    if (m === "sad") for (const e of [eL, eR]) { e.position.y = -.03; e.children.forEach(c => c.position.x = c.userData.ox); }
+    for (const c of blobCheeks) { const b = m === "shy" || m === "loving" ? 1.45 : m === "excited" ? 1.15 : 1; c.scale.set(1.25 * b, .8 * b, 1); }
+    if (m === "thinking") { eL.position.y = eR.position.y = .05; for (const e of [eL, eR]) e.children.forEach(c => c.position.x = c.userData.ox + .045); }
+    smile.visible = open.visible = flat.visible = smirk.visible = tongueOut.visible = false; smile.rotation.z = Math.PI; smile.position.y = 0; flat.scale.set(1, 1, 1);
+    const moodMouth = { happy: "smile", excited: "grin", thinking: "smirk", sleepy: "O-small", surprised: "O", shy: "wavy", sad: "frown", proud: "smirk", loving: "smile", cheeky: "tongue" }[m] || "smile-small";
+    // while talking, the voice picks the shape: a closed "M", then "E", "O" and a wide "A" as it gets louder
+    // while talking, the voice picks the shape (a viseme: audio.ts and visemes.ts); loudness alone if there's none
+    const mouth = talkOpen <= 0 ? moodMouth : talkShape && talkShape !== "rest" ? talkShape : talkOpen < .3 ? "MBP" : talkOpen < .55 ? "E" : talkOpen < .8 ? "O" : "A";
+    if (mouth === "smile") { smile.visible = true; smile.scale.set(1.25, 1.25, 1); }
+    else if (mouth === "smile-small") { smile.visible = true; smile.scale.set(.85, .7, 1); }
+    else if (mouth === "smirk") smirk.visible = true;
+    else if (mouth === "frown") { smile.visible = true; smile.rotation.z = 0; smile.scale.set(.85, .75, 1.6); smile.position.y = -.03; }
+    else if (mouth === "wavy") { flat.visible = true; flat.scale.set(1, .7, 1); }
+    else if (mouth === "tongue") { smile.visible = true; smile.scale.set(.8, .7, 1); tongueOut.visible = true; }
+    else if (mouth === "grin") { open.visible = true; open.scale.set(1.6, 1.3, 1); tongue.visible = true; }
+    else if (mouth === "M" || mouth === "MBP") { flat.visible = true; flat.scale.set(.8, mouth === "MBP" ? 1.25 : 1, 1); }
+    else if (mouth === "FV") { flat.visible = true; flat.scale.set(1.05, .8, 1); open.visible = true; open.scale.set(.9, .28, 1); tongue.visible = false; }
+    else if (mouth === "E") { open.visible = true; open.scale.set(1.15, .5 * (.6 + .4 * talkOpen), 1); tongue.visible = false; }
+    else if (mouth === "I") { open.visible = true; open.scale.set(1.3, .3, 1); tongue.visible = false; }
+    else if (mouth === "U") { open.visible = true; open.scale.set(.48, .58, 1); tongue.visible = false; }
+    else if (mouth === "A") { open.visible = true; open.scale.set(1.05, 1.15 * (.6 + .4 * talkOpen), 1); tongue.visible = true; }
+    else { open.visible = true; const s = { O: [.75, 1.05], "O-small": [.55, .55] }[mouth] || [1, 1]; open.scale.set(s[0], s[1], 1); tongue.visible = false; }
+    // gentle sway of the blob's ears and the chibi's tail
+    const sway = still ? 0 : Math.sin(t * 2.2) * .04;
+    for (const t2 of Object.values(tails)) if (t2.visible) t2.rotation.y = still ? 0 : Math.sin(t * 2.6) * .35;
+    for (const e of ["wolf", "fox", "cat", "bunny", "bear"]) parts[e].children.forEach((c, i) => c.rotation.y = (i ? -1 : 1) * sway);
+    if (state.kind === "chibi") animateChibi(now, still, gaze, lid, m, mouth);
+    if (m !== lastMood) { lastMood = m; moodT = t; S.mark(now); }
+    const ms = t - moodT;
+    if (state.kind !== "chibi" && !still) { // the blob moves with its mood too
+      pip.rotation.z = m === "happy" || m === "loving" ? Math.sin(t * 1.6) * .07 : m === "shy" ? .1 + Math.sin(t * 1.1) * .03 : m === "cheeky" ? -.12 : 0;
+      if (m === "excited") pip.position.y += Math.abs(Math.sin(t * 5)) * .14;
+      if (m === "surprised") pip.position.y += Math.sin(Math.min(1, ms / .45) * Math.PI) * .22;
+      if (m === "sad") { pip.rotation.x += .14; pip.position.y -= .03; }
+      if (m === "proud") pip.rotation.x -= .12;
+      if (m === "shy") pip.rotation.y -= .25;
+      // reactions and gestures on the blob: it has no arms, so the whole body says it
+      const env = (p) => p < 0 ? 0 : Math.sin(Math.PI * p), pAt = (k) => moveAt(t, k);
+      const pN = pAt("nod"), pB = pAt("bounce"), pT = pAt("tilt"), pW = pAt("wave"), pC = pAt("clap"), pS = pAt("shrug"), pK = pAt("think");
+      if (pN >= 0) pip.rotation.x += Math.sin(pN * Math.PI * 4) * .12 * (1 - pN);
+      if (pB >= 0) pip.position.y += env(pB) * .1;
+      pip.rotation.z += env(pT) * .14 + env(pK) * .1 + (pW >= 0 ? Math.sin(t * 12) * .08 * env(pW) : 0) + (pS >= 0 ? Math.sin(pS * Math.PI * 2) * .1 : 0);
+      if (pC >= 0) pip.position.y += Math.abs(Math.sin(t * 11)) * .05 * env(pC);
+    } else if (state.kind !== "chibi") pip.rotation.z = 0;
+    moodFx(t, still, m, ms);
+    return blinkT > 0 || talkOpen > 0 || (move !== null && move.hold == null) || yawV !== 0;
+  },
+};
+}
+
+export function createPipStage(canvas, look = DEFAULT_LOOK, opts = {}) {
+  const stage = createStage(canvas, opts);
+  const a = stage.addActor(look, opts);
+  const api = {
+    ...a,
+    setStill: (s) => stage.setStill(s),
+    setActive: (v) => stage.setActive(v),
+    dispose: () => stage.dispose(),
+  };
+  // In development only: the stage on its canvas, for poking at from the console and the screenshot scripts.
+  if (import.meta.env?.DEV) canvas.__pipStage = api;
+  return api;
 }

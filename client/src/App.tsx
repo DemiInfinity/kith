@@ -37,6 +37,7 @@ const Parent = lazy(() => import("./screens/Parent").then((m) => ({ default: m.P
 const Languages = lazy(() => import("./screens/Languages").then((m) => ({ default: m.Languages })));
 const Study = lazy(() => import("./screens/Study").then((m) => ({ default: m.Study })));
 const MyPip = lazy(() => import("./screens/MyPip").then((m) => ({ default: m.MyPip })));
+const Scene = lazy(() => import("./screens/Scene").then((m) => ({ default: m.Scene })));
 // The Mac app's own small call window (only ever opened by the Mac app).
 const CallMiniWindow = lazy(() => import("./screens/CallMiniWindow").then((m) => ({ default: m.CallMiniWindow })));
 // The avatar lab is a tool for working on Kith, so it isn't in the app people install.
@@ -196,6 +197,7 @@ const NAV: { to: string; icon: IconName; label: string; sub?: boolean }[] = [
   { to: "/oc", icon: "oc", label: "OC workshop", sub: true },
   // The label says the companion's own name ("My Pip").
   { to: "/my-pip", icon: "star", label: "My Pip", sub: true },
+  { to: "/scene", icon: "art", label: "Make a scene", sub: true },
   { to: "/settings", icon: "settings", label: "Settings" },
 ];
 const TABS: { to: string; icon: IconName; label: string }[] = [
@@ -211,7 +213,7 @@ function CreateMenu({ me, go }: { me: Me; go: (to: string) => void }) {
     <div className="screen narrow dgrid">
       <span className="hand">make something</span>
       <h2 className="screen-title">Create</h2>
-      {[["/stories", "pencil", "Stories with a friend", "Write together; every part credited"], ["/art", "art", "Art", "Challenges, sketchbook, mood board, feedback"], ["/oc", "oc", "OC workshop", "Your characters and their world"], ["/my-pip", "star", `My ${me.profile.name}`, `Make ${me.profile.name} in 3D: there’s only one`], ["/pip", "desk", `Ask ${me.profile.name} to make something`, "On its desk: quizzes, games, comics, slides and more"]].map(([to, ic, t, d]) => (
+      {[["/stories", "pencil", "Stories with a friend", "Write together; every part credited"], ["/art", "art", "Art", "Challenges, sketchbook, mood board, feedback"], ["/oc", "oc", "OC workshop", "Your characters and their world"], ["/my-pip", "star", `My ${me.profile.name}`, `Make ${me.profile.name} in 3D: there’s only one`], ["/scene", "art", "Make a scene", `${me.profile.name} and your characters in a comic panel`], ["/pip", "desk", `Ask ${me.profile.name} to make something`, "On its desk: quizzes, games, comics, slides and more"]].map(([to, ic, t, d]) => (
         <button key={to} className="card" style={{ flexDirection: "row", alignItems: "center", gap: 12, textAlign: "left" }} onClick={() => go(to)}>
           <span style={{ display: "inline-flex", color: "var(--lilac)" }}><Icon name={ic as IconName} size={26} /></span><span><b>{t}</b><br /><span className="small">{d}</span></span>
         </button>
@@ -315,7 +317,7 @@ function ChildApp({ me: initialMe }: { me: Me }) {
   const doing = doingText(state, baseMood, music);
   const onProfile = false;
   // The 3D makers: the title sits right under the header (no room left for the hanging picture).
-  const makerPage = path === "/my-pip" || path === "/oc";
+  const makerPage = path === "/my-pip" || path === "/oc" || path === "/scene";
   const openHelp = () => setHelp(true);
   // A worry typed outside chat: its words are already in the main chat.
   const goToChat = () => { setProfileOpen(false); pickThread(1); go("/"); };
@@ -324,6 +326,7 @@ function ChildApp({ me: initialMe }: { me: Me }) {
   if (path === "/talk") screen = energy ? <Talk me={me} energy={energy} go={go} leave={() => go(beforeTalk.current)} /> : <TalkLoading name={name} openHelp={openHelp} go={go} />;
   else if (path === "/oc") screen = <OC me={me} onTurn={onTurn} onMood={setMood} openHelp={openHelp} go={go} />;
   else if (path === "/my-pip") screen = <MyPip me={me} onSaved={onSaved} />;
+  else if (path === "/scene") screen = <Scene me={me} />;
   else if (path === "/memory") screen = <Remembers me={me} onSaved={onSaved} />;
   else if (path === "/me") screen = <Personality me={me} onSaved={onSaved} go={go} />;
   else if (path === "/shared") screen = <Shared me={me} />;
@@ -422,7 +425,8 @@ function ChildApp({ me: initialMe }: { me: Me }) {
         <Suspense fallback={<Loading />}>{screen}</Suspense>
         <nav className="tabbar" aria-label="Sections" hidden={path === "/talk"}>
           {TABS.map((t) => {
-            const on = t.to === path || (t.to === "/study" && path === "/languages") || (t.to === "/create" && ["/stories", "/art", "/oc", "/my-pip"].includes(path)) || (t.to === "/settings" && SETTINGS_PAGES.includes(path));
+            const on = t.to === path || (t.to === "/study" && path === "/languages") || (t.to === "/create" && ["/stories", "/art", "/oc", "/my-pip", "/scene"].includes(path))
+ || (t.to === "/settings" && SETTINGS_PAGES.includes(path));
             return <button key={t.to} className={on ? "on" : ""} aria-current={on ? "page" : undefined} onClick={() => go(t.to)}><Icon name={t.icon} on={on} /><span>{t.label}</span></button>;
           })}
           <button className="sos" onClick={openHelp}><Icon name="grownup" /><span>Grown-up?</span></button>
