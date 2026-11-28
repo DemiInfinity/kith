@@ -1,0 +1,27 @@
+[package]
+name = "kith-core"
+description = "Kith desktop: the server's shapes, the API client, sign-in, Markdown, chat state and the update check. No UI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+url.workspace = true
+sha2.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+pulldown-cmark.workspace = true
+minisign-verify.workspace = true
+semver.workspace = true
+thiserror.workspace = true
+flate2.workspace = true
+tar.workspace = true
+plist.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
