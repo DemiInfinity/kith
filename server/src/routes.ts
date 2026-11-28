@@ -27,6 +27,8 @@ import { registerPip } from "./routes-pip.js";
 import { pipPictureVersion } from "./pip/look.js";
 import { createReport, deliverReport, listReports, type Reporter } from "./reporting/reporter.js";
 import { toolLog } from "./connections/connections.js";
+import { forgetRemoved } from "./connections/mcp.js";
+import { registerConnections } from "./routes-connections.js";
 import { lowPowerShare, projectMonth, spendByKind, splits } from "./budget/budget.js";
 import { startOfDay, startOfMonth, startOfWeek } from "./budget/time.js";
 import { activitySince, logActivity } from "./desk/activity.js";
@@ -59,6 +61,7 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
   const { db, studio } = d;
   const turnDeps = (): Deps => ({ ...d, childName: childName(db) });
   registerSessionAdmin(app, db);
+  registerConnections(app, db);
 
   /**
    * Text typed outside chat: a worry is reported to the grown-up (she's told first, with the
@@ -676,7 +679,12 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
   app.put("/api/parent/settings", { preHandler: parent }, async (req) => {
     const current = loadParentSettings(db);
     const next = ParentSettings.parse({ ...current, ...(req.body as object) });
-    return saveParentSettings(db, next);
+    // "Trust the tools listed before pinning" is the server's to set (on loading old settings): the
+    // page can clear it, never set it.
+    next.connections = next.connections.map((c) => ({ ...c, legacyTrust: c.legacyTrust && Boolean(current.connections.find((x) => x.id === c.id)?.legacyTrust) }));
+    const saved = saveParentSettings(db, next);
+    forgetRemoved(db, saved.connections.map((c) => c.id));
+    return saved;
   });
 
   app.post("/api/parent/test-report", { preHandler: parent, config: { rateLimit: { max: 3, timeWindow: "10 minutes" } } }, async () => {

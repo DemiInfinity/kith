@@ -62,9 +62,26 @@ export const Connection = z.object({
   // Google only: what the companion may do beyond saving what it makes. All off until the parent says.
   features: z.object({ edit: z.boolean().default(false), calendar: z.boolean().default(false), tasks: z.boolean().default(false) })
     .default({ edit: false, calendar: false, tasks: false }),
+  // ── MCP connectors (kinds "mcp" and "kin") ──
+  // Which catalogue entry it was made from ("" = a server the parent typed in).
+  preset: z.string().regex(/^[a-z0-9-]{0,40}$/).default(""),
+  // Streamable HTTP, or the older HTTP+SSE. "auto" tries Streamable HTTP first, then SSE.
+  transport: z.enum(["auto", "streamable-http", "sse"]).default("auto"),
+  // The parent's "this is on our home network" box: lets it reach private addresses, and plain http there.
+  allowLan: z.boolean().default(false),
+  // The header the token goes in. Empty: "Authorization: Bearer <token>". Otherwise the token as-is in this header.
+  authHeader: z.string().regex(/^([A-Za-z][A-Za-z0-9-]{0,39})?$/, "A header name is letters, digits and dashes.")
+    .refine((h) => !/^(host|cookie|content-.*|transfer-encoding|connection|mcp-.*|accept|origin|referer)$/i.test(h), "That header can't carry a token.")
+    .default(""),
+  // Saved before tools were pinned: the tools the parent had listed are pinned the first time they're
+  // seen, so they keep working. Only the server sets this (on loading old settings); approving clears it.
+  legacyTrust: z.boolean().default(false),
 });
 export type Connection = z.infer<typeof Connection>;
+/** Connectors that talk MCP (everything else is a specific API, chosen on purpose). */
+export const isMcpKind = (k: Connection["kind"]) => k === "mcp" || k === "kin";
 const NO_FEATURES = { edit: false, calendar: false, tasks: false };
+const MCP_DEFAULTS = { preset: "", transport: "auto" as const, allowLan: false, authHeader: "", legacyTrust: false };
 
 export const BrowserSettings = z.object({
   // Pip's browser on the desk: reading only, every page logged. By default it can reach the whole
@@ -154,22 +171,27 @@ export const ParentSettings = z.object({
 export type ParentSettings = z.infer<typeof ParentSettings>;
 
 export function defaultConnections(): Connection[] {
+  const base = { enabled: false, url: "", tokenEnv: "", allowedTools: [], entities: [], sites: [], account: "", features: NO_FEATURES, ...MCP_DEFAULTS };
   return [
-    { id: "room", kind: "home-assistant", name: "Bedroom lights (Home Assistant)", enabled: false, level: "act",
-      url: "", tokenEnv: "KITH_CONN_HA_TOKEN", allowedTools: [], entities: [], sites: [], account: "", features: NO_FEATURES },
-    { id: "kin", kind: "kin", name: "Kin (calendar, chores, reminders)", enabled: false, level: "look",
-      url: "", tokenEnv: "KITH_CONN_KIN_TOKEN", allowedTools: ["get_today", "list_events", "list_chores", "list_reminders"], entities: [], sites: [], account: "", features: NO_FEATURES },
-    { id: "jellyfin", kind: "jellyfin", name: "Jellyfin (films and music)", enabled: false, level: "look",
-      url: "", tokenEnv: "KITH_CONN_JELLYFIN_TOKEN", allowedTools: [], entities: [], sites: [], account: "", features: NO_FEATURES },
-    { id: "calculator", kind: "calculator", name: "Calculator", enabled: false, level: "look",
-      url: "", tokenEnv: "", allowedTools: [], entities: [], sites: [], account: "", features: NO_FEATURES },
-    { id: "dictionary", kind: "dictionary", name: "Dictionary", enabled: false, level: "look",
-      url: "https://api.dictionaryapi.dev/api/v2/entries/en/", tokenEnv: "", allowedTools: [], entities: [], sites: [], account: "", features: NO_FEATURES },
-    { id: "google", kind: "google-drive", name: "Google Drive (their own account)", enabled: false, level: "act",
-      url: "", tokenEnv: "", allowedTools: [], entities: [], sites: [], account: "", features: NO_FEATURES },
-    { id: "web", kind: "web", name: "Websites", enabled: false, level: "look",
-      url: "", tokenEnv: "", allowedTools: [], entities: [], sites: [], account: "", features: NO_FEATURES },
+    // Home Assistant through its own MCP server (the "Model Context Protocol Server" integration,
+    // at /api/mcp). The REST route limited to listed entities is still there as a specific API.
+    { ...base, id: "home", kind: "mcp", preset: "home-assistant", name: "Home Assistant", level: "look",
+      tokenEnv: "KITH_CONN_HA_TOKEN" },
+    { ...base, id: "kin", kind: "kin", preset: "kin", name: "Kin (calendar, chores, reminders)", level: "look", tokenEnv: "KITH_CONN_KIN_TOKEN" },
+    { ...base, id: "jellyfin", kind: "jellyfin", name: "Jellyfin (films and music)", level: "look", tokenEnv: "KITH_CONN_JELLYFIN_TOKEN" },
+    { ...base, id: "calculator", kind: "calculator", name: "Calculator", level: "look" },
+    { ...base, id: "dictionary", kind: "dictionary", name: "Dictionary", level: "look", url: "https://api.dictionaryapi.dev/api/v2/entries/en/" },
+    { ...base, id: "google", kind: "google-drive", name: "Google Drive (their own account)", level: "act" },
+    { ...base, id: "web", kind: "web", name: "Websites", level: "look" },
   ];
+}
+
+/** Is this built-in connector (or one doing its job) already in the list? */
+function hasDefault(list: Connection[], d: Connection): boolean {
+  if (list.some((c) => c.id === d.id)) return true;
+  // Home Assistant: a saved REST connector (or another HA MCP one) does the same job.
+  if (d.preset === "home-assistant") return list.some((c) => c.kind === "home-assistant" || c.preset === "home-assistant");
+  return d.kind !== "mcp" && list.some((c) => c.kind === d.kind);
 }
 
 // ── The companion's identity, picked by the child ────────────────────────────────────────────
@@ -219,7 +241,7 @@ export function loadParentSettings(db: DB): ParentSettings {
   const row = get<{ json: string }>(db, "SELECT json FROM settings WHERE key = 'parent'");
   const s = ParentSettings.parse(row ? upgradeStored(JSON.parse(row.json)) : {});
   // Connections added in later versions appear (switched off) for existing installs too.
-  for (const d of defaultConnections()) if (!s.connections.some((c) => c.kind === d.kind)) s.connections.push(d);
+  for (const d of defaultConnections()) if (!hasDefault(s.connections, d) && s.connections.length < 20) s.connections.push(d);
   return s;
 }
 /**
@@ -235,8 +257,22 @@ function upgradeStored(raw: Record<string, unknown>): Record<string, unknown> {
   if (Array.isArray(s.connections)) {
     s.connections = s.connections.map((c: Record<string, unknown>) =>
       c && typeof c.tokenEnv === "string" && c.tokenEnv !== "" && !CONN_SECRET.test(c.tokenEnv) ? { ...c, tokenEnv: "" } : c);
+    s.connections = (s.connections as Record<string, unknown>[]).map(upgradeMcpConnection);
   }
   return s;
+}
+
+/**
+ * An MCP connector saved before the Safe MCP rules (it has no `transport` yet) keeps working as it
+ * did: the parent set it up when Kith didn't check addresses, so its home-network box starts ticked
+ * (they can untick it), and the tools they had listed are pinned the first time they're seen.
+ */
+export function upgradeMcpConnection(c: Record<string, unknown>): Record<string, unknown> {
+  if (!c || (c.kind !== "mcp" && c.kind !== "kin") || "transport" in c) return c;
+  const out: Record<string, unknown> = { ...c, transport: "auto" };
+  if (!("allowLan" in c) && typeof c.url === "string" && c.url !== "") out.allowLan = true;
+  if (Array.isArray(c.allowedTools) && c.allowedTools.length > 0) out.legacyTrust = true;
+  return out;
 }
 
 export function saveParentSettings(db: DB, s: ParentSettings) {

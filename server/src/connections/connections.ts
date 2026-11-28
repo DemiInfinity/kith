@@ -3,32 +3,17 @@
 // logged for the parent view. Some things are never allowed, whatever the settings say:
 // spending money, messaging people, posting online.
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { DB } from "../db.js";
 import { all, run } from "../db.js";
-import { config } from "../config.js";
 import type { Connection } from "../settings.js";
 import { redactPersonal } from "../safety/rules.js";
 import { calculate } from "./calculator.js";
+import { isForbiddenTool, toolName, type Logger, type ToolDef } from "./policy.js";
+import { mcpTools, tokenFor, type McpDeps } from "./mcp.js";
+import { checkConnectorUrl } from "./safeNet.js";
 
-export interface ToolDef {
-  name: string;
-  description: string;
-  input_schema: { type: "object"; properties: Record<string, unknown>; required?: string[]; additionalProperties?: boolean };
-  connection: string;
-  level: "look" | "act";
-  run(input: Record<string, unknown>): Promise<string>;
-}
-
-/** Never offered, whatever a connection says it can do. */
-export const FORBIDDEN_TOOL = /(send|post|publish|message|messag|email|sms|text_?to|notify|announce|broadcast|tweet|share|purchase|buy|pay|order|checkout|transfer|subscribe|invite|call_?phone|delete_?account)/i;
-
-export function isForbiddenTool(name: string) {
-  return FORBIDDEN_TOOL.test(name);
-}
-
-const READ_ONLY_NAME = /^(get|list|search|read|find|lookup|query)[_A-Z]|^GetLiveContext$/;
+export { FORBIDDEN_TOOL, isForbiddenTool } from "./policy.js";
+export type { ToolDef } from "./policy.js";
 
 export function hostAllowed(url: string, sites: string[]): boolean {
   let host: string;
@@ -55,66 +40,23 @@ export function stripHtml(html: string): string {
     .trim();
 }
 
-const toolName = (conn: string, tool: string) => `${conn}__${tool}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
-
-// ── MCP ──────────────────────────────────────────────────────────────────────────────────────
-
-const mcpClients = new Map<string, Promise<Client>>();
-
-async function mcpClient(c: Connection): Promise<Client> {
-  const key = `${c.id}|${c.url}`;
-  let p = mcpClients.get(key);
-  if (!p) {
-    p = (async () => {
-      const token = config.secret(c.tokenEnv);
-      const transport = new StreamableHTTPClientTransport(new URL(c.url), {
-        requestInit: { headers: token ? { Authorization: `Bearer ${token}` } : {} },
-      });
-      const client = new Client({ name: "kith", version: "0.1.0" });
-      await client.connect(transport);
-      return client;
-    })();
-    p.catch(() => mcpClients.delete(key));
-    mcpClients.set(key, p);
-  }
-  return p;
-}
-
-async function mcpTools(c: Connection, log: Logger): Promise<ToolDef[]> {
-  if (!c.url) return [];
-  const client = await mcpClient(c);
-  const { tools } = await client.listTools();
-  return tools
-    .filter((t) => c.allowedTools.includes(t.name) && !isForbiddenTool(t.name))
-    .map((t) => {
-      const readOnly = t.annotations?.readOnlyHint === true || READ_ONLY_NAME.test(t.name);
-      const level: "look" | "act" = readOnly ? "look" : "act";
-      return { t, level };
-    })
-    .filter(({ level }) => c.level === "act" || level === "look")
-    .map(({ t, level }) => ({
-      name: toolName(c.id, t.name),
-      description: `[${c.name}] ${t.description ?? t.name}`.slice(0, 1000),
-      input_schema: { properties: {}, ...(t.inputSchema as object), type: "object" as const },
-      connection: c.id,
-      level,
-      run: log(c, t.name, level, async (input) => {
-        const res = await client.callTool({ name: t.name, arguments: input });
-        const parts = (res.content as { type: string; text?: string }[] | undefined) ?? [];
-        const text = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n");
-        return (res.isError ? "Error: " : "") + text.slice(0, 6000);
-      }),
-    }));
+/**
+ * A specific API on the home network (Home Assistant's REST API, Jellyfin): the parent typed the
+ * address on purpose, so private addresses are fine, but link-local and cloud metadata never are.
+ */
+async function lanApiAllowed(url: string, deps: McpDeps) {
+  const check = await checkConnectorUrl(url, { allowLan: true, resolve: deps.resolve });
+  if (!check.ok) throw new Error(check.reason);
 }
 
 // ── Home Assistant (REST, limited to listed entities) ────────────────────────────────────────
-// HA's own MCP server exposes everything exposed to Assist and can't be narrowed per user, so
-// Kith talks to the REST API and only ever touches the entities the parent listed.
+// The specific-API route. HA's own MCP server (the default for new setups) offers everything exposed
+// to Assist; this one only ever touches the entities the parent listed.
 
-function haTools(c: Connection, log: Logger): ToolDef[] {
+function haTools(c: Connection, log: Logger, token: string): ToolDef[] {
   if (!c.url || !c.entities.length) return [];
   const base = c.url.replace(/\/$/, "");
-  const headers = () => ({ Authorization: `Bearer ${config.secret(c.tokenEnv)}`, "Content-Type": "application/json" });
+  const headers = () => ({ Authorization: `Bearer ${token}`, "Content-Type": "application/json" });
   const tools: ToolDef[] = [
     {
       name: toolName(c.id, "room_status"),
@@ -172,10 +114,10 @@ function haTools(c: Connection, log: Logger): ToolDef[] {
 
 // ── Jellyfin ─────────────────────────────────────────────────────────────────────────────────
 
-function jellyfinTools(c: Connection, log: Logger): ToolDef[] {
+function jellyfinTools(c: Connection, log: Logger, token: string): ToolDef[] {
   if (!c.url) return [];
   const base = c.url.replace(/\/$/, "");
-  const headers = () => ({ Authorization: `MediaBrowser Token="${config.secret(c.tokenEnv)}"`, "Content-Type": "application/json" });
+  const headers = () => ({ Authorization: `MediaBrowser Token="${token}"`, "Content-Type": "application/json" });
   const tools: ToolDef[] = [
     {
       name: toolName(c.id, "find_media"),
@@ -279,8 +221,6 @@ function webTools(c: Connection, log: Logger): ToolDef[] {
 
 // ── Registry ─────────────────────────────────────────────────────────────────────────────────
 
-type Logger = (c: Connection, tool: string, level: "look" | "act", fn: (input: Record<string, unknown>) => Promise<string>) => (input: Record<string, unknown>) => Promise<string>;
-
 export function makeLogger(db: DB): Logger {
   return (c, tool, level, fn) => async (input) => {
     const args = redactPersonal(JSON.stringify(input)).text.slice(0, 400);
@@ -297,7 +237,7 @@ export function makeLogger(db: DB): Logger {
 }
 
 /** The tools the companion may use right now, from the parent's enabled connections. */
-export async function connectionTools(db: DB, conns: Connection[]): Promise<ToolDef[]> {
+export async function connectionTools(db: DB, conns: Connection[], deps: McpDeps = {}): Promise<ToolDef[]> {
   const log = makeLogger(db);
   const out: ToolDef[] = [];
   for (const c of conns.filter((x) => x.enabled)) {
@@ -305,9 +245,9 @@ export async function connectionTools(db: DB, conns: Connection[]): Promise<Tool
       if (c.kind === "calculator") out.push(...calculatorTools(c, log));
       else if (c.kind === "dictionary") out.push(...dictionaryTools(c, log));
       else if (c.kind === "web") out.push(...webTools(c, log));
-      else if (c.kind === "jellyfin") out.push(...jellyfinTools(c, log));
-      else if (c.kind === "home-assistant") out.push(...haTools(c, log));
-      else if (c.kind === "kin" || c.kind === "mcp") out.push(...(await mcpTools(c, log)));
+      else if (c.kind === "jellyfin") { if (c.url) await lanApiAllowed(c.url, deps); out.push(...jellyfinTools(c, log, tokenFor(db, c))); }
+      else if (c.kind === "home-assistant") { if (c.url) await lanApiAllowed(c.url, deps); out.push(...haTools(c, log, tokenFor(db, c))); }
+      else if (c.kind === "kin" || c.kind === "mcp") out.push(...(await mcpTools(db, c, log, deps)));
     } catch (err) {
       console.warn(`[connections] ${c.name} is unavailable: ${(err as Error).message}`);
     }

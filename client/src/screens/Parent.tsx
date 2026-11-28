@@ -9,12 +9,12 @@ import { usePoll } from "../lib/poll";
 import { isMacApp } from "../lib/native";
 import { parentStatusWords } from "../lib/worry";
 import { ParentHelp } from "./HelpCentre";
+import { AddConnector, isMcp, McpSettings, statusWords, type CatalogueEntry, type Connection, type ConnStatus, type TokenState } from "./ParentConnectors";
 
 // The desk is big (a whole little computer), so it loads the first time it's opened.
 const DeskComputer = lazy(() => import("./DeskComputer").then((m) => ({ default: m.DeskComputer })));
 
 interface Budgets { weeklyUsd: number; deskSharePercent: number; windowUsd: number; windowHours: number; rolloverCapUsd: number; hardStopUsd: number; lowPowerAtPercent: number; weekResetDay: number }
-interface Connection { id: string; kind: "home-assistant" | "kin" | "jellyfin" | "calculator" | "dictionary" | "web" | "mcp" | "google-drive"; name: string; enabled: boolean; level: "look" | "act"; url: string; tokenEnv: string; allowedTools: string[]; entities: string[]; sites: string[]; account: string; features?: { edit: boolean; calendar: boolean; tasks: boolean } }
 type Category = "adult" | "gambling" | "dating" | "social" | "harm" | "proxies";
 interface BrowserSettings { enabled: boolean; mode: "blocklist" | "safelist"; sites: string[]; assetHosts: string[]; blocked: string[]; categories: Category[]; blockLists: string[]; search: "bing" | "duckduckgo" | "wikipedia" | "brave" }
 const CATEGORIES: [Category, string][] = [
@@ -318,9 +318,9 @@ interface Overview {
 const $ = (n: number) => `$${n.toFixed(2)}`;
 const LEVEL_WORDS: Record<string, string> = { now: "Right now", today: "Today", fyi: "Just so you know" };
 const KIND_HELP: Record<string, string> = {
-  "home-assistant": "Home Assistant REST API. Only the entities listed below can be seen or changed. Token: a long-lived token from a separate HA user.",
-  kin: "Kin's MCP endpoint (e.g. https://kin.example/mcp). Only the tools listed are offered.",
-  mcp: "Any MCP server (Streamable HTTP). Only the tools listed are offered.",
+  "home-assistant": "A specific API: Home Assistant's REST API. Only the entities listed below can be seen or changed. Token: a long-lived token from a separate HA user.",
+  kin: "Kin's MCP server (e.g. https://kin.example/mcp). Check its tools, then approve the ones it may use.",
+  mcp: "An MCP server. Check its tools, then approve the ones it may use: only those are offered, and only while they stay exactly as you approved them.",
   jellyfin: "Jellyfin server URL. 'Can act' lets it make playlists for the account id below.",
   calculator: "Runs on the server. No network.",
   dictionary: "Looks words up at the URL below.",
@@ -433,8 +433,10 @@ function SessionsCard({ child }: { child: string }) {
 }
 
 const KIND_ICON: Record<string, IconName> = { "home-assistant": "home", kin: "calendar", mcp: "sparkle", jellyfin: "music", calculator: "note", dictionary: "stories", web: "compass", "google-drive": "cloud" };
-const ADDABLE: [Connection["kind"], string][] = [["mcp", "MCP server"], ["home-assistant", "Home Assistant"], ["kin", "Kin"], ["jellyfin", "Jellyfin"], ["web", "Allowed websites"]];
-const BUILT_IN = new Set(["room", "kin", "jellyfin", "calculator", "dictionary", "google", "web"]);
+const PRESET_HELP: Record<string, string> = {
+  "home-assistant": "Home Assistant's own MCP server: add the “Model Context Protocol Server” integration, and the address is http://<your-ha>:8123/api/mcp. It offers what's exposed to Assist, so expose only their room's devices. Use a token from a separate, non-admin HA user.",
+};
+const BUILT_IN = new Set(["room", "home", "kin", "jellyfin", "calculator", "dictionary", "google", "web"]);
 
 // What each budget box may hold. The server checks the same limits; an empty box is never 0.
 const BUDGET_LIMITS: Record<keyof Budgets, { min: number; max: number; label: string; step: number }> = {
@@ -494,6 +496,26 @@ function SettingsForm({ initial, onSaved, onDirty, section = "settings", compani
   const [braw, setBraw] = useState<Record<string, string>>(() => Object.fromEntries(BUDGET_BOXES.map((k) => [k, String(initial.budgets[k])])));
   const setB = (k: keyof Budgets, v: number) => setS((x) => ({ ...x, budgets: { ...x.budgets, [k]: v } }));
   const setC = (i: number, patch: Partial<Connection>) => setS({ ...s, connections: s.connections.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
+  // MCP connectors: the safe catalogue, which have a token on the server, and which need a review.
+  const [catalogue, setCatalogue] = useState<CatalogueEntry[]>([]);
+  const [tokens, setTokens] = useState<Record<string, TokenState>>({});
+  const [canStoreTokens, setCanStoreTokens] = useState(false);
+  const [connStatus, setConnStatus] = useState<Record<string, ConnStatus>>({});
+  const loadCatalogue = useCallback(() => {
+    api<{ catalogue: CatalogueEntry[]; tokens: Record<string, TokenState>; canStoreTokens: boolean }>("/api/parent/connections/catalogue")
+      .then((r) => { setCatalogue(r.catalogue); setTokens(r.tokens); setCanStoreTokens(r.canStoreTokens); }).catch(() => undefined);
+  }, []);
+  const loadStatus = useCallback(() => {
+    api<{ status: Record<string, ConnStatus> }>("/api/parent/connections/status", { timeoutMs: 60_000 }).then((r) => setConnStatus(r.status)).catch(() => undefined);
+  }, []);
+  useEffect(() => { if (section === "connectors") { loadCatalogue(); loadStatus(); } }, [section, loadCatalogue, loadStatus]);
+  // Approving saves that one connector on the server: take it as saved here too.
+  const approved = (c: Connection) => {
+    const swap = (l: Connection[]) => (l.some((x) => x.id === c.id) ? l.map((x) => (x.id === c.id ? c : x)) : [...l, c]);
+    setS((x) => ({ ...x, connections: swap(x.connections) }));
+    setBase((x) => ({ ...x, connections: swap(x.connections) }));
+    loadStatus();
+  };
   const list = (v: string) => v.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
   const changes = changedSettings(base, s);
   const budgetBoxesChanged = BUDGET_BOXES.some((k) => braw[k] !== String(base.budgets[k]));
@@ -731,15 +753,8 @@ function SettingsForm({ initial, onSaved, onDirty, section = "settings", compani
         </>}
         {section === "connectors" && <>
         <div className="pintro">
-          <span className="small">Connectors are the things {companion} can use beyond chatting: your Home Assistant, Kin, Jellyfin, MCP servers and more. Only you can add or switch them on, each is “look only” or “can act”, and every use is logged under Overview. Nothing that spends money, messages people or posts online is ever offered, whatever a connector allows. Tokens stay in the server’s environment (you name the variable here), never in this page. Your child can see which connectors are on, and what they do.</span>
-          <span className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-            <span className="small" style={{ fontWeight: 800 }}>Add:</span>
-            {ADDABLE.map(([k, l]) => (
-              <button key={k} className="btn ghost small" disabled={s.connections.length >= 20} onClick={() => setS({ ...s, connections: [...s.connections, { id: `${k.replace(/[^a-z]/g, "")}-${Date.now().toString(36).slice(-5)}`, kind: k, name: l, enabled: false, level: "look", url: "", tokenEnv: "", allowedTools: [], entities: [], sites: [], account: "" }] })}>
-                <IL i={KIND_ICON[k]}>{l}</IL>
-              </button>
-            ))}
-          </span>
+          <span className="small">Connectors are the things {companion} can use beyond chatting. They’re MCP servers (your Home Assistant, Kin, or one from the list below), checked the Safe MCP way: https only (plain http just on your home network, if you tick it), no hidden or cloud-internal addresses, and you see every tool and approve the ones it may use. Read-only tools are suggested first. If a server later adds or changes a tool, it isn’t used until you look again. Nothing that spends money, messages people or posts online is ever offered, whatever a connector allows. Answers are treated as information, never instructions, and every use is logged under Overview. Tokens stay on the server, never in this page. Your child can see which connectors are on, and what they do.</span>
+          <AddConnector catalogue={catalogue} full={s.connections.length >= 20} onAdd={(c) => setS({ ...s, connections: [...s.connections, c] })} />
         </div>
         <div className="pconns">
         {s.connections.map((c, i) => (
@@ -749,15 +764,19 @@ function SettingsForm({ initial, onSaved, onDirty, section = "settings", compani
               <input className="pconn-name" value={c.name} maxLength={60} aria-label="Connector name" onChange={(e) => setC(i, { name: e.target.value })} />
               <Toggle label="" checked={c.enabled} onChange={(v) => setC(i, { enabled: v })} />
             </div>
-            <span className="small">{KIND_HELP[c.kind]}</span>
+            {(() => { const w = statusWords(c, connStatus[c.id]); return w && <span className="small" style={{ fontWeight: 800, color: w.warn ? "var(--ember)" : "var(--text-3)" }}>{w.text}</span>; })()}
+            <span className="small">{(c.preset && PRESET_HELP[c.preset]) || catalogue.find((e) => e.preset === c.preset)?.about || KIND_HELP[c.kind]}</span>
             <div className="chips" role="radiogroup" aria-label="What it may do">
               <button role="radio" aria-checked={c.level === "look"} className={`chip ${c.level === "look" ? "on" : ""}`} onClick={() => setC(i, { level: "look" })}><IL i="eye">Look only</IL></button>
               <button role="radio" aria-checked={c.level === "act"} className={`chip ${c.level === "act" ? "on" : ""}`} onClick={() => setC(i, { level: "act" })}><IL i="sparkle">Can act</IL></button>
             </div>
             <details className="pconn-more"><summary>Settings</summary>
-            {!["calculator", "web", "google-drive"].includes(c.kind) && <label className="field">URL<input className="input" value={c.url} onChange={(e) => setC(i, { url: e.target.value })} placeholder="https://" /></label>}
-            {["home-assistant", "kin", "mcp", "jellyfin"].includes(c.kind) && <label className="field">Token environment variable<input className="input" value={c.tokenEnv} onChange={(e) => setC(i, { tokenEnv: e.target.value })} placeholder="KITH_CONN_…_TOKEN" /></label>}
-            {["kin", "mcp"].includes(c.kind) && <label className="field">Allowed tools (comma-separated)<input className="input" value={c.allowedTools.join(", ")} onChange={(e) => setC(i, { allowedTools: list(e.target.value) })} /></label>}
+            {isMcp(c) && <>
+              {(catalogue.find((e) => e.preset === c.preset)?.setup ?? []).length > 0 && <ol className="small" style={{ margin: 0, paddingLeft: 18 }}>{catalogue.find((e) => e.preset === c.preset)!.setup.map((t) => <li key={t}>{t}</li>)}</ol>}
+              <McpSettings c={c} set={(patch) => setC(i, patch)} token={tokens[c.id]} canStoreTokens={canStoreTokens} onTokenChanged={() => { loadCatalogue(); loadStatus(); }} onApproved={approved} />
+            </>}
+            {!isMcp(c) && !["calculator", "web", "google-drive"].includes(c.kind) && <label className="field">URL<input className="input" value={c.url} onChange={(e) => setC(i, { url: e.target.value })} placeholder="https://" /></label>}
+            {["home-assistant", "jellyfin"].includes(c.kind) && <label className="field">Token environment variable<input className="input" value={c.tokenEnv} onChange={(e) => setC(i, { tokenEnv: e.target.value })} placeholder="KITH_CONN_…_TOKEN" /></label>}
             {c.kind === "home-assistant" && <label className="field">Their room’s entities (comma-separated)<input className="input" value={c.entities.join(", ")} onChange={(e) => setC(i, { entities: list(e.target.value) })} placeholder="light.bedroom, switch.fairy_lights" /></label>}
             {c.kind === "web" && <label className="field">Allowed sites (comma-separated)<input className="input" value={c.sites.join(", ")} onChange={(e) => setC(i, { sites: list(e.target.value) })} placeholder="bbc.co.uk/bitesize, wikipedia.org" /></label>}
             {c.kind === "google-drive" && <label className="field">Your Google email (view-only access to the Kith folder, optional)<input className="input" value={c.account} onChange={(e) => setC(i, { account: e.target.value })} placeholder="you@gmail.com" /></label>}
