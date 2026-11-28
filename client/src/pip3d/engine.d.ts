@@ -1,3 +1,4 @@
+import type { Gesture, Reaction } from "./reactions";
 import type { Activity, Look, Mood3D } from "./look";
 
 export type Framing = "portrait" | "full";
@@ -27,6 +28,10 @@ export interface PipStage {
   setActivity(activity: Activity): void;
   setStill(still: boolean): void;
   setActive(active: boolean): void;
+  /** A little reaction to a sentence: a head tilt and raised brow, a bounce, or a nod. Not with still or reduced motion. */
+  react(kind: Reaction): void;
+  /** A gesture from the reply, from a closed list (nod, wave, clap, shrug, think). Anything else is ignored. */
+  gesture(name: Gesture): void;
   /** Talking: how open the mouth is, 0 to 1, from the voice as it plays (0 = the mood's own mouth). */
   setMouth(open: number): void;
   /**

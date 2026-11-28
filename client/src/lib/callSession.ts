@@ -12,6 +12,7 @@ import { audioContextFromTap, joinPcm, MicStream, playWithMouth } from "./audio"
 import { savedCallMode, saveCallMode, type CallMode, type CallPhase, type Ear } from "./call";
 import { playHangUp } from "./sounds";
 import { prepareMacVoice, speakOnMac } from "./macVoice";
+import { isGesture, reactionTimeline } from "../pip3d/reactions";
 import { musicForTurn } from "./music";
 import { HANDS_FREE, TAP_TO_TALK, Vad, type VadEvent } from "./vad";
 
@@ -334,16 +335,31 @@ export class CallSession {
       const play = new AbortController();
       this.stopPlay = play;
       this.set({ phase: "speaking" });
+      // The 3D companion: the reply's gesture as it starts, and a little reaction per sentence as it's spoken.
+      const timers: ReturnType<typeof setTimeout>[] = [];
+      play.signal.addEventListener("abort", () => timers.forEach(clearTimeout), { once: true });
+      sig.addEventListener("abort", () => timers.forEach(clearTimeout), { once: true });
+      const moving = () => [...this.stages].filter(([, still]) => !still).map(([s]) => s);
+      let gestured = false;
+      const reactTo = (text: string) => (secs: number) => {
+        if (!gestured && isGesture(turn.gesture)) { gestured = true; for (const s of moving()) s.gesture(turn.gesture); }
+        for (const r of reactionTimeline(text, secs)) {
+          // the gesture has the first second to itself
+          if (gestured && r.at < 1.2 && timers.length === 0) continue;
+          timers.push(setTimeout(() => { for (const s of moving()) s.react(r.kind); }, r.at * 1000));
+        }
+      };
       try {
         // On the Mac: Pip's own reply, spoken on the Mac a sentence at a time. Otherwise (or until
         // it's ready) the home voice, as before.
-        const where = await speakOnMac(turn.reply.text, (v) => this.mouth(v), play.signal, this.audio ?? undefined);
+        const where = await speakOnMac(turn.reply.text, (v) => this.mouth(v), play.signal, this.audio ?? undefined, undefined, (piece, secs) => reactTo(piece)(secs));
         if (sig.aborted) return;
         if (where === "home") {
           const wav = await api<Blob>("/api/voice/tts", { body: { messageId: turn.reply.id }, signal: sig });
           if (sig.aborted) return;
-          await playWithMouth(wav, (v) => this.mouth(v), play.signal, this.audio ?? undefined);
+          await playWithMouth(wav, (v) => this.mouth(v), play.signal, this.audio ?? undefined, reactTo(turn.reply.text));
         }
+
       } catch {
         if (sig.aborted) return;
         // No voice: show the reply and "talk" it for a moment so it still feels like a call.

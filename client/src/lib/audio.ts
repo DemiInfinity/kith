@@ -119,7 +119,8 @@ export function pcmWav(ctx: BaseAudioContext, bytes: ArrayBuffer): AudioBuffer |
   } catch { return null; }
 }
 
-export async function playWithMouth(wav: Blob, onMouth: (open: number) => void, signal?: AbortSignal, shared?: AudioContext): Promise<void> {
+/** `onStart` hears the audio's length (seconds) as it starts, for things timed to it (the 3D reactions). */
+export async function playWithMouth(wav: Blob, onMouth: (open: number) => void, signal?: AbortSignal, shared?: AudioContext, onStart?: (secs: number) => void): Promise<void> {
   const ctx = shared && shared.state !== "closed" ? shared : new AudioContext();
   try {
     if (ctx.state === "suspended") await ctx.resume().catch(() => undefined);
@@ -151,7 +152,9 @@ export async function playWithMouth(wav: Blob, onMouth: (open: number) => void, 
       src.onended = () => resolve();
       signal?.addEventListener("abort", () => { try { src.stop(); } catch { /* already stopped */ } resolve(); }, { once: true });
       src.start();
+      onStart?.(buf.duration);
       frame();
+
     });
     cancelAnimationFrame(raf);
     onMouth(0);

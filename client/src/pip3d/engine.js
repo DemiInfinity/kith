@@ -19,6 +19,8 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { DEFAULT_LOOK, HAIR, IRIS, OUTFIT, PALETTES, SKIN, musicWear, normaliseLook } from "./look";
 import { mergeRigid, mergedOutlineMaterial } from "./merge";
 import { faceStep, frameDelay, wakeAt } from "./frameBudget";
+import { SPRINGS, spring, squashStretch, stepSpring } from "./springs";
+import { isGesture } from "./reactions";
 
 const toState = (look) => { const l = normaliseLook(look); return { ...l, wear: new Set(l.wear) }; };
 
@@ -51,6 +53,11 @@ let need = true, running = false, raf = 0;
 let frameBox = null;
 // Talking: how open the mouth is (0 = the mood's own mouth), set from the voice while it plays.
 let talkOpen = 0;
+// A gesture or a little reaction playing now (react(), gesture()): { kind, t0 } in seconds.
+let move = null;
+const MOVE_SECS = { tilt: 1.2, bounce: .5, nod: .9, wave: 1.8, clap: 1.4, shrug: 1.4, think: 2.2 };
+/** How far into the current move (0–1), or -1 when there's none. */
+function moveAt(t, kind) { if (!move || (kind && move.kind !== kind)) return -1; const p = (t - move.t0) / MOVE_SECS[move.kind]; if (p >= 1) { move = null; return -1; } return Math.max(0, p); }
 
 // ── renderer ─────────────────────────────────────────────────────────────────────
 // ── renderer ─────────────────────────────────────────────────────────────────────
@@ -292,7 +299,7 @@ let faceKey = "";
 function drawFace(o) {
   // Only when it would look different: gaze and lids are rounded (frameBudget.faceStep).
   const [qx, qy, ql] = faceStep(o.gx, o.gy, o.lid); o = { ...o, gx: qx, gy: qy, lid: ql };
-  const key = [qx.toFixed(2), qy.toFixed(2), ql.toFixed(1), o.mood, o.mouth, o.iris, o.fang, o.skin].join("|");
+  const key = [qx.toFixed(2), qy.toFixed(2), ql.toFixed(1), o.mood, o.mouth, o.iris, o.fang, o.skin, o.brow ? 1 : 0].join("|");
   if (key === faceKey) return; faceKey = key;
   const g = faceCanvas.getContext("2d"); g.clearRect(0, 0, 512, 512);
   // blush: soft and low, under the outer eye
@@ -312,7 +319,7 @@ function drawEye(g, cx, cy, side, o) {
   const ink = "#2A1C27";
   g.lineCap = "round"; g.lineJoin = "round";
   // brows: soft short strokes, raised for thinking (one side), lowered when sleepy
-  const browY = cy - 100 - (o.mood === "thinking" && side === 1 ? 10 : 0) + (o.mood === "sleepy" ? 6 : 0) - (o.mood === "surprised" ? 18 : 0) - (o.mood === "cheeky" && side === -1 ? 10 : 0);
+  const browY = cy - 100 - (o.mood === "thinking" && side === 1 ? 10 : 0) + (o.mood === "sleepy" ? 6 : 0) - (o.mood === "surprised" ? 18 : 0) - (o.mood === "cheeky" && side === -1 ? 10 : 0) - (o.brow ? 14 : 0);
   const [bin, bout] = { sad: [-16, 8], shy: [-9, 3], proud: [5, -5], excited: [-6, -6], loving: [-4, 0] }[o.mood] || [0, 0]; // inner / outer end heights
   g.strokeStyle = darken(o.hairHex, .25).getStyle(); g.lineWidth = 7; g.beginPath(); g.moveTo(cx - 24 * side - 4 * side, browY + 4 + bin); g.quadraticCurveTo(cx, browY - 6 + (bin + bout) / 2, cx + 22 * side, browY + 2 + bout); g.stroke();
   if (o.mood === "proud") { // contented closed eyes, lids curving down, with a lash flick
@@ -800,14 +807,27 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   const sipCycle = (t % 6) / 6, sipping = act === "cocoa" && sipCycle > .72 && sipCycle < .95;
   if (CH.mood !== mood) { CH.mood = mood; CH.moodT = t; } const ms = t - (CH.moodT ?? 0);
   let faceMood = mood; if (sipping) faceMood = "happy";
-  drawFace({ gx: sipping ? 0 : gaze.x, gy: sipping ? -.3 : gaze.y, lid, mood: faceMood, mouth: sipping ? "M" : mouth, iris: IRIS[state.eyesC], fang: CH.fang, skin: state.skin, hairHex: HAIR[state.hair] });
-  // body: breathing; a little hop when excited, a bounce when happy, slower deeper breaths when sleepy
+  // the move playing now (a gesture from the reply, or a reaction to a sentence)
+  const pTilt = moveAt(t, "tilt"), pThink = moveAt(t, "think"), pBounce = moveAt(t, "bounce"), pNod = moveAt(t, "nod");
+  const pWave = moveAt(t, "wave"), pClap = moveAt(t, "clap"), pShrug = moveAt(t, "shrug"), env = (p) => p < 0 ? 0 : Math.sin(Math.PI * p);
+  const brow = env(pTilt) > .25 || env(pThink) > .2 || env(pShrug) > .3;
+  drawFace({ gx: sipping ? 0 : gaze.x, gy: sipping ? -.3 : gaze.y, lid, mood: faceMood, mouth: sipping ? "M" : mouth, iris: IRIS[state.eyesC], fang: CH.fang, skin: state.skin, hairHex: HAIR[state.hair], brow });
+  // body: breathing; a little hop when excited, a bounce when happy, slower deeper breaths when sleepy.
+  // "surprised" crouches first (anticipation), then jumps.
   const breathRate = mood === "sleepy" || act === "sleepy" ? .9 : 1.6, br = still ? 0 : Math.sin(t * breathRate * Math.PI / 1.6);
-  const hopT = still ? 0 : mood === "excited" ? Math.abs(Math.sin(t * 5)) * 1.6 : mood === "surprised" ? Math.sin(Math.min(1, ms / .4) * Math.PI) * 2.2 : mood === "cheeky" ? Math.abs(Math.sin(t * 2.5)) * .25 : 0;
-  CH.hop += ((hopT * .06) - CH.hop) * (mood === "surprised" ? 1 : k);
+  const ANT = .14, crouch = mood === "surprised" && ms < ANT && !still;
+  const hopT = still ? 0 : (mood === "excited" ? Math.abs(Math.sin(t * 5)) * 1.6 : mood === "surprised" ? (crouch ? -.25 * Math.sin(Math.PI * ms / ANT) : Math.sin(Math.min(1, (ms - ANT) / .4) * Math.PI) * 2.2) : mood === "cheeky" ? Math.abs(Math.sin(t * 2.5)) * .25 : 0) + env(pBounce) * 1.1;
+  const hop0 = CH.hop, vy0 = CH.vy ?? 0;
+  CH.hop += ((hopT * .06) - CH.hop) * (mood === "surprised" || pBounce >= 0 ? 1 : k);
+  // squash and stretch: taller in the air, squashed on landing and in the crouch
+  CH.vy = still ? 0 : (CH.hop - hop0) / Math.max(dt, 1e-3); const lift = Math.max(-25, Math.min(25, (CH.vy - vy0) / Math.max(dt, 1e-3)));
+  if (vy0 < -.15 && CH.vy >= -.02 && CH.hop < .02) CH.land = Math.min(.12, -vy0 * .12);
+  CH.land = (CH.land ?? 0) * Math.exp(-dt * 10);
+  const ss = still ? 1 : squashStretch(CH.vy, CH.land + (crouch ? .08 * Math.sin(Math.PI * ms / ANT) : 0));
   const squash = mood === "excited" && !still ? (1 - Math.abs(Math.sin(t * 5))) * .04 : 0;
   CH.body.scale.set(1.2 * (1 + br * .012 + squash), 1.2 * (1 - br * .018 - squash), 1.2 * (1 + br * .012 + squash));
-  chibiRoot.position.y = CH.hop; chibiRoot.rotation.y = yaw + (still ? 0 : mood === "shy" ? -.25 + Math.sin(t * 1.2) * .08 : 0);
+  const feet = -.6; chibiRoot.scale.set(1 / Math.sqrt(ss), ss, 1 / Math.sqrt(ss));
+  chibiRoot.position.y = CH.hop + feet * (1 - ss); chibiRoot.rotation.y = yaw + (still ? 0 : mood === "shy" ? -.25 + Math.sin(t * 1.2) * .08 : 0);
   // whole-body sway: content and gentle when happy or loving, a cheeky lean, a slump when sad, chest out when proud
   const swayZ = still ? 0 : mood === "happy" || mood === "loving" ? Math.sin(t * 1.6) * .05 : 0;
   CH.actor.rotation.x = (CH.act === "none" || CH.act === "cocoa") ? (mood === "sad" ? .07 : mood === "proud" ? -.05 : mood === "surprised" ? -.06 * Math.max(0, 1 - ms / 1.2) : 0) : CH.actor.rotation.x;
@@ -824,6 +844,12 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   if (state.wear.has("headphones") && !still && act !== "sleepy") { hx += Math.max(0, Math.sin(t * 6.4)) * .06; hz += Math.sin(t * 3.2) * .04; } // bopping along to the music
   if (mood === "loving") { hz += .14 + (still ? 0 : Math.sin(t * 1.6) * .04); }
   if (talking && !still) hx += Math.sin(t * 9) * .035;
+  // reactions and gestures (none touch anyone: a tilt, a nod, a wave, a clap, a shrug, a think)
+  if (!still) {
+    hz += env(pTilt) * .17 + env(pThink) * .12 + (pShrug < 0 ? 0 : Math.sin(pShrug * Math.PI * 2) * .1);
+    if (pNod >= 0) hx += Math.sin(pNod * Math.PI * 4) * .14 * (1 - pNod);
+    if (pWave >= 0) hz += Math.sin(t * 7) * .04 * env(pWave);
+  }
   if ((mood === "sleepy" || act === "sleepy") && !(act === "sleepy" && t - CH.t0 > 1.3)) { hx += .16 + (still ? 0 : Math.max(0, Math.sin(t * .6)) * .12); hz += .18; }
   if (act === "study" || act === "writing") hx += .22; // looking down at the page
   if (act === "art") { hx += .1; hy += .12; } // eyes on the canvas
@@ -868,16 +894,30 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     if (talking && !["excited", "happy", "thinking", "surprised", "loving", "cheeky", "proud", "shy"].includes(mood)) tr = T(.22 + (still ? 0 : Math.sin(t * 2.1) * .04), -.08 + (still ? 0 : Math.sin(t * 3.3) * .05), .17);
     if (mood === "sleepy") { tl = T(-.2, -.3, .05); tr = T(.2, -.3, .05); }
   } else if (mood === "excited" || mood === "happy") { if (act !== "cocoa" && act !== "sleepy") tl = T(-.26, .3 + (still ? 0 : Math.sin(t * 9) * .03), .05); }
+  if (!still && act === "none") { // arm gestures, only when her hands are free
+    if (pWave >= 0) tr = T(.3 + Math.sin(t * 14) * .05, .42, .12);
+    if (pClap >= 0) { const c = .015 + Math.abs(Math.sin(t * 11)) * .085; tl = T(-c, .0, .24); tr = T(c, .0, .24); }
+    if (pShrug >= 0) { tl = T(-.34, -.02 + env(pShrug) * .06, .14); tr = T(.34, -.02 + env(pShrug) * .06, .14); }
+    if (pThink >= 0) tr = T(.04, .14, .17);
+  }
   aimArm(Lf, tl, k); if (tr) aimArm(Rt, tr, k);
+  // secondary motion: springs lag behind the head's turn and bounce with the hops
+  const turnX = (CH.head.rotation.x - (CH.prevHX ?? CH.head.rotation.x)) / Math.max(dt, 1e-3);
+  const yawNow = chibiRoot.rotation.y + CH.head.rotation.y, turnY = (yawNow - (CH.prevYaw ?? yawNow)) / Math.max(dt, 1e-3);
+  CH.prevHX = CH.head.rotation.x; CH.prevYaw = yawNow;
+  CH.springs ??= {};
+  const spr = (id, spec) => { const s = CH.springs[id] = still ? spring() : stepSpring(CH.springs[id] ?? spring(), spec, dt, Math.max(-6, Math.min(6, turnX)), Math.max(-6, Math.min(6, turnY)), lift); return s; };
   // hands turn inward to grip when holding
   for (const a of CH.arms) { const hold = act !== "none"; a.hand.rotation.y += ((hold ? -a.sx * .9 : 0) - a.hand.rotation.y) * k; }
   // ears: a quick twitch now and then, perk up when excited, droop when sleepy
   CH.ears.children.forEach(ear => { const b = ear.userData.baseRot; if (!b) return; const tw = still ? 0 : Math.max(0, Math.sin(t * 2.7 + ear.userData.sx * 2.1) - .93) * 4;
     const droop = mood === "sleepy" || act === "sleepy" ? .35 : mood === "sad" ? .5 : mood === "shy" ? .3 : mood === "excited" || mood === "surprised" ? -.15 : mood === "proud" ? -.08 : 0;
-    ear.rotation.x = b.x + tw * .3 + droop * .6; ear.rotation.z = b.z - ear.userData.sx * droop * .5; });
+    const s = spr(`ear${ear.userData.sx}`, SPRINGS.ear);
+    ear.rotation.x = b.x + tw * .3 + droop * .6 + s.x; ear.rotation.z = b.z - ear.userData.sx * droop * .5 + s.z; });
   // tail: wag speed and size follow the mood
   if (CH.tail) { const wag = { excited: 8, happy: 3, loving: 3.5, cheeky: 4.5, proud: 2.5, surprised: 0, shy: 1.4, sad: .8 }[mood] ?? (mood === "sleepy" || act === "sleepy" ? 1.1 : 2.2), amp = { excited: .65, happy: .35, loving: .4, cheeky: .45, shy: .18, sad: .1, sleepy: .15 }[mood] ?? .38;
-    CH.tail.rotation.y = still ? 0 : Math.sin(t * wag) * amp; CH.tail.rotation.x = (still ? 0 : Math.sin(t * wag * 2) * .05) + (mood === "sleepy" || mood === "sad" ? .4 : mood === "surprised" ? -.3 : mood === "shy" ? .2 : 0); }
+    const s = spr("tail", SPRINGS.animalTail);
+    CH.tail.rotation.y = (still ? 0 : Math.sin(t * wag) * amp) - s.z; CH.tail.rotation.x = (still ? 0 : Math.sin(t * wag * 2) * .05) + (mood === "sleepy" || mood === "sad" ? .4 : mood === "surprised" ? -.3 : mood === "shy" ? .2 : 0) - s.x; }
   // ── stage moments ──
   const since = t - CH.t0, S = CH.stage;
   for (const g of [S.easel, S.bed]) if (g && g.userData.pop) { const q = clamp01(since / .45); g.scale.setScalar(Math.max(.001, easeBack(q))); if (q >= 1) g.userData.pop = false; }
@@ -907,7 +947,9 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     drawFace({ gx: 0, gy: 0, lid: 0, mood: "sleepy", mouth: since > 0.6 && since < 1.1 ? "O" : "O-small", iris: IRIS[state.eyesC], fang: CH.fang, skin: state.skin, hairHex: HAIR[state.hair] });
   }
   // hair: each lock sways and lags behind head turns
-  for (const l of CH.locks) { const sw = still ? 0 : l.amp; l.pivot.rotation.z = sw * Math.sin(t * 1.7 + l.phase) * .035; l.pivot.rotation.x = sw * (Math.sin(t * 1.3 + l.phase * 1.3) * .025 - CH.head.rotation.x * .2) + (CH.hop * -1.2 * sw); l.pivot.rotation.y = sw * -CH.head.rotation.y * .2; }
+  for (const l of CH.locks) { const sw = still ? 0 : l.amp, s = spr(l.name, l.name === "front" ? SPRINGS.front : l.name === "back" ? SPRINGS.back : SPRINGS.tail);
+    l.pivot.rotation.z = sw * Math.sin(t * 1.7 + l.phase) * .035 + s.z * (l.name === "front" ? .6 : 1);
+    l.pivot.rotation.x = sw * Math.sin(t * 1.3 + l.phase * 1.3) * .025 + s.x; }
 }
 // ── mood effects: Zs drift up when sleepy; a thought bubble fills with dots when thinking ──
 const moodFxG = new THREE.Group(); root.add(moodFxG);
@@ -1066,12 +1108,19 @@ function loop(now) {
     if (m === "sad") { pip.rotation.x += .14; pip.position.y -= .03; }
     if (m === "proud") pip.rotation.x -= .12;
     if (m === "shy") pip.rotation.y -= .25;
+    // reactions and gestures on the blob: it has no arms, so the whole body says it
+    const env = (p) => p < 0 ? 0 : Math.sin(Math.PI * p), pAt = (k) => moveAt(t, k);
+    const pN = pAt("nod"), pB = pAt("bounce"), pT = pAt("tilt"), pW = pAt("wave"), pC = pAt("clap"), pS = pAt("shrug"), pK = pAt("think");
+    if (pN >= 0) pip.rotation.x += Math.sin(pN * Math.PI * 4) * .12 * (1 - pN);
+    if (pB >= 0) pip.position.y += env(pB) * .1;
+    pip.rotation.z += env(pT) * .14 + env(pK) * .1 + (pW >= 0 ? Math.sin(t * 12) * .08 * env(pW) : 0) + (pS >= 0 ? Math.sin(pS * Math.PI * 2) * .1 : 0);
+    if (pC >= 0) pip.position.y += Math.abs(Math.sin(t * 11)) * .05 * env(pC);
   } else if (state.kind !== "chibi") pip.rotation.z = 0;
   moodFx(t, still, m, ms);
   renderer.render(scene, camera);
   need = false;
   if (!active) return;
-  const b = { now, lastEvent, busy: dragging || yawV !== 0 || blinkT > 0 || talkOpen > 0, calm: still || reduced, hidden: document.hidden || !onScreen, maxFps };
+  const b = { now, lastEvent, busy: dragging || yawV !== 0 || blinkT > 0 || talkOpen > 0 || move !== null, calm: still || reduced, hidden: document.hidden || !onScreen, maxFps };
   const d = frameDelay(b);
   if (d === 0) { running = true; raf = requestAnimationFrame(loop); }
   else if (d !== null) { due = now + d; running = true; raf = requestAnimationFrame(loop); }
@@ -1159,14 +1208,19 @@ function dispose() {
 }
 
 resize(); apply();
-return {
+const api = {
   setLook(l) { state = toState(l); ownWear = new Set(state.wear); state.wear = musicWear(ownWear, music); apply(); poke(); },
   setMusic(on) { on = !!on; if (on === music) return; music = on; state.wear = musicWear(ownWear, music); apply(); poke(); },
   setMood(m) { if (state.mood !== m) lastEvent = performance.now(); state.mood = m; invalidate(); },
   setActivity(a) { if (state.activity === a) return; state.activity = a; apply(); poke(); },
   setStill(s) { still = !!s; poke(); },
   setActive(a) { active = !!a; poke(); },
-  setMouth(open) { const v = Math.max(0, Math.min(1, Number(open) || 0)); if (v === talkOpen) return; talkOpen = v; poke(); },
+  /** A little reaction to a sentence: "tilt" (a question), "bounce" (an exclamation), "nod" (a yes). */
+  react(kind) { if (!MOVE_SECS[kind] || still || reduced) return; move = { kind, t0: performance.now() / 1000 }; poke(); },
+  /** A gesture from the reply (a closed list: nod, wave, clap, shrug, think). */
+  gesture(name) { if (!isGesture(name) || still || reduced) return; move = { kind: name, t0: performance.now() / 1000 }; poke(); },
+  setMouth(open) {
+ const v = Math.max(0, Math.min(1, Number(open) || 0)); if (v === talkOpen) return; talkOpen = v; poke(); },
 
   snapshot,
   /** A still head-and-shoulders picture (PNG data URL) for each mood, posed with no movement. */
@@ -1184,4 +1238,7 @@ return {
   },
   dispose,
 };
+// In development only: the stage on its canvas, for poking at from the console and the screenshot scripts.
+if (import.meta.env?.DEV) canvas.__pipStage = api;
+return api;
 }
