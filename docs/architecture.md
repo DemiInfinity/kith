@@ -42,6 +42,9 @@
 | `packages/core/` | what every app shares: the API client, the server's shapes, native sign-in, chat state |
 | `desktop/` | the native desktop app (Rust + Slint, no web view): see [desktop.md](desktop.md) |
 | `server/src/auth-native.ts` | sign-in for the native apps: the handoff with a PKCE-style secret, bearer sessions |
+| `client/src/desktop/` | the desk's desktop: window manager, live browser, Files; protocol in [desk.md](desk.md) |
+| `desk/src/screencast.ts`, `desk/src/input.ts` | the desk browser's live picture (CDP screencast) and fast input |
+| `server/src/desk/stream.ts`, `server/src/routes-desktop.ts` | the live stream hub (`/api/desk/stream`), layouts, renaming |
 
 ## Claude API notes
 

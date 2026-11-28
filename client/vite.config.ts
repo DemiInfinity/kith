@@ -10,7 +10,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: { "/api": api, "/auth": api, "/manifest.webmanifest": api },
+    // ws: the desk's live desktop is a WebSocket at /api/desk/stream.
+    proxy: { "/api": { target: api, ws: true }, "/auth": api, "/manifest.webmanifest": api },
   },
   build: {
     outDir: "dist", sourcemap: false,

@@ -29,10 +29,12 @@ import { registerNative } from "./native.js";
 import { registerBriefing } from "./companion/briefing.js";
 import { registerUpdates } from "./routes-updates.js";
 import { registerNativeAuth } from "./auth-native.js";
+import { registerDesktop } from "./routes-desktop.js";
 
 // The Google Picker (choosing a doc to hand to Kith) loads from Google; only allowed when it's set up.
 // (With the shared Kith Connect helper, the Picker key comes from the helper.)
 const PICKER = (config.google.pickerApiKey && config.google.appId) || (config.google.connectUrl && !(config.google.clientId && config.google.clientSecret));
+const WS_SELF = (() => { try { const u = new URL(config.publicUrl); return `${u.protocol === "https:" ? "wss:" : "ws:"}//${u.host}`; } catch { return ""; } })();
 /** The app's Content-Security-Policy; a public page with an inline script adds that script's hash. */
 const appCsp = (scriptHashes: string[] = []) => [
   "default-src 'self'",
@@ -41,7 +43,9 @@ const appCsp = (scriptHashes: string[] = []) => [
   "img-src 'self' data: blob:",
   "media-src 'self' blob: data:",
   "font-src 'self' data:",
-  PICKER ? "connect-src 'self' https://*.googleapis.com" : "connect-src 'self'",
+  // The desk's live stream is a WebSocket to this same server ('self' covers it in current
+  // browsers; the explicit ws(s):// address is for older Safari).
+  PICKER ? `connect-src 'self' ${WS_SELF} https://*.googleapis.com` : `connect-src 'self' ${WS_SELF}`,
   PICKER ? "frame-src 'self' https://docs.google.com https://drive.google.com https://accounts.google.com" : "frame-src 'self'",
   "worker-src 'self'",
   "manifest-src 'self'",
@@ -154,6 +158,7 @@ async function main() {
   registerNative(app, db);
   registerBriefing(app, db);
   registerUpdates(app, db);
+  await registerDesktop(app, { db, studio, reporters, safety });
 
   web = await registerWeb(app, path.resolve(config.clientDir), (req) => Boolean(sessionFor(db, req.cookies?.kith_sid)), {
     publicSite: config.publicSite, publicUrl: config.publicUrl, csp: appCsp,
