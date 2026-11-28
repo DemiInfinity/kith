@@ -41,7 +41,7 @@ pub fn start(ui: &AppWindow) {
                 ui.global::<SignInStore>().invoke_dev_sign_in("".into());
                 true
             }
-            "signin" => phase == "app",
+            "signin" => phase == "app" || phase == "meet",
             "say" if phase == "app" && ui.global::<ChatStore>().get_loaded() && !ui.global::<ChatStore>().get_busy() => {
                 ui.global::<ChatStore>().set_draft(v.as_str().into());
                 ui.global::<ChatStore>().invoke_send(v.as_str().into());

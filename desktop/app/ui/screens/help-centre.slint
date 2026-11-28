@@ -83,7 +83,7 @@ export component HelpCentreScreen inherits Page {
                         accessible-placeholder-text: @tr("What do you want to know?");
                         edited => { HelpCentreStore.search(self.text); }
                     }
-                    if HelpCentreStore.query == "": Text { text: @tr("What do you want to know?"); font-size: 16px; color: Theme.faint; vertical-alignment: center; accessible-role: none; }
+                    if HelpCentreStore.query == "": Text { x: 0; width: parent.width; height: parent.height; text: @tr("What do you want to know?"); font-size: 16px; color: Theme.faint; vertical-alignment: center; accessible-role: none; }
                 }
             }
         }
@@ -104,7 +104,7 @@ export component HelpCentreScreen inherits Page {
             accessible-role: groupbox;
             accessible-label: tp.title;
             VerticalLayout {
-                padding-left: 20px; padding-right: 20px; padding-top: 18px; padding-bottom: 6px;
+                padding-left: 20px; padding-right: 20px; padding-top: 18px; padding-bottom: 18px;
                 spacing: 6px;
                 HorizontalLayout {
                     spacing: 10px;

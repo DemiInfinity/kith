@@ -49,7 +49,8 @@ export component PipOrb inherits Rectangle {
         border-radius: self.width / 2;
         clip: false;
         background: @radial-gradient(circle, #5a3a64 0%, #3a2440 45%, #22142a 100%);
-        border-width: root.variant == "side" ? 1.5px : 1px;
+        // Only the plain orb keeps its faint inner ring; ring and side draw their own.
+        border-width: root.variant == "plain" ? 1px : 0px;
         border-color: root.variant == "side" ? Theme.lilac : #d9a3e040;
         face := PipFace {
             width: root.size * 0.92;
