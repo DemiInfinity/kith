@@ -133,8 +133,8 @@ const HANDOFF_START_MS = 15 * 60_000;
 const hashId = (id: string) => crypto.createHash("sha256").update(id).digest("hex");
 const sameHash = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-export type HandoffDevice = "mac" | "homescreen";
-export const HANDOFF_DEVICE = /^(mac|homescreen)$/;
+export type HandoffDevice = "mac" | "homescreen" | "phone";
+export const HANDOFF_DEVICE = /^(mac|homescreen|phone)$/;
 const CONFIRM_COOKIE = "kith_confirm";
 const CONFIRM_PATH = "/auth/handoff/confirm";
 
@@ -147,6 +147,9 @@ export function ensureAuthTables(db: DB) {
   const cols = (db.prepare("PRAGMA table_info(auth_handoff_start)").all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes("code")) db.exec("ALTER TABLE auth_handoff_start ADD COLUMN code TEXT NOT NULL DEFAULT ''");
   if (!cols.includes("device")) db.exec("ALTER TABLE auth_handoff_start ADD COLUMN device TEXT");
+  // A native app's handoff (auth-native.ts): collected for a bearer token, never a cookie, and it
+  // finishes by sending the sign-in sheet to the app's own scheme.
+  if (!cols.includes("native")) db.exec("ALTER TABLE auth_handoff_start ADD COLUMN native INTEGER NOT NULL DEFAULT 0");
   // A finished provider sign-in that hasn't been confirmed yet. No session exists until Yes.
   db.exec(`CREATE TABLE IF NOT EXISTS auth_handoff_confirm (
     token_hash TEXT PRIMARY KEY, csrf_hash TEXT, handoff TEXT NOT NULL, sub TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL,
@@ -161,11 +164,66 @@ export function handoffCode(): string {
 
 /** Starts a handoff for an installed app: a random id (goes in URLs), a secret (only in a header) and a code to show. */
 export function startHandoff(db: DB, app: AppHint | null, device: HandoffDevice | null = null): { id: string; secret: string; code: string } {
-  const id = crypto.randomBytes(32).toString("base64url");
   const secret = crypto.randomBytes(32).toString("base64url");
+  return { ...insertHandoff(db, app, device, hashId(secret), false), secret };
+}
+
+/**
+ * A native app's handoff: the app keeps its secret (a PKCE verifier) and sends only its SHA-256, so
+ * the secret never travels until the app collects its session. `secretHash` is that SHA-256 as hex.
+ */
+export function startNativeHandoff(db: DB, app: AppHint | null, device: HandoffDevice, secretHash: string): { id: string; code: string } {
+  if (!/^[0-9a-f]{64}$/.test(secretHash)) throw new Error("bad secret hash");
+  return insertHandoff(db, app, device, secretHash, true);
+}
+
+function insertHandoff(db: DB, app: AppHint | null, device: HandoffDevice | null, secretHash: string, native: boolean) {
+  const id = crypto.randomBytes(32).toString("base64url");
   const code = handoffCode();
-  run(db, "INSERT INTO auth_handoff_start(id_hash, secret_hash, app, created, code, device) VALUES (?,?,?,?,?,?)", hashId(id), hashId(secret), app, Date.now(), code, device);
-  return { id, secret, code };
+  run(db, "INSERT INTO auth_handoff_start(id_hash, secret_hash, app, created, code, device, native) VALUES (?,?,?,?,?,?,?)", hashId(id), secretHash, app, Date.now(), code, device, native ? 1 : 0);
+  return { id, code };
+}
+
+/** The custom scheme a native app's sign-in sheet finishes on (one per app, so the two never clash). */
+export function nativeScheme(app: AppHint | null): string {
+  return app === "parent" ? "kith-parent" : "kith";
+}
+
+/**
+ * Where the sign-in window goes when a handoff finishes ("done", or why not). An installed web app's
+ * window shows the "you can close this" page; a native app's sheet goes to the app's own scheme,
+ * which closes it. Nothing secret is in either address: the app then collects with its secret.
+ */
+function handoffDoneUrl(db: DB, handoffHash: string, outcome: string): string {
+  const s = get<{ app: AppHint | null; native: number }>(db, "SELECT app, native FROM auth_handoff_start WHERE id_hash = ?", handoffHash);
+  if (s?.native) return `${nativeScheme(s.app)}://signin?result=${encodeURIComponent(outcome)}`;
+  return outcome === "done" ? `${SIGNIN}=done` : `${SIGNIN}=done-${outcome}`;
+}
+
+export type Collected =
+  | { pending: true }
+  | { status: number; error: string }
+  | { sid: string; role: Role };
+
+/**
+ * Collects a finished handoff with its secret: once, and only in the way it was started (a cookie
+ * for an installed web app, a bearer token for a native app). A wrong secret doesn't use it up.
+ */
+export function collectHandoff(db: DB, id: string, secret: unknown, as: "cookie" | "native"): Collected {
+  if (!HANDOFF_ID.test(id)) return { status: 400, error: "bad handoff" };
+  expireHandoffs(db);
+  const h = hashId(id);
+  const started = get<{ secret_hash: string; native: number }>(db, "SELECT secret_hash, native FROM auth_handoff_start WHERE id_hash = ?", h);
+  if (!started) return { status: 410, error: "expired" };
+  if (typeof secret !== "string" || !secret || !sameHash(hashId(secret), started.secret_hash)) return { status: 403, error: "bad handoff secret" };
+  if (Boolean(started.native) !== (as === "native")) return { status: 400, error: "bad handoff" };
+  const row = get<{ sid: string | null; role: Role | null; error: string | null }>(db, "SELECT sid, role, error FROM auth_handoff WHERE id_hash = ?", h);
+  if (!row) return { pending: true };
+  run(db, "DELETE FROM auth_handoff WHERE id_hash = ?", h);
+  run(db, "DELETE FROM auth_handoff_start WHERE id_hash = ?", h);
+  if (row.error || !row.sid || !row.role) return { status: 403, error: row.error ?? "failed" };
+  if (!sessionFor(db, row.sid)) { endSession(db, row.sid); return { status: 410, error: "expired" }; }
+  return { sid: row.sid, role: row.role };
 }
 
 function finishHandoff(db: DB, handoff: string | null | undefined, result: { sid: string; role: Role } | { error: string }) {
@@ -192,7 +250,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 /** "Finish signing in as Sam (grown-up) to Kith Parent on your Mac?" */
 export function confirmQuestion(o: { app: AppHint | null; device: HandoffDevice | null; name?: string; role?: Role }): string {
   const appName = o.app === "parent" ? "Kith Parent" : "Kith";
-  const where = o.device === "mac" ? "on your Mac" : o.device === "homescreen" ? "on your Home Screen" : "in the app";
+  const where = o.device === "mac" ? "on your Mac" : o.device === "homescreen" ? "on your Home Screen" : o.device === "phone" ? "on your phone" : "in the app";
   const who = o.name ? ` as ${o.name}${o.role === "parent" ? " (grown-up)" : ""}` : "";
   return `Finish signing in${who} to ${appName} ${where}?`;
 }
@@ -372,7 +430,7 @@ export function registerAuth(app: FastifyInstance, db: DB, opts: { reporters?: R
     const done = (to: string, result: { sid: string; role: Role } | { error: string }) => {
       if (!row.handoff) return reply.redirect(to);
       finishHandoff(db, row.handoff, result);
-      return reply.redirect("error" in result ? `${SIGNIN}=done-${result.error}` : `${SIGNIN}=done`);
+      return reply.redirect(handoffDoneUrl(db, row.handoff, "error" in result ? result.error : "done"));
     };
     try {
       const cfg = await discover();
@@ -415,16 +473,17 @@ export function registerAuth(app: FastifyInstance, db: DB, opts: { reporters?: R
   });
 
   // ── The confirm step for an installed app's sign-in ───────────────────────────────────────
-  type Pending = { token_hash: string; handoff: string; sub: string; role: Role; name: string; csrf_hash: string | null; app: AppHint | null; device: HandoffDevice | null; code: string };
+  type Pending = { token_hash: string; handoff: string; sub: string; role: Role; name: string; csrf_hash: string | null; app: AppHint | null; device: HandoffDevice | null; code: string; native: number };
   const pendingFor = (req: FastifyRequest): Pending | undefined => {
     const token = req.cookies[CONFIRM_COOKIE];
     if (!token) return undefined;
     expireHandoffs(db);
-    return get<Pending>(db, `SELECT c.token_hash, c.handoff, c.sub, c.role, c.name, c.csrf_hash, s.app, s.device, s.code
+    return get<Pending>(db, `SELECT c.token_hash, c.handoff, c.sub, c.role, c.name, c.csrf_hash, s.app, s.device, s.code, s.native
       FROM auth_handoff_confirm c JOIN auth_handoff_start s ON s.id_hash = c.handoff WHERE c.token_hash = ?`, hashId(token));
   };
   const clearConfirm = (reply: FastifyReply) => reply.clearCookie(CONFIRM_COOKIE, { path: CONFIRM_PATH });
-  const PAGE_CSP = PROBLEM_CSP;
+  // A native app's answer goes to its own scheme, so its form may (form-action covers the redirect too).
+  const pageCsp = (p: Pending) => p.native ? PROBLEM_CSP.replace("form-action 'self'", `form-action 'self' ${nativeScheme(p.app)}:`) : PROBLEM_CSP;
 
   app.get(CONFIRM_PATH, async (req, reply) => {
     const p = pendingFor(req);
@@ -432,7 +491,7 @@ export function registerAuth(app: FastifyInstance, db: DB, opts: { reporters?: R
     // A fresh form token each time the page is shown; only its hash is kept, tied to this sign-in.
     const csrf = crypto.randomBytes(32).toString("base64url");
     run(db, "UPDATE auth_handoff_confirm SET csrf_hash = ? WHERE token_hash = ?", hashId(csrf), p.token_hash);
-    reply.header("Content-Security-Policy", PAGE_CSP).header("Cache-Control", "no-store").header("X-Frame-Options", "DENY");
+    reply.header("Content-Security-Policy", pageCsp(p)).header("Cache-Control", "no-store").header("X-Frame-Options", "DENY");
     return reply.type("text/html; charset=utf-8").send(confirmPage({ app: p.app, device: p.device, code: p.code, csrf, name: p.name, role: p.role }));
   });
 
@@ -462,12 +521,12 @@ export function registerAuth(app: FastifyInstance, db: DB, opts: { reporters?: R
       if (b.answer === "no") {
         finishHandoff(db, p.handoff, { error: "cancelled" });
         signInCancelled(db, reporters);
-        return reply.redirect(`${SIGNIN}=done-cancelled`);
+        return reply.redirect(handoffDoneUrl(db, p.handoff, "cancelled"));
       }
       // The session is for the app (its poll collects it); this browser gets no session cookie.
       const sid = createSession(db, { sub: p.sub, role: p.role, name: p.name });
       finishHandoff(db, p.handoff, { sid, role: p.role });
-      return reply.redirect(`${SIGNIN}=done`);
+      return reply.redirect(handoffDoneUrl(db, p.handoff, "done"));
     });
   });
 
@@ -485,28 +544,17 @@ export function registerAuth(app: FastifyInstance, db: DB, opts: { reporters?: R
   // The installed app polls here, with the handoff's secret. Single use: the first successful poll
   // sets the cookie and the handoff is gone.
   app.get("/auth/handoff/:id", { config: { rateLimit: { max: 90, timeWindow: "1 minute" } } }, async (req, reply) => {
-    const id = (req.params as { id: string }).id;
-    if (!HANDOFF_ID.test(id)) return reply.code(400).send({ error: "bad handoff" });
-    expireHandoffs(db);
-    const h = hashId(id);
-    const secret = req.headers[HANDOFF_SECRET_HEADER];
-    const started = get<{ secret_hash: string }>(db, "SELECT secret_hash FROM auth_handoff_start WHERE id_hash = ?", h);
-    if (!started) return reply.code(410).send({ error: "expired" });
-    if (typeof secret !== "string" || !sameHash(hashId(secret), started.secret_hash)) return reply.code(403).send({ error: "bad handoff secret" });
-    const row = get<{ sid: string | null; role: Role | null; error: string | null }>(db, "SELECT sid, role, error FROM auth_handoff WHERE id_hash = ?", h);
-    if (!row) return { pending: true };
-    run(db, "DELETE FROM auth_handoff WHERE id_hash = ?", h);
-    run(db, "DELETE FROM auth_handoff_start WHERE id_hash = ?", h);
-    if (row.error || !row.sid || !row.role) return reply.code(403).send({ error: row.error ?? "failed" });
-    if (!sessionFor(db, row.sid)) { endSession(db, row.sid); return reply.code(410).send({ error: "expired" }); }
-    setCookie(reply, row.sid, row.role);
-    return { ok: true, redirect: row.role === "parent" ? "/parent" : "/" };
+    const got = collectHandoff(db, (req.params as { id: string }).id, req.headers[HANDOFF_SECRET_HEADER], "cookie");
+    if ("pending" in got) return { pending: true };
+    if ("error" in got) return reply.code(got.status).send({ error: got.error });
+    setCookie(reply, got.sid, got.role);
+    return { ok: true, redirect: got.role === "parent" ? "/parent" : "/" };
   });
 
   // Signs out of Kith, and (if the provider supports it, as Pocket ID does) out of the provider too:
   // the app sends the browser to `redirect`.
   app.post("/auth/logout", async (req, reply) => {
-    const sid = req.cookies[COOKIE];
+    const sid = sessionIdFrom(req);
     const row = sid ? get<{ sub: string }>(db, "SELECT sub FROM sessions WHERE id = ?", sid) : undefined;
     if (sid) endSession(db, sid);
     reply.clearCookie(COOKIE, { path: "/" });
@@ -550,6 +598,23 @@ export function registerAuth(app: FastifyInstance, db: DB, opts: { reporters?: R
   });
 }
 
+// A session id is 32 random bytes, base64url.
+const BEARER = /^Bearer ([A-Za-z0-9_-]{43})$/;
+
+/**
+ * The session a request carries. The web app sends the HttpOnly cookie; the native apps (which have
+ * no shared cookie jar with a browser) send `Authorization: Bearer <session>`, which they collected
+ * through a native handoff (auth-native.ts). A request that sends an Authorization header is judged
+ * on it alone: a malformed or unknown one is no session, never a fall back to the cookie. A browser
+ * page can't add that header to a cross-site request without CORS, which Kith never allows, so the
+ * cookie's protections (SameSite, X-Kith on changes) are unchanged.
+ */
+export function sessionIdFrom(req: FastifyRequest): string | undefined {
+  const auth = req.headers?.authorization;
+  if (auth !== undefined) return BEARER.exec(String(auth))?.[1];
+  return req.cookies?.[COOKIE];
+}
+
 /** Whether a matched route needs a session: every /api/ route except /api/public/. */
 export function needsSession(route: string | undefined): boolean {
   if (!route) return false; // nothing matched: it's a 404 either way
@@ -564,7 +629,7 @@ export function needsSession(route: string | undefined): boolean {
  */
 export function rateLimitKey(db: DB) {
   return (req: FastifyRequest): string => {
-    const sid = req.cookies?.[COOKIE];
+    const sid = sessionIdFrom(req);
     if (sid && sessionForRequest(db, req)) return `s:${hashId(sid).slice(0, 32)}`;
     return `ip:${req.ip}`;
   };
@@ -576,7 +641,7 @@ const lookedUp = new WeakMap<FastifyRequest, SessionUser | null>();
 /** The request's session (or null), looked up once and remembered for the rest of the request. */
 export function sessionForRequest(db: DB, req: FastifyRequest): SessionUser | null {
   if (lookedUp.has(req)) return lookedUp.get(req) ?? null;
-  const user = sessionFor(db, req.cookies?.[COOKIE]);
+  const user = sessionFor(db, sessionIdFrom(req));
   // Only remembered once the cookies have been parsed, so an early look can't stick as "signed out".
   if (req.cookies) lookedUp.set(req, user);
   return user;

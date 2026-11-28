@@ -5,6 +5,7 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY packages/core/package.json packages/core/
 COPY server/package.json server/
 COPY client/package.json client/
 COPY desk/package.json desk/
@@ -18,6 +19,7 @@ FROM mcr.microsoft.com/playwright:v1.65.0-noble AS desk
 WORKDIR /app
 ENV NODE_ENV=production DESK_DIR=/desk DESK_PORT=8790 PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 COPY package.json package-lock.json ./
+COPY packages/core/package.json packages/core/
 COPY server/package.json server/
 COPY client/package.json client/
 COPY desk/package.json desk/
@@ -43,6 +45,7 @@ FROM node:22-alpine AS kith
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
+COPY packages/core/package.json packages/core/
 COPY server/package.json server/
 COPY client/package.json client/
 COPY desk/package.json desk/
