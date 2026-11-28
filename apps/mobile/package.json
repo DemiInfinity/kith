@@ -1,0 +1,33 @@
+{
+  "name": "@kith/mobile",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Kith for iPhone and Android, in React Native (Expo). Native views, talking to the Kith server's API.",
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "ios": "expo run:ios",
+    "android": "expo run:android",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@kith/core": "file:../../packages/core",
+    "@kith/ui": "file:../../packages/ui",
+    "expo": "~58.1.0",
+    "expo-crypto": "~58.0.9",
+    "expo-secure-store": "~58.0.3",
+    "expo-status-bar": "~58.0.5",
+    "expo-web-browser": "~58.1.0",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "~5.11.1"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "license": "AGPL-3.0-only"
+}

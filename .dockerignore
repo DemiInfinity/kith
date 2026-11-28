@@ -4,3 +4,6 @@
 data
 .env
 design
+# The React Native apps are built on a Mac or by EAS, never in the server image.
+apps
+packages/ui

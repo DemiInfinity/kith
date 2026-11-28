@@ -38,6 +38,9 @@
 | `server/src/study/` | GCSE study, the art companion, shared stories |
 | `server/src/storage/` | storage backends (Google Drive) |
 | `client/` | the React app (Vite), phone and Mac layouts in one |
+| `packages/core/` | what every app shares: the API client, the server's shapes, native sign-in, chat state |
+| `packages/ui/`, `apps/desktop/`, `apps/mobile/` | the React Native apps (react-native-macos, Expo): see [react-native.md](react-native.md) |
+| `server/src/auth-native.ts` | sign-in for the native apps: the handoff with a PKCE-style secret, bearer sessions |
 
 ## Claude API notes
 

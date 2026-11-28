@@ -24,6 +24,7 @@ import { GoogleBackend, Storage } from "./storage/storage.js";
 import { registerGoogle } from "./routes-google.js";
 import { registerStudy } from "./routes-study.js";
 import { registerNative } from "./native.js";
+import { registerNativeAuth } from "./auth-native.js";
 
 // The Google Picker (choosing a doc to hand to Kith) loads from Google; only allowed when it's set up.
 // (With the shared Kith Connect helper, the Picker key comes from the helper.)
@@ -125,6 +126,7 @@ async function main() {
   app.get("/api/public/signin", async () => ({ oidc: Boolean(config.oidc.issuer), label: config.oidc.label, dev: config.devLogin }));
 
   registerAuth(app, db);
+  registerNativeAuth(app, db); // the desktop and phone apps (React Native): bearer sessions
   // The manifest depends on who's signed in ("Kith Parent" for the parent), so it's served here.
   app.get("/manifest.webmanifest", async (req, reply) => {
     const user = sessionFor(db, req.cookies.kith_sid);

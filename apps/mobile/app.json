@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "Kith",
+    "slug": "kith",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "kith",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#1c1219",
+    "icon": "../../design/icon/icons/apple/AppIcon-1024.png",
+    "ios": {
+      "bundleIdentifier": "app.kith.mobile",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+      }
+    },
+    "android": {
+      "package": "app.kith.mobile",
+      "adaptiveIcon": { "backgroundColor": "#1c1219" }
+    },
+    "extra": {
+      "kithApp": "child",
+      "kithServer": ""
+    },
+    "plugins": ["expo-secure-store", "expo-web-browser"],
+    "experiments": { "tsconfigPaths": false }
+  }
+}

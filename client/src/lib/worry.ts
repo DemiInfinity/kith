@@ -4,27 +4,12 @@
 // event, and <WorrySheet> shows Pip's kind words, the helplines and a way back to chat, rather than
 // a red error. (An older client just shows `error`, which holds the same words.)
 
+import type { ToldGrownUp } from "@kith/core";
+
 export const WORRY_EVENT = "kith-told-grown-up";
 
-export interface ToldGrownUp {
-  message: string;
-  level: "fyi" | "today" | "now";
-  childNotice: string;
-  helplines: { name: string; number: string }[];
-  openChat: boolean;
-}
-
-/** The told-grown-up answer in a failed response, or null if it isn't one. */
-export function parseToldGrownUp(status: number, body: unknown): ToldGrownUp | null {
-  const b = body as Record<string, unknown> | null;
-  if (status !== 422 || !b || b.code !== "told-grown-up") return null;
-  const text = (v: unknown) => (typeof v === "string" ? v : "");
-  const level = b.level === "now" || b.level === "today" ? b.level : "fyi";
-  const helplines = Array.isArray(b.helplines)
-    ? b.helplines.filter((h): h is { name: string; number: string } => Boolean(h) && typeof h.name === "string" && typeof h.number === "string")
-    : [];
-  return { message: text(b.message) || text(b.error), level, childNotice: text(b.childNotice), helplines, openChat: b.openChat !== false };
-}
+// Parsing the server's answer is shared with the native apps.
+export { parseToldGrownUp, type ToldGrownUp } from "@kith/core";
 
 let sheets = 0;
 /** <WorrySheet> says it's there, so the words aren't also shown again where the request was made. */
