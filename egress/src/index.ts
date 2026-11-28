@@ -2,12 +2,13 @@
 // its only way out. It lets through HTTPS (CONNECT) and HTTP GETs to public hosts that aren't on the
 // block list (or, in "safelist" mode, only to listed hosts), never to private addresses. The rules
 // come from the Kith server (the parent edits them in the parent view) and refresh every 30 seconds;
-// the big public block list is fetched again whenever it changes. Every request is logged to stdout.
+// the big public block list is fetched again whenever it changes. Every request is logged to stdout
+// (method and host only, never the path).
 
 import http from "node:http";
 import net from "node:net";
 import dns from "node:dns/promises";
-import { eitherSet, isPrivateAddress, proxyAllows, type ProxyRules } from "./allow.js";
+import { eitherSet, isPrivateAddress, logLine, plainHttpAllowed, proxyAllows, type ProxyRules } from "./allow.js";
 
 const PORT = Number(process.env.EGRESS_PORT ?? 3128);
 const KITH = (process.env.KITH_INTERNAL_URL ?? "http://kith:8787").replace(/\/$/, "");
@@ -71,10 +72,12 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "");
     if (!enabled || !proxyAllows(url.hostname, rules)) { deny(url.host, "blocked"); res.writeHead(403).end("Blocked"); return; }
     if (req.method !== "GET" && req.method !== "HEAD") { deny(url.host, `method ${req.method}`); res.writeHead(405).end("Read-only"); return; }
+    if (!plainHttpAllowed(url)) { deny(url.host, "only port 80"); res.writeHead(403).end("Blocked"); return; }
     const ip = await resolvePublic(url.hostname);
     if (!ip) { deny(url.host, "private or unknown address"); res.writeHead(403).end("Blocked"); return; }
-    console.log(JSON.stringify({ ts: Date.now(), allowed: true, what: `${req.method} ${url.host}${url.pathname}` }));
-    const up = http.request({ host: ip, port: url.port || 80, path: url.pathname + url.search, method: req.method, headers: { ...req.headers, host: url.host, cookie: "" } }, (r) => {
+    // The host only: paths and queries can hold what she searched for, and the log isn't the place.
+    console.log(JSON.stringify({ ts: Date.now(), allowed: true, what: logLine(req.method, url.hostname) }));
+    const up = http.request({ host: ip, port: 80, path: url.pathname + url.search, method: req.method, headers: { ...req.headers, host: url.host, cookie: "" } }, (r) => {
       res.writeHead(r.statusCode ?? 502, { ...r.headers, "set-cookie": [] });
       r.pipe(res);
     });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hostAllowed, hostOf, isPrivateAddress } from "../src/allow.js";
+import { hostAllowed, hostOf, isPrivateAddress, logLine, plainHttpAllowed } from "../src/allow.js";
 
 const list = ["en.wikipedia.org", "bbc.co.uk/bitesize", "https://www.thenational.academy/"];
 describe("safe list", () => {
@@ -56,5 +56,22 @@ describe("block list sets", () => {
     expect(proxyAllows("www.bet365.com", r)).toBe(false);
     expect(proxyAllows("a.example.net", r)).toBe(false);
     expect(proxyAllows("www.example.org", r)).toBe(true);
+  });
+});
+
+describe("plain HTTP", () => {
+  it("goes to port 80 only, as CONNECT goes to 443 only", () => {
+    expect(plainHttpAllowed(new URL("http://example.com/page"))).toBe(true);
+    expect(plainHttpAllowed(new URL("http://example.com:80/page"))).toBe(true);
+    expect(plainHttpAllowed(new URL("http://example.com:8080/"))).toBe(false);
+    expect(plainHttpAllowed(new URL("http://example.com:22/"))).toBe(false);
+    expect(plainHttpAllowed(new URL("http://example.com:443/"))).toBe(false);
+    expect(plainHttpAllowed(new URL("ftp://example.com/"))).toBe(false);
+  });
+  it("logs the host only, never the path or query", () => {
+    const url = new URL("http://example.com/search?q=something+private");
+    const line = logLine("GET", url.hostname);
+    expect(line).toBe("GET example.com");
+    expect(line).not.toMatch(/search|private/);
   });
 });

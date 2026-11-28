@@ -117,7 +117,16 @@ export function weeklyVacuum(db: DB, now = Date.now()) {
   run(db, "INSERT INTO settings(key, json) VALUES('last_vacuum', ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json", JSON.stringify(now));
   if (last === 0) return false; // first run: just start the clock
   db.exec("VACUUM");
+  checkpoint(db);
   return true;
+}
+
+/**
+ * Folds the write-ahead log back into the database and empties it. Deleted rows can otherwise
+ * live on in the -wal file (as old page images) until SQLite gets round to it.
+ */
+export function checkpoint(db: DB) {
+  try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch (err) { console.warn("[db] checkpoint failed", (err as Error).message); }
 }
 
 export function retention(db: DB, now = Date.now()) {
@@ -151,6 +160,8 @@ export function retention(db: DB, now = Date.now()) {
   run(db, "DELETE FROM summaries WHERE created < ?", now - 365 * DAY);
   run(db, "DELETE FROM journal WHERE created < ?", now - 365 * DAY);
   run(db, "DELETE FROM spend WHERE ts < ?", now - 400 * DAY);
+  // Deleting means gone: the deleted rows don't wait in the WAL either.
+  checkpoint(db);
 }
 
 let lastTidy = 0;

@@ -140,8 +140,15 @@ always kept (added back if it's removed). If the list were ever empty, the safet
   it has to last the school year.
 - **Google changes that stop part-way** (stuck "applying" for 15 minutes) are marked failed, so she can check the file
   and ask again.
-- **Deleting means gone:** deleted rows are overwritten in the database file (SQLite `secure_delete`), and the file is
-  compacted once a week. Backups you make keep their own copies, so delete them on the same schedule.
+- **Deleting means gone:**
+  - Deleted rows are overwritten in the database file (SQLite `secure_delete`), and the write-ahead log is folded
+    back in and emptied (`wal_checkpoint(TRUNCATE)`) after each retention run and the weekly compaction (`VACUUM`).
+  - Archived chat chapters (Markdown files) are overwritten with zeros before they're unlinked.
+  - The egress proxy logs only the method and host of each request, never the path or query.
+  - Docker's container logs are capped (`docker-compose.yml`: 3 files of 10 MB per service).
+  - On SSDs and copy-on-write filesystems (btrfs, ZFS, APFS) overwriting is best effort: the drive can keep old
+    blocks. Full-disk encryption on the server covers that.
+  - Backups you make keep their own copies, so delete them on the same schedule.
 - **Anthropic:**
   - Under the Commercial Terms, Anthropic doesn't train on API inputs or outputs.
   - It deletes them within 30 days. Content flagged as a policy violation can be kept up to 2 years.
@@ -163,7 +170,8 @@ always kept (added back if it's removed). If the list were ever empty, the safet
 ## The desk
 
 - **Its own container** on a Docker network with **no internet** (`internal: true`), a read-only filesystem and no
-  Linux capabilities.
+  Linux capabilities. The app's own container is hardened the same way: read-only (it writes only to its `/data`
+  volume, with a small RAM-only `/tmp`), no capabilities, no privilege gain and a process limit.
 - **It holds no API key.** The Kith server does the thinking and hands finished things to the desk.
 - **The desk refuses anything that tries to reach out:** network calls, storage, frames, external files, camera or
   microphone. That is the second lock.

@@ -144,7 +144,7 @@ export function builtinTools(db: DB, studio: Studio, effects: TurnEffects, llm?:
       obj({ query: { type: "string", description: "What to look for, in a few words" } }, ["query"]),
       async (input) => {
         const q = z.object({ query: z.string().max(200) }).parse(input).query;
-        const hits = searchHistory(q);
+        const hits = await searchHistory(q);
         if (!hits.length) return "Nothing in the archive matches that.";
         return hits.map((h) => `From ${h.file.replace(/^thread-\d+\//, "").slice(0, 10)}:\n${h.excerpt}`).join("\n\n---\n\n");
       },

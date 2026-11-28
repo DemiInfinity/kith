@@ -94,3 +94,13 @@ export function proxyAllows(host: string, r: ProxyRules): boolean {
   if (hostAllowed(host, r.hosts) && !r.blocked.has(hostOf(host))) return true;
   return !hostBlocked(host, r.blocked, r.words);
 }
+
+/** Plain HTTP goes to port 80 only (as CONNECT goes to 443 only). Anything else is refused. */
+export function plainHttpAllowed(url: URL): boolean {
+  return url.protocol === "http:" && (url.port === "" || url.port === "80");
+}
+
+/** What the log keeps of a request: the method and host, never the path or query (they can hold what she searched for). */
+export function logLine(method: string, host: string): string {
+  return `${method} ${host}`;
+}
