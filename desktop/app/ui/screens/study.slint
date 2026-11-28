@@ -1,16 +1,375 @@
-// Study: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
-// stub with the real screen; keep the component name (StudyScreen) so the shell finds it.
+// Study (client/src/screens/Study.tsx): plan, subjects, flashcards, practice, asking Pip, and the
+// coursework help log. Driven by app/src/features/study.rs through StudyStore.
 
-import { ComingSoon } from "../components/bits.slint";
-import { ShellStore } from "../shell-store.slint";
+import { Theme } from "../theme.slint";
+import { Page, PageHead, Hand, ScreenTitle, Eyebrow, SmallText, BodyText, LCard, Pair, Half, LButton, LKind, Chip, Chips, XButton, Input, TextArea, Select, Switch, Steps, Notice, MemRow, Glyph, CardButton, Confirm } from "../components/learning.slint";
 
-export component StudyScreen inherits ComingSoon {
-    title: @tr("Study");
-    about: @tr("GCSE subjects, flashcards, practice questions and focus sessions.");
-    open-web => { ShellStore.open-web("study"); }
-}
+export struct StudyCountdown { glyph: string, subject: string, what: string, days: string }
+export struct StudyPlanRow { day: string, text: string }
+export struct StudySubjectItem { id: int, name: string, line: string, coursework: bool }
+export struct StudyDateItem { kind: int, date: string }
+export struct StudyPoint { text: string, met: bool }
+export struct StudyLogItem { subject: string, when: string, asked: string, help: string }
 
-/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+/// This area's state and callbacks, set and answered by app/src/features/study.rs.
 export global StudyStore {
     in property <bool> loaded;
+    in property <string> pip-name: "Pip";
+    in-out property <string> tab: "plan";
+    in property <int> due;
+    callback shown();
+    /// Characters once spaces at the ends are trimmed (for the web's `.trim()` checks).
+    pure callback tlen(string) -> int;
+    callback pick-tab(string);
+    callback go-languages();
+
+    // Plan
+    in property <int> subject-count;
+    in property <[StudyCountdown]> countdowns;
+    in property <bool> too-late;
+    in property <[StudyPlanRow]> plan;
+    in property <string> latest-study: "21:00";
+    in property <int> focus-today;
+    // Focus
+    in-out property <int> focus-len: 25;
+    in property <[string]> subject-names;
+    in-out property <int> focus-subject;
+    in property <bool> focus-running;
+    in property <string> focus-left;
+    in property <string> focus-msg;
+    callback focus-start();
+    callback focus-stop();
+
+    // Subjects
+    in-out property <string> curriculum;
+    in-out property <string> year;
+    callback save-profile();
+    in property <[StudySubjectItem]> subjects;
+    in property <bool> editing;
+    in property <[string]> boards;
+    in-out property <string> ed-name;
+    in-out property <int> ed-board;
+    in-out property <int> ed-confidence: 3;
+    in-out property <bool> ed-coursework;
+    in property <[StudyDateItem]> ed-dates;
+    in property <string> ed-err;
+    callback edit(int);
+    callback ed-save();
+    callback ed-cancel();
+    callback ed-add-date();
+    callback ed-remove-date(int);
+    callback ed-date-kind(int, int);
+    callback ed-date(int, string);
+    callback remove-subject(int);
+    in property <string> confirm;
+    callback confirmed(bool);
+
+    // Cards
+    in property <[string]> card-subjects;
+    in-out property <int> card-subject;
+    callback card-subject-picked(int);
+    in property <bool> cards-loaded;
+    in property <bool> has-card;
+    in property <bool> flipped;
+    in property <string> card-front;
+    in property <string> card-back;
+    in property <int> due-here;
+    callback flip();
+    callback grade(string);
+    in-out property <string> topic;
+    in-out property <string> front;
+    in-out property <string> back;
+    in property <string> cards-msg;
+    callback generate();
+    callback add-card();
+
+    // Practice
+    in-out property <int> pr-subject;
+    in-out property <string> pr-topic;
+    in-out property <int> pr-marks: 4;
+    in property <bool> pr-busy;
+    in property <bool> has-q;
+    in property <string> q-eyebrow;
+    in property <string> q-text;
+    in-out property <string> answer;
+    in property <bool> has-marked;
+    in property <string> score;
+    in property <[StudyPoint]> points;
+    in property <string> next-step;
+    in property <string> encouragement;
+    in property <string> pr-msg;
+    callback ask-question();
+    callback mark();
+
+    // Ask
+    in property <[string]> ask-subjects;
+    in-out property <int> ask-subject;
+    in-out property <bool> ask-coursework-on;
+    in property <bool> ask-coursework;
+    callback ask-subject-picked(int);
+    callback ask-coursework-toggled(bool);
+    callback ask-in-chat();
+
+    // Help log
+    in property <[StudyLogItem]> log;
+    callback print-log();
+}
+
+component Focus inherits LCard {
+    Text { text: @tr("Focus session"); font-weight: 800; font-size: 15px; color: Theme.text; }
+    if StudyStore.too-late: SmallText { text: @tr("It’s late. Rest is revision too: your brain sorts things out while you sleep."); }
+    if !StudyStore.focus-running: Chips {
+        for m in [15, 25, 40]: Chip { text: @tr("{} min", m); on: StudyStore.focus-len == m; clicked => { StudyStore.focus-len = m; } }
+    }
+    if !StudyStore.focus-running && StudyStore.subject-names.length > 0: Select {
+        name: @tr("Subject"); options: StudyStore.subject-names; index <=> StudyStore.focus-subject;
+    }
+    if !StudyStore.focus-running: LButton { text: @tr("Start"); clicked => { StudyStore.focus-start(); } }
+    if StudyStore.focus-running: HorizontalLayout {
+        Text {
+            text: StudyStore.focus-left;
+            font-family: Theme.serif; font-size: 40px; font-weight: 700; color: Theme.text;
+            horizontal-stretch: 1; vertical-alignment: center;
+            accessible-label: @tr("Time left: {}", StudyStore.focus-left);
+        }
+        VerticalLayout { alignment: center; LButton { text: @tr("Stop"); kind: LKind.ghost; clicked => { StudyStore.focus-stop(); } } }
+    }
+    if StudyStore.focus-msg != "": SmallText { text: StudyStore.focus-msg; color: Theme.text-3; accessible-live-region: polite; }
+}
+
+component PlanTab inherits VerticalLayout {
+    spacing: 16px;
+    if StudyStore.subject-count == 0: Pair {
+        Half {
+            LCard {
+                Text { text: @tr("Let’s set up your subjects"); font-weight: 800; font-size: 15px; color: Theme.text; wrap: word-wrap; }
+                SmallText { text: @tr("Add each subject with its exam board and your mock and exam dates. I’ll make a gentle plan that counts back to them."); }
+                LButton { text: @tr("Add subjects"); clicked => { StudyStore.pick-tab("subjects"); } }
+            }
+        }
+        Half {}
+    }
+    for c in StudyStore.countdowns: MemRow {
+        Glyph { text: c.glyph; }
+        HorizontalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            accessible-role: text;
+            accessible-label: c.subject + " " + c.what;
+            Text { text: c.subject; font-size: 14px; font-weight: 800; color: Theme.text; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
+            Text { text: c.what; font-size: 14px; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; accessible-role: none; }
+        }
+        Text { text: c.days; font-weight: 800; font-size: 15px; color: Theme.text; vertical-alignment: center; }
+        Rectangle { width: 4px; }
+    }
+    if StudyStore.too-late: Notice { text: @tr("It’s late, so no plan tonight. Sleep helps memory more than one more hour. See you tomorrow."); }
+    if StudyStore.too-late || StudyStore.plan.length == 0 || StudyStore.subject-count == 0: Focus {}
+    if !StudyStore.too-late && StudyStore.plan.length > 0 && StudyStore.subject-count > 0: Pair {
+        Half {
+            LCard {
+                Text { text: @tr("This week"); font-weight: 800; font-size: 15px; color: Theme.text; }
+                for d in StudyStore.plan: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: d.day; width: 92px; font-weight: 800; font-size: 14px; color: Theme.text; vertical-alignment: top; }
+                    Text { text: d.text; font-size: 14px; color: Theme.text-3; wrap: word-wrap; horizontal-stretch: 1; }
+                }
+                SmallText { text: @tr("Short sessions, one rest day, nothing after {}. Move things around: it’s a guide, not a rule.", StudyStore.latest-study); }
+            }
+        }
+        Half { Focus {} }
+    }
+    SmallText { text: @tr("Focus today: {} minutes. Revision runs on Low power to save energy for chats and calls.", StudyStore.focus-today); }
+}
+
+component SubjectEditor inherits LCard {
+    gap: 10px;
+    Input { label: @tr("Subject"); placeholder: @tr("e.g. Biology"); text <=> StudyStore.ed-name; max-length: 60; }
+    Select { label: @tr("Exam board"); options: StudyStore.boards; index <=> StudyStore.ed-board; }
+    Steps { start-words: @tr("How confident? Not yet"); end-words: @tr("Very"); value <=> StudyStore.ed-confidence; }
+    Switch { label: @tr("Some of this is coursework (NEA)"); checked <=> StudyStore.ed-coursework; }
+    if StudyStore.ed-coursework: SmallText { text: @tr("For coursework I’m a tutor only: I’ll explain, ask questions and give feedback, but the work has to be all yours. That’s an exam board rule."); }
+    Text { text: @tr("Mocks, exams and deadlines"); font-weight: 800; font-size: 14px; color: Theme.text; }
+    for d[i] in StudyStore.ed-dates: HorizontalLayout {
+        spacing: 10px;
+        Select { name: @tr("Kind of date"); width: 120px; options: ["mock", "exam", "deadline"]; index: d.kind; picked(k) => { StudyStore.ed-date-kind(i, k); } }
+        Input { placeholder: "yyyy-mm-dd"; text: d.date; edited(t) => { StudyStore.ed-date(i, t); } }
+        XButton { label: @tr("Remove date"); clicked => { StudyStore.ed-remove-date(i); } }
+    }
+    LButton { text: @tr("+ date"); kind: LKind.ghost; clicked => { StudyStore.ed-add-date(); } }
+    if StudyStore.ed-err != "": SmallText { text: StudyStore.ed-err; warn: true; accessible-live-region: assertive; }
+    HorizontalLayout {
+        alignment: start; spacing: 10px;
+        LButton { text: @tr("Save"); enabled: StudyStore.tlen(StudyStore.ed-name) > 0; clicked => { StudyStore.ed-save(); } }
+        LButton { text: @tr("Cancel"); kind: LKind.ghost; clicked => { StudyStore.ed-cancel(); } }
+    }
+}
+
+component SubjectsTab inherits VerticalLayout {
+    spacing: 16px;
+    Pair {
+        Half {
+            LCard {
+                Text { text: @tr("About you"); font-weight: 800; font-size: 15px; color: Theme.text; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Input { label: @tr("Course"); text <=> StudyStore.curriculum; left => { StudyStore.save-profile(); } }
+                    Input { label: @tr("Year"); placeholder: @tr("e.g. Year 10"); text <=> StudyStore.year; left => { StudyStore.save-profile(); } }
+                }
+            }
+        }
+        Half {
+            if StudyStore.editing: SubjectEditor {}
+        }
+    }
+    if !StudyStore.editing: LButton { text: @tr("+ Add a subject"); clicked => { StudyStore.edit(0); } }
+    for s in StudyStore.subjects: MemRow {
+        Glyph { text: s.coursework ? "🎨" : "📚"; }
+        Text { text: s.name + " · " + s.line; font-size: 14px; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+        VerticalLayout { alignment: center; LButton { text: @tr("Edit"); label: @tr("Edit {}", s.name); kind: LKind.ghost; clicked => { StudyStore.edit(s.id); } } }
+        VerticalLayout { alignment: center; XButton { label: @tr("Remove {}", s.name); clicked => { StudyStore.remove-subject(s.id); } } }
+    }
+}
+
+component CardsTab inherits VerticalLayout {
+    spacing: 16px;
+    if StudyStore.card-subjects.length > 1: Select {
+        name: @tr("Subject"); options: StudyStore.card-subjects; index <=> StudyStore.card-subject;
+        picked(i) => { StudyStore.card-subject-picked(i); }
+    }
+    if StudyStore.has-card: Pair {
+        Half {
+            CardButton {
+                min-height: 180px;
+                label: @tr("Flip card");
+                clicked => { StudyStore.flip(); }
+                Eyebrow { text: ((StudyStore.flipped ? @tr("answer") : @tr("question")) + " · " + @tr("{} due", StudyStore.due-here)).to-uppercase(); horizontal-alignment: center; }
+                Text { text: StudyStore.flipped ? StudyStore.card-back : StudyStore.card-front; font-size: 19px; color: Theme.text; horizontal-alignment: center; wrap: word-wrap; accessible-live-region: polite; }
+                if !StudyStore.flipped: SmallText { text: @tr("tap to flip"); horizontal-alignment: center; }
+            }
+        }
+        Half {}
+    }
+    if !StudyStore.has-card: Notice { text: StudyStore.cards-loaded ? @tr("Nothing due. Nice!") : "…"; }
+    if StudyStore.has-card && StudyStore.flipped: HorizontalLayout {
+        spacing: 10px;
+        LButton { text: @tr("Again"); kind: LKind.ghost; stretch: true; clicked => { StudyStore.grade("again"); } }
+        LButton { text: @tr("Hard"); kind: LKind.ghost; stretch: true; clicked => { StudyStore.grade("hard"); } }
+        LButton { text: @tr("Good"); kind: LKind.ghost; stretch: true; clicked => { StudyStore.grade("good"); } }
+        LButton { text: @tr("Easy"); kind: LKind.ghost; stretch: true; clicked => { StudyStore.grade("easy"); } }
+    }
+    Pair {
+        Half {
+            LCard {
+                Text { text: @tr("Make cards"); font-weight: 800; font-size: 15px; color: Theme.text; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Input { placeholder: @tr("Topic, e.g. cell structure"); text <=> StudyStore.topic; }
+                    VerticalLayout { alignment: center; LButton { text: @tr("Make 12"); enabled: StudyStore.tlen(StudyStore.topic) >= 2; clicked => { StudyStore.generate(); } } }
+                }
+                SmallText { text: @tr("Or write your own (often the best way to learn it):"); }
+                Input { placeholder: @tr("Front"); text <=> StudyStore.front; max-length: 300; }
+                Input { placeholder: @tr("Back"); text <=> StudyStore.back; max-length: 600; }
+                LButton { text: @tr("Add card"); kind: LKind.ghost; enabled: StudyStore.tlen(StudyStore.front) > 0 && StudyStore.tlen(StudyStore.back) > 0; clicked => { StudyStore.add-card(); } }
+                if StudyStore.cards-msg != "": SmallText { text: StudyStore.cards-msg; accessible-live-region: polite; }
+            }
+        }
+        Half {}
+    }
+}
+
+component PracticeTab inherits VerticalLayout {
+    spacing: 16px;
+    if StudyStore.subject-count == 0: SmallText { text: @tr("Add your subjects first."); }
+    if StudyStore.subject-count > 0: Pair {
+        Half {
+            LCard {
+                Text { text: @tr("Exam-style practice"); font-weight: 800; font-size: 15px; color: Theme.text; }
+                Select { name: @tr("Subject"); options: StudyStore.subject-names; index <=> StudyStore.pr-subject; }
+                Input { placeholder: @tr("Topic, e.g. osmosis"); text <=> StudyStore.pr-topic; }
+                Chips {
+                    for m in [2, 4, 6, 9]: Chip { text: @tr("{} marks", m); on: StudyStore.pr-marks == m; clicked => { StudyStore.pr-marks = m; } }
+                }
+                LButton { text: @tr("Give me a question"); enabled: !StudyStore.pr-busy && StudyStore.tlen(StudyStore.pr-topic) >= 2; clicked => { StudyStore.ask-question(); } }
+            }
+        }
+        Half {
+            if StudyStore.has-q: LCard {
+                Eyebrow { text: StudyStore.q-eyebrow.to-uppercase(); }
+                Text { text: StudyStore.q-text; font-size: 16px; color: Theme.text; wrap: word-wrap; }
+                TextArea { placeholder: @tr("Your answer…"); text <=> StudyStore.answer; }
+                LButton { text: @tr("Mark it"); enabled: !StudyStore.pr-busy && StudyStore.tlen(StudyStore.answer) > 0; clicked => { StudyStore.mark(); } }
+            }
+        }
+    }
+    if StudyStore.has-marked: LCard {
+        glow: true;
+        accessible-role: groupbox;
+        accessible-label: StudyStore.score;
+        Text { text: StudyStore.score; font-family: Theme.serif; font-size: 22px; font-weight: 700; color: Theme.text; accessible-live-region: polite; }
+        for p in StudyStore.points: Text { text: (p.met ? "✓ " : "◷ ") + p.text; font-size: 14px; color: Theme.text; wrap: word-wrap; }
+        Text { text: @tr("Next time: {}", StudyStore.next-step); font-size: 14px; color: Theme.text; wrap: word-wrap; }
+        SmallText { text: StudyStore.encouragement; color: Theme.text-3; }
+    }
+    if StudyStore.pr-msg != "": SmallText { text: StudyStore.pr-msg; warn: true; accessible-live-region: assertive; }
+}
+
+component AskTab inherits Pair {
+    Half {
+        LCard {
+            gap: 10px;
+            Text { text: @tr("Ask {} in chat", StudyStore.pip-name); font-weight: 800; font-size: 15px; color: Theme.text; }
+            SmallText { text: @tr("It opens your chat with {}, set up for studying: revision help runs on Low power to save energy.", StudyStore.pip-name); }
+            Select { name: @tr("Subject"); options: StudyStore.ask-subjects; index <=> StudyStore.ask-subject; picked(i) => { StudyStore.ask-subject-picked(i); } }
+            Switch { label: @tr("This is coursework"); checked: StudyStore.ask-coursework; toggled(v) => { StudyStore.ask-coursework-toggled(v); } }
+            if StudyStore.ask-coursework: SmallText { warn: true; text: @tr("Coursework: {} explains, asks questions and gives feedback, but won’t write or make any of it. It goes in your help log.", StudyStore.pip-name); }
+            LButton { small: false; text: @tr("Ask {} →", StudyStore.pip-name); clicked => { StudyStore.ask-in-chat(); } }
+        }
+    }
+    Half {}
+}
+
+component LogTab inherits VerticalLayout {
+    spacing: 16px;
+    SmallText { text: @tr("Every time you asked {} for help with coursework. Show this to your teacher if they ask how you used AI. {} only explained, asked questions and gave feedback.", StudyStore.pip-name, StudyStore.pip-name); }
+    LButton { text: @tr("Print"); kind: LKind.ghost; clicked => { StudyStore.print-log(); } }
+    if StudyStore.log.length == 0: SmallText { text: @tr("Nothing yet."); }
+    for l in StudyStore.log: LCard {
+        HorizontalLayout {
+            Text { text: l.subject; font-weight: 800; font-size: 15px; color: Theme.text; horizontal-stretch: 1; }
+            SmallText { text: l.when; }
+        }
+        Text { text: @tr("Asked: {}", l.asked); font-size: 14px; color: Theme.text; wrap: word-wrap; }
+        SmallText { text: l.help; }
+    }
+}
+
+export component StudyScreen inherits Rectangle {
+    background: Theme.hearth;
+    init => { StudyStore.shown(); }
+    Page {
+        HorizontalLayout {
+            PageHead { title: @tr("Study"); sub: @tr("revision, your way"); horizontal-stretch: 1; }
+            VerticalLayout { alignment: end; Chip { text: "🌐 " + @tr("Languages"); label: @tr("Languages"); clicked => { StudyStore.go-languages(); } } }
+        }
+        Chips {
+            accessible-role: tab-list;
+            Chip { tab: true; text: "📅 " + @tr("Plan"); label: @tr("Plan"); on: StudyStore.tab == "plan"; clicked => { StudyStore.pick-tab("plan"); } }
+            Chip { tab: true; text: "📚 " + @tr("Subjects"); label: @tr("Subjects"); on: StudyStore.tab == "subjects"; clicked => { StudyStore.pick-tab("subjects"); } }
+            Chip { tab: true; text: "🃏 " + (StudyStore.due > 0 ? @tr("Cards ({})", StudyStore.due) : @tr("Cards")); label: self.text; on: StudyStore.tab == "cards"; clicked => { StudyStore.pick-tab("cards"); } }
+            Chip { tab: true; text: "✏️ " + @tr("Practice"); label: @tr("Practice"); on: StudyStore.tab == "practice"; clicked => { StudyStore.pick-tab("practice"); } }
+            Chip { tab: true; text: "💬 " + @tr("Ask {}", StudyStore.pip-name); label: @tr("Ask {}", StudyStore.pip-name); on: StudyStore.tab == "ask"; clicked => { StudyStore.pick-tab("ask"); } }
+            Chip { tab: true; text: "📜 " + @tr("Help log"); label: @tr("Help log"); on: StudyStore.tab == "log"; clicked => { StudyStore.pick-tab("log"); } }
+        }
+        if !StudyStore.loaded && StudyStore.tab != "ask" && StudyStore.tab != "log": SmallText { text: "…"; }
+        if StudyStore.loaded && StudyStore.tab == "plan": PlanTab {}
+        if StudyStore.loaded && StudyStore.tab == "subjects": SubjectsTab {}
+        if StudyStore.loaded && StudyStore.tab == "cards": CardsTab {}
+        if StudyStore.loaded && StudyStore.tab == "practice": PracticeTab {}
+        if StudyStore.tab == "ask": AskTab {}
+        if StudyStore.tab == "log": LogTab {}
+    }
+    if StudyStore.confirm != "": Confirm {
+        question: StudyStore.confirm;
+        answered(yes) => { StudyStore.confirmed(yes); }
+    }
 }

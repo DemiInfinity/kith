@@ -1,16 +1,532 @@
-// Languages: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
-// stub with the real screen; keep the component name (LanguagesScreen) so the shell finds it.
+// Languages (client/src/screens/Languages.tsx): one card per language with today's ten minutes,
+// the parent-approval states, flashcards with sound and a reading toggle, the kana trainer (learn
+// and trace, quiz, write from memory, the chart), settings for each language, and asking for a
+// new one. Driven by app/src/features/languages.rs through LanguagesStore.
 
-import { ComingSoon } from "../components/bits.slint";
-import { ShellStore } from "../shell-store.slint";
+import { Theme } from "../theme.slint";
+import { Page, PageHead, ScreenTitle, Eyebrow, SmallText, LCard, Pair, Half, LButton, LKind, Chip, Chips, XButton, RoundButton, Input, Select, Switch, Notice, MemRow, Todo, CardButton, BackHead } from "../components/learning.slint";
 
-export component LanguagesScreen inherits ComingSoon {
-    title: @tr("Languages");
-    about: @tr("Spanish, Japanese and more: cards, kana, starters and side chats in the language.");
-    open-web => { ShellStore.open-web("languages"); }
+export struct LangRow {
+    lang: string,
+    /// active, off (switched off), pending or declined
+    kind: string,
+    badge: string,
+    native: string,
+    name: string,
+    show-name: bool,
+    sub: string,
+    level: string,
+    starter: bool,
+    starter-sub: string,
+    cards-title: string,
+    cards-sub: string,
+    kana-show: bool,
+    kana-glyph: string,
+    kana-title: string,
+    kana-sub: string,
+    kana-script: string,
+    chat-title: string,
+    chat-sub: string,
 }
 
-/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
+export struct LangSummaryRow { title: string, sub: string }
+export struct KanaCell { k: string, got: bool }
+export struct KanaChartRow { name: string, cells: [KanaCell] }
+
+/// This area's state and callbacks, set and answered by app/src/features/languages.rs.
 export global LanguagesStore {
     in property <bool> loaded;
+    in property <string> error;
+    in property <string> pip-name: "Pip";
+    /// home, cards, kana, settings or add
+    in property <string> screen: "home";
+    callback shown();
+    callback go-home();
+    pure callback tlen(string) -> int;
+
+    // Home
+    in property <bool> all-off;
+    in property <[LangRow]> langs;
+    in property <string> week;
+    in property <[LangSummaryRow]> summary;
+    in-out property <bool> summary-open;
+    callback open-settings(string);
+    callback dismiss(string);
+    callback starter(string);
+    callback open-cards(string);
+    callback open-kana(string);
+    callback chat(string);
+    callback open-add();
+
+    // Flashcards
+    in property <string> cards-title;
+    in property <string> to-english;
+    in property <string> from-english;
+    in property <bool> reverse;
+    in property <string> romanisation;
+    in property <bool> romaji;
+    callback set-reverse(bool);
+    callback toggle-romaji();
+    in property <bool> cards-loaded;
+    in property <bool> has-card;
+    in property <bool> flipped;
+    in property <string> eyebrow;
+    /// The side showing is the language (not English).
+    in property <bool> word-side;
+    in property <bool> jp;
+    in property <string> word;
+    in property <string> reading;
+    in property <string> meaning;
+    callback flip();
+    callback hear();
+    callback grade(string);
+    in-out property <string> topic;
+    in-out property <string> front;
+    in-out property <string> back;
+    in-out property <string> card-reading;
+    in property <string> front-placeholder;
+    in property <bool> show-reading;
+    in property <string> reading-placeholder;
+    in property <string> cards-msg;
+    callback generate();
+    callback add-card();
+
+    // Kana
+    in property <string> script: "hiragana";
+    in property <string> kana-title;
+    in property <string> step: "learn";
+    in property <string> kana;
+    in property <string> kana-romaji;
+    in property <[string]> choices;
+    in property <string> picked;
+    in property <bool> revealed;
+    in property <[KanaChartRow]> chart;
+    in property <int> row;
+    in property <string> learned;
+    in property <int> clear-tick;
+    callback set-script(string);
+    callback set-step(string);
+    callback next();
+    callback quiz(string);
+    callback reveal();
+    callback recall(bool);
+    callback pick-row(int);
+    callback hear-kana();
+    callback clear();
+
+    // Settings for one language
+    in property <string> set-title;
+    in property <string> set-lang;
+    in-out property <bool> set-enabled;
+    in property <string> set-learn;
+    in-out property <int> set-level;
+    in-out property <int> set-goal;
+    in property <string> set-school;
+    in-out property <string> set-board;
+    in-out property <int> set-tier;
+    in-out property <int> set-variety;
+    in-out property <int> set-immersion;
+    in-out property <bool> set-romaji;
+    in property <string> set-romaji-label;
+    in-out property <string> set-interests;
+    in property <string> set-msg;
+    callback save-settings();
+
+    // Add a language
+    in property <[string]> catalogue;
+    in-out property <int> add-pick;
+    in-out property <string> add-other;
+    in-out property <int> add-level;
+    in-out property <int> add-goal;
+    in-out property <string> add-board;
+    in-out property <int> add-tier;
+    in-out property <string> add-interests;
+    in property <string> add-err;
+    in property <string> add-done;
+    callback ask();
+}
+
+/// .langbadge
+component Badge inherits Rectangle {
+    in property <string> text;
+    width: 46px; height: 46px;
+    border-radius: 14px;
+    background: #d9a3e029;
+    accessible-role: none;
+    Text { text: root.text; font-size: 22px; font-weight: 900; color: Theme.lilac; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+component LangCard inherits Rectangle {
+    in property <LangRow> l;
+    border-radius: 18px;
+    background: l.kind == "off" && ta.has-hover ? Theme.card-hi : Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+    opacity: l.kind == "declined" ? 0.85 : l.kind == "off" ? 0.7 : 1;
+    accessible-role: groupbox;
+    accessible-label: l.native + (l.kind == "off" ? ". " + @tr("Switched off. Tap to turn it on.") : "");
+    accessible-action-default => { if (l.kind == "off") { LanguagesStore.open-settings(l.lang); } }
+    ta := TouchArea { enabled: l.kind == "off"; mouse-cursor: l.kind == "off" ? pointer : default; clicked => { ofs.focus(); LanguagesStore.open-settings(l.lang); } }
+    ofs := FocusScope { enabled: l.kind == "off"; key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { LanguagesStore.open-settings(l.lang); return accept; } reject } }
+    Rectangle { border-radius: 18px; border-width: ofs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+    VerticalLayout {
+        padding-left: 20px; padding-right: 20px; padding-top: 18px; padding-bottom: 18px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 12px;
+            Badge { text: l.badge; y: 0; }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Text { text: l.native; font-weight: 800; font-size: l.kind == "active" ? 18px : 15px; color: Theme.text; vertical-alignment: center; }
+                    if l.show-name: SmallText { text: l.name; vertical-alignment: center; }
+                }
+                SmallText { text: l.sub; }
+            }
+            if l.kind == "active": VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 26px; width: lv.preferred-width + 20px;
+                    border-radius: 13px; background: Theme.lilac;
+                    lv := Text { text: l.level; font-size: 13px; font-weight: 900; color: Theme.ink; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+            if l.kind == "active": VerticalLayout { alignment: center; RoundButton { glyph: "⚙️"; label: @tr("{} settings", l.name); clicked => { LanguagesStore.open-settings(l.lang); } } }
+            if l.kind == "pending": Text { text: "⏳"; font-size: 20px; vertical-alignment: center; accessible-role: none; }
+            if l.kind == "declined": VerticalLayout { alignment: center; XButton { label: @tr("Tidy away {}", l.name); clicked => { LanguagesStore.dismiss(l.lang); } } }
+        }
+        if l.kind == "active": Eyebrow { text: @tr("today’s ten minutes").to-uppercase(); }
+        if l.kind == "active": VerticalLayout {
+            spacing: 8px;
+            if l.starter: Todo { glyph: "🃏"; title: @tr("Start with 25 useful words"); sub: l.starter-sub; clicked => { LanguagesStore.starter(l.lang); } }
+            if !l.starter: Todo { glyph: "🃏"; title: l.cards-title; sub: l.cards-sub; clicked => { LanguagesStore.open-cards(l.lang); } }
+            if l.kana-show: Todo { glyph: l.kana-glyph; kana: true; title: l.kana-title; sub: l.kana-sub; clicked => { LanguagesStore.open-kana(l.kana-script); } }
+            Todo { glyph: "💬"; title: l.chat-title; sub: l.chat-sub; clicked => { LanguagesStore.chat(l.lang); } }
+        }
+    }
+}
+
+/// The web's <details> "What your grown-up sees".
+component GrownUpSees inherits LCard {
+    Rectangle {
+        height: 26px;
+        accessible-role: button;
+        accessible-label: @tr("What your grown-up sees");
+        accessible-expandable: true;
+        accessible-expanded: LanguagesStore.summary-open;
+        accessible-action-default => { LanguagesStore.summary-open = !LanguagesStore.summary-open; }
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: LanguagesStore.summary-open ? "▾" : "▸"; color: Theme.text; font-size: 14px; vertical-alignment: center; accessible-role: none; }
+            Text { text: @tr("What your grown-up sees"); font-weight: 800; font-size: 15px; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; accessible-role: none; }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { sfs.focus(); LanguagesStore.summary-open = !LanguagesStore.summary-open; } }
+        sfs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { LanguagesStore.summary-open = !LanguagesStore.summary-open; return accept; } reject } }
+    }
+    if LanguagesStore.summary-open: SmallText { text: @tr("Your level, how many words you know, and the topics you chatted about. Never your practice chats."); }
+    if LanguagesStore.summary-open: VerticalLayout {
+        spacing: 6px;
+        for s in LanguagesStore.summary: MemRow {
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: s.title; font-size: 14px; color: Theme.text; wrap: word-wrap; }
+                SmallText { text: s.sub; }
+            }
+        }
+    }
+}
+
+component Home inherits VerticalLayout {
+    spacing: 16px;
+    PageHead { title: @tr("Languages"); sub: @tr("a little every day"); }
+    if LanguagesStore.all-off: Notice { text: @tr("Your languages are switched off. Turn one on in its settings below."); }
+    // Two to a row, as the web's desktop grid lays out its cards; "What your grown-up sees"
+    // fills the gap beside an odd last language (the grid's dense flow), else comes last.
+    property <int> n: LanguagesStore.langs.length;
+    for i in ceil(n / 2): Pair {
+        Half { LangCard { l: LanguagesStore.langs[i * 2]; } }
+        Half {
+            if i * 2 + 1 < n: LangCard { l: LanguagesStore.langs[i * 2 + 1]; }
+            if i * 2 + 1 == n: GrownUpSees {}
+        }
+    }
+    HorizontalLayout { alignment: start; LButton { small: false; kind: LKind.ghost; min-width: 240px; text: "＋ " + @tr("Add a language"); label: @tr("Add a language"); clicked => { LanguagesStore.open-add(); } } }
+    Notice { text: LanguagesStore.week; }
+    if mod(n, 2) == 0: Pair { Half { GrownUpSees {} } Half {} }
+}
+
+component Cards inherits VerticalLayout {
+    spacing: 16px;
+    BackHead { title: LanguagesStore.cards-title; back => { LanguagesStore.go-home(); } }
+    Chips {
+        Chip { text: LanguagesStore.to-english; on: !LanguagesStore.reverse; clicked => { LanguagesStore.set-reverse(false); } }
+        Chip { text: LanguagesStore.from-english; on: LanguagesStore.reverse; clicked => { LanguagesStore.set-reverse(true); } }
+        if LanguagesStore.romanisation != "": Chip { text: LanguagesStore.romanisation; on: LanguagesStore.romaji; clicked => { LanguagesStore.toggle-romaji(); } }
+    }
+    if LanguagesStore.has-card: Pair {
+        Half {
+            CardButton {
+                min-height: 200px;
+                gap: 8px;
+                label: @tr("Flip card");
+                clicked => { LanguagesStore.flip(); }
+                Eyebrow { text: LanguagesStore.eyebrow.to-uppercase(); horizontal-alignment: center; }
+                if LanguagesStore.word-side: Text { text: LanguagesStore.word; font-size: LanguagesStore.jp ? 44px : 30px; font-weight: 800; color: Theme.text; horizontal-alignment: center; wrap: word-wrap; accessible-live-region: polite; }
+                if LanguagesStore.word-side && LanguagesStore.reading != "": SmallText { text: LanguagesStore.reading; horizontal-alignment: center; }
+                if !LanguagesStore.word-side: Text { text: LanguagesStore.meaning; font-size: 22px; font-weight: 800; color: Theme.text; horizontal-alignment: center; wrap: word-wrap; accessible-live-region: polite; }
+                if !LanguagesStore.flipped: SmallText { text: @tr("tap to flip"); horizontal-alignment: center; }
+            }
+        }
+        Half {}
+    }
+    if LanguagesStore.has-card: HorizontalLayout { alignment: center; LButton { kind: LKind.ghost; text: "🔈 " + @tr("Hear it"); label: @tr("Hear it"); clicked => { LanguagesStore.hear(); } } }
+    if LanguagesStore.has-card && LanguagesStore.flipped: HorizontalLayout {
+        spacing: 10px;
+        LButton { text: @tr("Again"); kind: LKind.ghost; stretch: true; clicked => { LanguagesStore.grade("again"); } }
+        LButton { text: @tr("Hard"); kind: LKind.ghost; stretch: true; clicked => { LanguagesStore.grade("hard"); } }
+        LButton { text: @tr("Good"); kind: LKind.ghost; stretch: true; clicked => { LanguagesStore.grade("good"); } }
+        LButton { text: @tr("Easy"); kind: LKind.ghost; stretch: true; clicked => { LanguagesStore.grade("easy"); } }
+    }
+    if !LanguagesStore.has-card: Notice { text: LanguagesStore.cards-loaded ? @tr("Nothing due. ¡Genial! すごい!") : "…"; }
+    Pair {
+        Half {
+            LCard {
+                Text { text: @tr("More words"); font-weight: 800; font-size: 15px; color: Theme.text; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Input { placeholder: @tr("Topic, e.g. food, animals, school"); text <=> LanguagesStore.topic; max-length: 120; }
+                    VerticalLayout { alignment: center; LButton { text: @tr("Make 10"); enabled: LanguagesStore.tlen(LanguagesStore.topic) >= 2; clicked => { LanguagesStore.generate(); } } }
+                }
+                SmallText { text: @tr("Or add your own:"); }
+                Input { placeholder: LanguagesStore.front-placeholder; text <=> LanguagesStore.front; max-length: 200; }
+                if LanguagesStore.show-reading: Input { placeholder: LanguagesStore.reading-placeholder; text <=> LanguagesStore.card-reading; max-length: 120; }
+                Input { placeholder: @tr("English"); text <=> LanguagesStore.back; max-length: 300; }
+                LButton { text: @tr("Add card"); kind: LKind.ghost; enabled: LanguagesStore.tlen(LanguagesStore.front) > 0 && LanguagesStore.tlen(LanguagesStore.back) > 0; clicked => { LanguagesStore.add-card(); } }
+                if LanguagesStore.cards-msg != "": SmallText { text: LanguagesStore.cards-msg; accessible-live-region: polite; }
+            }
+        }
+        Half {}
+    }
+}
+
+/// .drawpad: draw with the mouse or a pen; the kana shows faintly underneath to trace.
+component DrawPad inherits Rectangle {
+    in property <string> ghost;
+    in property <int> clear-tick;
+    property <string> strokes;
+    changed clear-tick => { strokes = ""; }
+    width: 260px; height: 260px;
+    border-radius: 18px;
+    border-width: 1.5px;
+    border-color: Theme.line;
+    background: Theme.card-hi;
+    clip: true;
+    accessible-role: image;
+    accessible-label: @tr("Draw here");
+    if root.ghost != "": Text { text: root.ghost; font-size: 190px; color: Theme.text; opacity: 0.14; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    if root.strokes != "": Path {
+        width: root.width; height: root.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: root.width / 1px; viewbox-height: root.height / 1px;
+        commands: root.strokes;
+        stroke: Theme.text;
+        stroke-width: 9px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+    }
+    TouchArea {
+        mouse-cursor: crosshair;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.strokes += " M " + round(self.mouse-x / 1px) + " " + round(self.mouse-y / 1px) + " L " + (round(self.mouse-x / 1px) + 0.1) + " " + round(self.mouse-y / 1px);
+            }
+        }
+        moved => {
+            if (self.pressed) { root.strokes += " L " + round(self.mouse-x / 1px) + " " + round(self.mouse-y / 1px); }
+        }
+    }
+}
+
+component Kana inherits VerticalLayout {
+    spacing: 16px;
+    BackHead { title: LanguagesStore.kana-title; back => { LanguagesStore.go-home(); } }
+    Chips {
+        Chip { text: "ひらがな"; label: @tr("Hiragana"); on: LanguagesStore.script == "hiragana"; clicked => { LanguagesStore.set-script("hiragana"); } }
+        Chip { text: "カタカナ"; label: @tr("Katakana"); on: LanguagesStore.script == "katakana"; clicked => { LanguagesStore.set-script("katakana"); } }
+    }
+    Chips {
+        accessible-role: tab-list;
+        Chip { tab: true; text: @tr("Learn and trace"); on: LanguagesStore.step == "learn"; clicked => { LanguagesStore.set-step("learn"); } }
+        Chip { tab: true; text: @tr("Quiz"); on: LanguagesStore.step == "quiz"; clicked => { LanguagesStore.set-step("quiz"); } }
+        Chip { tab: true; text: @tr("Write from memory"); on: LanguagesStore.step == "recall"; clicked => { LanguagesStore.set-step("recall"); } }
+    }
+    Pair {
+        Half {
+            if LanguagesStore.step == "learn": LCard {
+                gap: 10px;
+                Text { text: LanguagesStore.kana; font-size: 110px; color: Theme.text; horizontal-alignment: center; }
+                Text { text: LanguagesStore.kana-romaji; font-size: 20px; font-weight: 800; color: Theme.text; horizontal-alignment: center; }
+                HorizontalLayout { alignment: center; LButton { kind: LKind.ghost; text: "🔈 " + @tr("Hear it"); label: @tr("Hear it"); clicked => { LanguagesStore.hear-kana(); } } }
+                SmallText { text: @tr("Trace over it with your finger, then try it without looking."); horizontal-alignment: center; }
+                HorizontalLayout { alignment: center; DrawPad { ghost: LanguagesStore.kana; clear-tick: LanguagesStore.clear-tick; } }
+                HorizontalLayout {
+                    alignment: center; spacing: 10px;
+                    LButton { kind: LKind.ghost; text: @tr("Clear"); clicked => { LanguagesStore.clear(); } }
+                    LButton { text: @tr("Next"); clicked => { LanguagesStore.next(); } }
+                }
+            }
+            if LanguagesStore.step == "quiz": LCard {
+                gap: 12px;
+                Text { text: LanguagesStore.kana; font-size: 110px; color: Theme.text; horizontal-alignment: center; }
+                for r in ceil(LanguagesStore.choices.length / 2): HorizontalLayout {
+                    spacing: 10px;
+                    for j in [0, 1]: LButton {
+                        property <string> c: r * 2 + j < LanguagesStore.choices.length ? LanguagesStore.choices[r * 2 + j] : "";
+                        visible: c != "";
+                        small: false;
+                        stretch: true;
+                        text: c;
+                        enabled: LanguagesStore.picked == "";
+                        kind: LanguagesStore.picked != "" && c == LanguagesStore.kana-romaji ? LKind.primary : LKind.ghost;
+                        wrong: LanguagesStore.picked != "" && c == LanguagesStore.picked && c != LanguagesStore.kana-romaji;
+                        opacity: 1;
+                        clicked => { LanguagesStore.quiz(c); }
+                    }
+                }
+                if LanguagesStore.picked != "": SmallText {
+                    horizontal-alignment: center;
+                    accessible-live-region: polite;
+                    text: LanguagesStore.picked == LanguagesStore.kana-romaji ? @tr("Yes! ✨") : @tr("It’s {}. You’ll get it next time.", LanguagesStore.kana-romaji);
+                }
+                if LanguagesStore.picked != "": HorizontalLayout { alignment: center; LButton { text: @tr("Next"); clicked => { LanguagesStore.next(); } } }
+            }
+            if LanguagesStore.step == "recall": LCard {
+                gap: 10px;
+                SmallText { text: @tr("Write the {} for", LanguagesStore.script); horizontal-alignment: center; }
+                Text { text: LanguagesStore.kana-romaji; font-size: 34px; font-weight: 800; color: Theme.text; horizontal-alignment: center; }
+                HorizontalLayout { alignment: center; DrawPad { clear-tick: LanguagesStore.clear-tick; } }
+                if !LanguagesStore.revealed: HorizontalLayout { alignment: center; LButton { text: @tr("Show me"); clicked => { LanguagesStore.reveal(); } } }
+                if LanguagesStore.revealed: Text { text: LanguagesStore.kana; font-size: 72px; color: Theme.text; horizontal-alignment: center; }
+                if LanguagesStore.revealed: HorizontalLayout {
+                    alignment: center; spacing: 10px;
+                    LButton { kind: LKind.ghost; text: @tr("Not yet"); clicked => { LanguagesStore.recall(false); } }
+                    LButton { text: @tr("I’ve got it"); clicked => { LanguagesStore.recall(true); } }
+                }
+            }
+        }
+        Half {
+            LCard {
+                Text { text: @tr("Your chart"); font-weight: 800; font-size: 15px; color: Theme.text; }
+                SmallText { text: @tr("Each one fills in once you’ve got it right three times in a row. Tap a row to practise it."); }
+                VerticalLayout {
+                    spacing: 6px;
+                    for r[ri] in LanguagesStore.chart: Rectangle {
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: ri == LanguagesStore.row ? Theme.lilac : transparent;
+                        accessible-role: button;
+                        accessible-label: @tr("{} row", r.name);
+                        accessible-action-default => { LanguagesStore.pick-row(ri); }
+                        HorizontalLayout {
+                            padding: 4px; spacing: 6px;
+                            for c in r.cells: Rectangle {
+                                height: 40px;
+                                horizontal-stretch: 1;
+                                border-radius: 10px;
+                                background: c.got ? Theme.lilac : Theme.card-hi;
+                                Text { text: c.k; font-size: 20px; font-weight: c.got ? 800 : 400; color: c.got ? Theme.ink : Theme.text-3; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                            // Short rows (y, w) keep the same cell widths.
+                            for x in 5 - r.cells.length: Rectangle { horizontal-stretch: 1; }
+                        }
+                        TouchArea { mouse-cursor: pointer; clicked => { rfs.focus(); LanguagesStore.pick-row(ri); } }
+                        rfs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { LanguagesStore.pick-row(ri); return accept; } reject } }
+                    }
+                }
+                SmallText { text: LanguagesStore.learned; }
+            }
+        }
+    }
+}
+
+component Settings inherits VerticalLayout {
+    spacing: 16px;
+    BackHead { title: LanguagesStore.set-title; back => { LanguagesStore.go-home(); } }
+    Pair {
+        Half {
+            LCard {
+                gap: 10px;
+                Switch { label: LanguagesStore.set-learn; checked <=> LanguagesStore.set-enabled; }
+                Select { label: @tr("Your level"); options: [@tr("A1 · just starting"), @tr("A2 · getting going"), @tr("B1 · chatting comfortably")]; index <=> LanguagesStore.set-level; }
+                Select { label: @tr("What it’s for"); options: [@tr("For fun"), LanguagesStore.set-school]; index <=> LanguagesStore.set-goal; }
+                if LanguagesStore.set-lang != "ja" && LanguagesStore.set-goal == 1: HorizontalLayout {
+                    spacing: 10px;
+                    Input { label: @tr("Exam board"); placeholder: @tr("e.g. AQA"); text <=> LanguagesStore.set-board; max-length: 40; }
+                    Select { label: @tr("Tier"); options: [@tr("Foundation"), @tr("Higher")]; index <=> LanguagesStore.set-tier; }
+                }
+                if LanguagesStore.set-lang == "es": Select { label: @tr("Which Spanish"); options: [@tr("Spain (what GCSE uses, with vosotros)"), @tr("Latin America")]; index <=> LanguagesStore.set-variety; }
+                Select { label: @tr("How much English in chats"); options: [@tr("Lots: a translation for every line"), @tr("Some: hints for new or tricky bits"), @tr("Hardly any: only if I’m stuck")]; index <=> LanguagesStore.set-immersion; }
+                if LanguagesStore.set-romaji-label != "": Switch { label: LanguagesStore.set-romaji-label; checked <=> LanguagesStore.set-romaji; }
+                Input { label: @tr("Things you love (so chats are about them)"); placeholder: @tr("e.g. anime, drawing, dragons, music"); text <=> LanguagesStore.set-interests; max-length: 200; }
+                HorizontalLayout {
+                    alignment: start; spacing: 10px;
+                    LButton { text: @tr("Save"); clicked => { LanguagesStore.save-settings(); } }
+                    LButton { text: @tr("Cancel"); kind: LKind.ghost; clicked => { LanguagesStore.go-home(); } }
+                }
+                if LanguagesStore.set-msg != "": SmallText { text: LanguagesStore.set-msg; accessible-live-region: polite; }
+            }
+        }
+        Half {}
+    }
+}
+
+component Add inherits VerticalLayout {
+    spacing: 16px;
+    property <bool> other: LanguagesStore.add-pick == LanguagesStore.catalogue.length - 1;
+    BackHead { title: @tr("Add a language"); back => { LanguagesStore.go-home(); } }
+    Pair {
+        Half {
+            if LanguagesStore.add-done != "": LCard {
+                centred: true;
+                gap: 12px;
+                Text { text: "♡"; font-size: 28px; color: Theme.lilac; horizontal-alignment: center; accessible-role: none; }
+                Text { text: LanguagesStore.add-done; font-weight: 800; font-size: 15px; color: Theme.text; horizontal-alignment: center; wrap: word-wrap; accessible-live-region: polite; }
+                HorizontalLayout { alignment: center; LButton { text: @tr("Back to Languages"); clicked => { LanguagesStore.go-home(); } } }
+            }
+            if LanguagesStore.add-done == "": LCard {
+                SmallText { text: @tr("Your grown-up says yes first, then it appears here with flashcards and chats with {}. You can also just tell {} “I want to learn …”.", LanguagesStore.pip-name, LanguagesStore.pip-name); }
+                Select { label: @tr("Which language"); options: LanguagesStore.catalogue; index <=> LanguagesStore.add-pick; }
+                if other: Input { placeholder: @tr("Which one?"); text <=> LanguagesStore.add-other; max-length: 40; }
+                Select { label: @tr("Your level"); options: [@tr("A1 · just starting"), @tr("A2 · getting going"), @tr("B1 · chatting comfortably")]; index <=> LanguagesStore.add-level; }
+                Select { label: @tr("What it’s for"); options: [@tr("For fun"), @tr("School (GCSE)")]; index <=> LanguagesStore.add-goal; }
+                if LanguagesStore.add-goal == 1: HorizontalLayout {
+                    spacing: 10px;
+                    Input { label: @tr("Exam board"); placeholder: @tr("e.g. AQA"); text <=> LanguagesStore.add-board; max-length: 40; }
+                    Select { label: @tr("Tier"); options: [@tr("Foundation"), @tr("Higher")]; index <=> LanguagesStore.add-tier; }
+                }
+                Input { label: @tr("Things you’d love to talk about in it"); placeholder: @tr("e.g. music, drawing, football"); text <=> LanguagesStore.add-interests; max-length: 200; }
+                if LanguagesStore.add-err != "": SmallText { text: LanguagesStore.add-err; warn: true; accessible-live-region: assertive; }
+                LButton { text: @tr("Ask my grown-up"); enabled: !other || LanguagesStore.tlen(LanguagesStore.add-other) >= 2; clicked => { LanguagesStore.ask(); } }
+            }
+        }
+        Half {}
+    }
+}
+
+export component LanguagesScreen inherits Rectangle {
+    background: Theme.hearth;
+    init => { LanguagesStore.shown(); }
+    Page {
+        if LanguagesStore.error != "": Notice { text: LanguagesStore.error; }
+        if LanguagesStore.error == "" && !LanguagesStore.loaded: SmallText { text: "…"; }
+        if LanguagesStore.error == "" && LanguagesStore.loaded && LanguagesStore.screen == "home": Home {}
+        if LanguagesStore.error == "" && LanguagesStore.loaded && LanguagesStore.screen == "cards": Cards {}
+        if LanguagesStore.error == "" && LanguagesStore.loaded && LanguagesStore.screen == "kana": Kana {}
+        if LanguagesStore.error == "" && LanguagesStore.loaded && LanguagesStore.screen == "settings": Settings {}
+        if LanguagesStore.error == "" && LanguagesStore.loaded && LanguagesStore.screen == "add": Add {}
+    }
 }

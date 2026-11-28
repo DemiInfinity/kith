@@ -84,6 +84,34 @@ pub fn start(ui: &AppWindow) {
                 ui.global::<ChatStore>().invoke_refresh_threads();
                 true
             }
+            // study=<tab>; lang=cards:es | kana:hiragana | settings:es | add; story=<id>; flip=study|lang
+            "study" if phase == "app" => {
+                ui.global::<crate::StudyStore>().invoke_pick_tab(v.as_str().into());
+                true
+            }
+            "lang" if phase == "app" && ui.global::<crate::LanguagesStore>().get_loaded() => {
+                let l = ui.global::<crate::LanguagesStore>();
+                match v.split_once(':').unwrap_or((v.as_str(), "")) {
+                    ("cards", x) => l.invoke_open_cards(x.into()),
+                    ("kana", x) => l.invoke_open_kana(x.into()),
+                    ("settings", x) => l.invoke_open_settings(x.into()),
+                    ("step", x) => l.invoke_set_step(x.into()),
+                    _ => l.invoke_open_add(),
+                }
+                true
+            }
+            "story" if phase == "app" => {
+                ui.global::<crate::StoriesStore>().invoke_open(v.parse().unwrap_or(0));
+                true
+            }
+            "flip" if phase == "app" => {
+                if v == "lang" {
+                    ui.global::<crate::LanguagesStore>().invoke_flip();
+                } else {
+                    ui.global::<crate::StudyStore>().invoke_flip();
+                }
+                true
+            }
             _ => false,
         };
         if done {
