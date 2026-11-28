@@ -52,7 +52,9 @@ let need = true, running = false, raf = 0;
 // framing "full": the whole character standing, filling the view (the call screen).
 let frameBox = null;
 // Talking: how open the mouth is (0 = the mood's own mouth), set from the voice while it plays.
-let talkOpen = 0;
+let talkOpen = 0, talkShape = null;
+const VISEME_SET = new Set(["A", "E", "I", "O", "U", "MBP", "FV", "rest"]);
+
 // A gesture or a little reaction playing now (react(), gesture()): { kind, t0 } in seconds.
 let move = null;
 const MOVE_SECS = { tilt: 1.2, bounce: .5, nod: .9, wave: 1.8, clap: 1.4, shrug: 1.4, think: 2.2 };
@@ -299,7 +301,7 @@ let faceKey = "";
 function drawFace(o) {
   // Only when it would look different: gaze and lids are rounded (frameBudget.faceStep).
   const [qx, qy, ql] = faceStep(o.gx, o.gy, o.lid); o = { ...o, gx: qx, gy: qy, lid: ql };
-  const key = [qx.toFixed(2), qy.toFixed(2), ql.toFixed(1), o.mood, o.mouth, o.iris, o.fang, o.skin, o.brow ? 1 : 0].join("|");
+  const key = [qx.toFixed(2), qy.toFixed(2), ql.toFixed(1), o.mood, o.mouth, o.mo ?? 0, o.iris, o.fang, o.skin, o.brow ? 1 : 0].join("|");
   if (key === faceKey) return; faceKey = key;
   const g = faceCanvas.getContext("2d"); g.clearRect(0, 0, 512, 512);
   // blush: soft and low, under the outer eye
@@ -395,9 +397,20 @@ function drawMouth(g, cx, cy, o) {
     g.fillStyle = "#E46A7E"; g.beginPath(); g.ellipse(cx + 5, cy + 9, 8, 10, 0, 0, Math.PI * 2); g.fill(); g.lineWidth = 3; g.stroke(); g.lineWidth = 6;
     g.beginPath(); g.moveTo(cx - 15, cy - 3); g.quadraticCurveTo(cx, cy + 8, cx + 15, cy - 3); g.stroke(); return; }
   if (m === "smirk") { g.beginPath(); g.moveTo(cx - 6, cy + 2); g.quadraticCurveTo(cx + 6, cy + 4, cx + 14, cy - 4); g.stroke(); return; }
-  const sh = { A: [17, 16], E: [20, 8], O: [10, 13], "O-small": [7, 6] }[m] || [14, 12];
+  // speaking: eight visemes (A, E, I, O, U, M/B/P, F/V and rest), opened by how loud it is (o.mo, in thirds)
+  const mo = o.mo ?? 1, k = .55 + .45 * mo;
+  if (m === "MBP") { g.lineWidth = 7; g.beginPath(); g.moveTo(cx - 13, cy + 1); g.quadraticCurveTo(cx, cy + 4, cx + 13, cy + 1); g.stroke(); // lips pressed together
+    g.lineWidth = 3; g.beginPath(); g.moveTo(cx - 6, cy + 6); g.quadraticCurveTo(cx, cy + 8, cx + 6, cy + 6); g.stroke(); return; }
+  if (m === "FV") { g.beginPath(); g.ellipse(cx, cy + 4, 15, 6, 0, 0, Math.PI * 2); g.fill(); // top teeth resting on the lower lip
+    g.fillStyle = "#FFFFFF"; g.beginPath(); g.roundRect(cx - 10, cy - 1, 20, 5, 2); g.fill(); return; }
+  if (m === "U") { g.beginPath(); g.ellipse(cx, cy + 4, 6 * k, 7 * k, 0, 0, Math.PI * 2); g.fill(); // pursed, rounded lips
+    g.lineWidth = 4; g.beginPath(); g.ellipse(cx, cy + 4, 6 * k + 4, 7 * k + 4, 0, 0, Math.PI * 2); g.stroke(); return; }
+  if (m === "I") { g.beginPath(); g.ellipse(cx, cy + 3, 19, 5 + 2 * mo, 0, 0, Math.PI * 2); g.fill(); // a wide, narrow smile-shape with teeth showing
+    g.fillStyle = "#FFFFFF"; g.beginPath(); g.roundRect(cx - 13, cy - 1, 26, 3 + mo, 1.5); g.fill(); return; }
+  const sh = { A: [17, 16 * k], E: [20, 8 * k], O: [10 + mo, 13 * k], "O-small": [7, 6] }[m] || [14, 12];
   g.beginPath(); g.ellipse(cx, cy + 4, sh[0], sh[1], 0, 0, Math.PI * 2); g.fill();
-  if (m === "A") { g.fillStyle = "#E46A7E"; g.beginPath(); g.ellipse(cx, cy + 12, sh[0] * .6, sh[1] * .4, 0, 0, Math.PI * 2); g.fill(); }
+  if (m === "A") { g.fillStyle = "#E46A7E"; g.beginPath(); g.ellipse(cx, cy + 4 + sh[1] * .5, sh[0] * .6, sh[1] * .4, 0, 0, Math.PI * 2); g.fill(); }
+  if (m === "E") { g.fillStyle = "#FFFFFF"; g.beginPath(); g.roundRect(cx - 12, cy + 4 - sh[1] + 1, 24, 3, 1.5); g.fill(); }
   if (o.fang && (m === "A" || m === "E")) { g.fillStyle = "#FFFFFF"; g.beginPath(); g.moveTo(cx + 5, cy - sh[1] + 5); g.lineTo(cx + 11, cy - sh[1] + 5); g.lineTo(cx + 8, cy - sh[1] + 13); g.fill(); }
 }
 
@@ -803,7 +816,7 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   if (!CH) return;
   const t = now / 1000, dt = Math.min(.05, CH.last ? t - CH.last : .016); CH.last = t;
   const k = still ? 1 : 1 - Math.exp(-dt * 9), kSlow = still ? 1 : 1 - Math.exp(-dt * 4);
-  const act = CH.act, talking = mouth === "A" || mouth === "E" || mouth === "O" || mouth === "M";
+  const act = CH.act, talking = talkOpen > 0;
   const sipCycle = (t % 6) / 6, sipping = act === "cocoa" && sipCycle > .72 && sipCycle < .95;
   if (CH.mood !== mood) { CH.mood = mood; CH.moodT = t; } const ms = t - (CH.moodT ?? 0);
   let faceMood = mood; if (sipping) faceMood = "happy";
@@ -811,7 +824,7 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   const pTilt = moveAt(t, "tilt"), pThink = moveAt(t, "think"), pBounce = moveAt(t, "bounce"), pNod = moveAt(t, "nod");
   const pWave = moveAt(t, "wave"), pClap = moveAt(t, "clap"), pShrug = moveAt(t, "shrug"), env = (p) => p < 0 ? 0 : Math.sin(Math.PI * p);
   const brow = env(pTilt) > .25 || env(pThink) > .2 || env(pShrug) > .3;
-  drawFace({ gx: sipping ? 0 : gaze.x, gy: sipping ? -.3 : gaze.y, lid, mood: faceMood, mouth: sipping ? "M" : mouth, iris: IRIS[state.eyesC], fang: CH.fang, skin: state.skin, hairHex: HAIR[state.hair], brow });
+  drawFace({ gx: sipping ? 0 : gaze.x, gy: sipping ? -.3 : gaze.y, lid, mood: faceMood, mouth: sipping ? "M" : mouth, mo: Math.ceil(talkOpen * 3) / 3, iris: IRIS[state.eyesC], fang: CH.fang, skin: state.skin, hairHex: HAIR[state.hair], brow });
   // body: breathing; a little hop when excited, a bounce when happy, slower deeper breaths when sleepy.
   // "surprised" crouches first (anticipation), then jumps.
   const breathRate = mood === "sleepy" || act === "sleepy" ? .9 : 1.6, br = still ? 0 : Math.sin(t * breathRate * Math.PI / 1.6);
@@ -1082,7 +1095,8 @@ function loop(now) {
   smile.visible = open.visible = flat.visible = smirk.visible = tongueOut.visible = false; smile.rotation.z = Math.PI; smile.position.y = 0; flat.scale.set(1, 1, 1);
   const moodMouth = { happy: "smile", excited: "grin", thinking: "smirk", sleepy: "O-small", surprised: "O", shy: "wavy", sad: "frown", proud: "smirk", loving: "smile", cheeky: "tongue" }[m] || "smile-small";
   // while talking, the voice picks the shape: a closed "M", then "E", "O" and a wide "A" as it gets louder
-  const mouth = talkOpen <= 0 ? moodMouth : talkOpen < .3 ? "M" : talkOpen < .55 ? "E" : talkOpen < .8 ? "O" : "A";
+  // while talking, the voice picks the shape (a viseme: audio.ts and visemes.ts); loudness alone if there's none
+  const mouth = talkOpen <= 0 ? moodMouth : talkShape && talkShape !== "rest" ? talkShape : talkOpen < .3 ? "MBP" : talkOpen < .55 ? "E" : talkOpen < .8 ? "O" : "A";
   if (mouth === "smile") { smile.visible = true; smile.scale.set(1.25, 1.25, 1); }
   else if (mouth === "smile-small") { smile.visible = true; smile.scale.set(.85, .7, 1); }
   else if (mouth === "smirk") smirk.visible = true;
@@ -1090,9 +1104,12 @@ function loop(now) {
   else if (mouth === "wavy") { flat.visible = true; flat.scale.set(1, .7, 1); }
   else if (mouth === "tongue") { smile.visible = true; smile.scale.set(.8, .7, 1); tongueOut.visible = true; }
   else if (mouth === "grin") { open.visible = true; open.scale.set(1.6, 1.3, 1); tongue.visible = true; }
-  else if (mouth === "M") { flat.visible = true; flat.scale.set(.8, 1, 1); }
-  else if (mouth === "E") { open.visible = true; open.scale.set(1.15, .5, 1); tongue.visible = false; }
-  else if (mouth === "A") { open.visible = true; open.scale.set(1.05, 1.15, 1); tongue.visible = true; }
+  else if (mouth === "M" || mouth === "MBP") { flat.visible = true; flat.scale.set(.8, mouth === "MBP" ? 1.25 : 1, 1); }
+  else if (mouth === "FV") { flat.visible = true; flat.scale.set(1.05, .8, 1); open.visible = true; open.scale.set(.9, .28, 1); tongue.visible = false; }
+  else if (mouth === "E") { open.visible = true; open.scale.set(1.15, .5 * (.6 + .4 * talkOpen), 1); tongue.visible = false; }
+  else if (mouth === "I") { open.visible = true; open.scale.set(1.3, .3, 1); tongue.visible = false; }
+  else if (mouth === "U") { open.visible = true; open.scale.set(.48, .58, 1); tongue.visible = false; }
+  else if (mouth === "A") { open.visible = true; open.scale.set(1.05, 1.15 * (.6 + .4 * talkOpen), 1); tongue.visible = true; }
   else { open.visible = true; const s = { O: [.75, 1.05], "O-small": [.55, .55] }[mouth] || [1, 1]; open.scale.set(s[0], s[1], 1); tongue.visible = false; }
   // gentle sway of the blob's ears and the chibi's tail
   const sway = still ? 0 : Math.sin(t * 2.2) * .04;
@@ -1219,8 +1236,11 @@ const api = {
   react(kind) { if (!MOVE_SECS[kind] || still || reduced) return; move = { kind, t0: performance.now() / 1000 }; poke(); },
   /** A gesture from the reply (a closed list: nod, wave, clap, shrug, think). */
   gesture(name) { if (!isGesture(name) || still || reduced) return; move = { kind: name, t0: performance.now() / 1000 }; poke(); },
-  setMouth(open) {
- const v = Math.max(0, Math.min(1, Number(open) || 0)); if (v === talkOpen) return; talkOpen = v; poke(); },
+  /** Talking: a number (how open, 0–1) or { open, shape } with a viseme (A, E, I, O, U, MBP, FV, rest). */
+  setMouth(m) {
+    const o = typeof m === "object" && m ? m : { open: m };
+    const v = Math.max(0, Math.min(1, Number(o.open) || 0)), s = VISEME_SET.has(o.shape) ? o.shape : null;
+    if (v === talkOpen && s === talkShape) return; talkOpen = v; talkShape = s; poke(); },
 
   snapshot,
   /** A still head-and-shoulders picture (PNG data URL) for each mood, posed with no movement. */

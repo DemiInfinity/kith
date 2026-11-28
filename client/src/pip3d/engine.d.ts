@@ -1,4 +1,5 @@
 import type { Gesture, Reaction } from "./reactions";
+import type { Viseme } from "../lib/visemes";
 import type { Activity, Look, Mood3D } from "./look";
 
 export type Framing = "portrait" | "full";
@@ -32,8 +33,8 @@ export interface PipStage {
   react(kind: Reaction): void;
   /** A gesture from the reply, from a closed list (nod, wave, clap, shrug, think). Anything else is ignored. */
   gesture(name: Gesture): void;
-  /** Talking: how open the mouth is, 0 to 1, from the voice as it plays (0 = the mood's own mouth). */
-  setMouth(open: number): void;
+  /** Talking: how open the mouth is, 0 to 1 (0 = the mood’s own mouth), and its shape (a viseme) when known. */
+  setMouth(open: number | { open: number; shape?: Viseme }): void;
   /**
    * Music is playing on her Mac: headphones, floating notes and a head-bob, on top of the look.
    * Only shown: pictures (snapshot, moodPictures) and the look itself never include it.

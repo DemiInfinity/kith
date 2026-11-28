@@ -311,7 +311,7 @@ fn load(app: &AppHandle, dir: &Path) -> Result<(), String> {
     let v = &voices[DEFAULT_VOICE];
     engine.speak("Hello!", v, 1.0)?;
     let t = Instant::now();
-    let samples = engine.speak("It's really lovely to hear from you today.", v, 1.0)?;
+    let (samples, _) = engine.speak("It's really lovely to hear from you today.", v, 1.0)?;
     let rtf = t.elapsed().as_secs_f32() / (samples.len().max(1) as f32 / crate::kokoro::SAMPLE_RATE as f32);
     if std::env::var_os("KITH_DEBUG").is_some() {
         eprintln!("[kith] voice warmed up (speed {rtf:.2}x real time)");
@@ -400,7 +400,7 @@ fn speak(app: &AppHandle, text: &str, voice: &str) -> Result<Vec<u8>, String> {
     let (engine, voices) = guard.as_mut().ok_or("not-ready")?;
     let v = voices.get(voice).or_else(|| voices.get(DEFAULT_VOICE)).ok_or("not-ready")?;
     let t = Instant::now();
-    let samples = engine.speak(text, v, 1.0)?;
+    let (samples, phonemes) = engine.speak(text, v, 1.0)?;
     drop(guard);
     let secs = samples.len() as f32 / crate::kokoro::SAMPLE_RATE as f32;
     if secs > 0.5 {
@@ -415,7 +415,8 @@ fn speak(app: &AppHandle, text: &str, voice: &str) -> Result<Vec<u8>, String> {
             }
         });
     }
-    Ok(crate::kokoro::wav(&samples))
+    // The mouth shapes ride along in the WAV (a "kvis" chunk), keyed to the audio.
+    Ok(crate::kokoro::wav_with_visemes(&samples, &crate::kokoro::viseme_timeline(&phonemes, &samples)))
 }
 
 #[cfg(not(target_arch = "aarch64"))]

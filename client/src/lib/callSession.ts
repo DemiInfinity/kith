@@ -13,6 +13,7 @@ import { savedCallMode, saveCallMode, type CallMode, type CallPhase, type Ear } 
 import { playHangUp } from "./sounds";
 import { prepareMacVoice, speakOnMac } from "./macVoice";
 import { isGesture, reactionTimeline } from "../pip3d/reactions";
+import type { Viseme } from "./visemes";
 import { musicForTurn } from "./music";
 import { HANDS_FREE, TAP_TO_TALK, Vad, type VadEvent } from "./vad";
 
@@ -93,9 +94,9 @@ export class CallSession {
     this.stages.set(stage, still);
     return () => { this.stages.delete(stage); };
   }
-  private mouth(v: number) {
+  private mouth(v: number, shape?: Viseme) {
     this.setLevels({ mouth: v });
-    for (const [s, still] of this.stages) if (!still) s.setMouth(v);
+    for (const [s, still] of this.stages) if (!still) s.setMouth({ open: v, shape });
   }
 
   /** The Mac app's mini window is (or isn't) showing the call. */
@@ -352,12 +353,12 @@ export class CallSession {
       try {
         // On the Mac: Pip's own reply, spoken on the Mac a sentence at a time. Otherwise (or until
         // it's ready) the home voice, as before.
-        const where = await speakOnMac(turn.reply.text, (v) => this.mouth(v), play.signal, this.audio ?? undefined, undefined, (piece, secs) => reactTo(piece)(secs));
+        const where = await speakOnMac(turn.reply.text, (v, sh) => this.mouth(v, sh), play.signal, this.audio ?? undefined, undefined, (piece, secs) => reactTo(piece)(secs));
         if (sig.aborted) return;
         if (where === "home") {
           const wav = await api<Blob>("/api/voice/tts", { body: { messageId: turn.reply.id }, signal: sig });
           if (sig.aborted) return;
-          await playWithMouth(wav, (v) => this.mouth(v), play.signal, this.audio ?? undefined, reactTo(turn.reply.text));
+          await playWithMouth(wav, (v, sh) => this.mouth(v, sh), play.signal, this.audio ?? undefined, reactTo(turn.reply.text));
         }
 
       } catch {
