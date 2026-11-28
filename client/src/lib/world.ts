@@ -41,7 +41,7 @@ export function webLinks(chars: WebChar[], nodes: WebNode[], size: number): { ed
     const base = me.x === c && me.y === c ? -Math.PI / 2 : Math.atan2(me.y - c, me.x - c);
     free.filter((r) => r.with.trim()).slice(0, 4).forEach((r, i, list) => {
       const a = base + (i - (list.length - 1) / 2) * 0.55;
-      const d = size * 0.13;
+      const d = size * 0.2;
       leaves.push({ from: ch.id, name: r.with.trim(), kind: r.kind, x: Math.round((me.x + d * Math.cos(a)) * 10) / 10, y: Math.round((me.y + d * Math.sin(a)) * 10) / 10 });
     });
   }

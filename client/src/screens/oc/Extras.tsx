@@ -53,7 +53,7 @@ export function StorySeeds({ character, sheet, companion, keep, go }: {
               <b>{s.title}</b>
               <span>{s.pitch}</span>
               <div className="row" style={{ flexWrap: "wrap" }}>
-                <button className="btn primary small" onClick={() => write(s)}><IL i="pencil">Write this story</IL></button>
+                <button className="btn primary small" onClick={() => write(s)}>Write this story</button>
                 <button className="btn ghost small" disabled={kept || hooks.length >= 3} onClick={() => keep([...hooks, s].slice(0, 3))}>{kept ? "On the sheet" : "Keep on the sheet"}</button>
               </div>
             </li>

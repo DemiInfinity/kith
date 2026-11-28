@@ -3,7 +3,7 @@
 
 /* ── "you wrote N%" and the credit on each field ────────────────────────────────────────── */
 .oc-wrote { display: inline-flex; align-items: center; min-height: 28px; padding: 0 12px; border-radius: 999px; background: var(--gradient); color: var(--ink); font-size: 0.8125rem; font-weight: 900; white-space: nowrap; }
-.oc-credit { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.6875rem; font-weight: 900; letter-spacing: 0.02em; background: rgba(231,180,238,0.14); color: var(--lilac-soft); white-space: nowrap; }
+.oc-credit { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.6875rem; font-weight: 900; letter-spacing: 0.02em; background: rgba(231,180,238,0.14); color: var(--lilac-soft); white-space: nowrap; text-transform: none; letter-spacing: 0; vertical-align: middle; }
 .oc-credit.pip { background: rgba(156,194,232,0.16); color: var(--cool); }
 .oc-credit.both { background: rgba(247,160,85,0.14); color: var(--ember-2); }
 
@@ -21,7 +21,8 @@
 .oc-idea.ask { color: var(--lilac-soft); border-style: dashed; }
 .oc-idea.mine { border-style: dashed; }
 .oc-ghostwrap { position: relative; }
-.oc-answer { position: relative; z-index: 1; background: transparent; font-size: max(16px, 1rem); }
+.oc-answer { position: relative; z-index: 1; display: block; background: transparent; font-size: max(16px, 1rem); }
+@media (max-width: 430px) { .mk-foot .oc-wrote { display: none; } .oc-iv-card { padding: 14px; } }
 .oc-ghostwrap::before { content: ""; position: absolute; inset: 0; border-radius: 16px; background: var(--card); z-index: 0; }
 .oc-ghost { position: absolute; inset: 0; z-index: 1; padding: 11.5px 17.5px; font-size: max(16px, 1rem); line-height: 1.5; color: var(--faint); font-style: italic; pointer-events: none; overflow: hidden; white-space: pre-wrap; }
 .oc-ghostbar { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 16px; border: 1px dashed var(--line); }
@@ -40,9 +41,9 @@
 .oc-sh-kind { font-size: 0.875rem; font-weight: 800; color: var(--muted); }
 .oc-sh-quote { font-family: var(--hand); font-size: 1.375rem; color: var(--lilac-soft); }
 .oc-sh-slot { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px; border: 2px dashed var(--line); }
-.oc-sh-slotrow { display: grid; grid-template-columns: repeat(3, 1fr) repeat(4, 0.7fr); gap: 6px; }
-.oc-sh-slotbox { display: grid; place-items: end center; aspect-ratio: 3 / 4; padding-bottom: 4px; border-radius: 10px; background: repeating-linear-gradient(45deg, rgba(255,255,255,0.03) 0 8px, transparent 8px 16px); box-shadow: inset 0 0 0 1px var(--line-soft); font-size: 0.6875rem; font-weight: 800; color: var(--faint); }
-.oc-sh-slotbox.face { aspect-ratio: 1; border-radius: 50%; place-items: center; }
+.oc-sh-slotrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.oc-sh-slotbox { display: grid; place-items: end center; width: 76px; height: 100px; padding-bottom: 4px; border-radius: 10px; background: repeating-linear-gradient(45deg, rgba(255,255,255,0.03) 0 8px, transparent 8px 16px); box-shadow: inset 0 0 0 1px var(--line-soft); font-size: 0.6875rem; font-weight: 800; color: var(--faint); }
+.oc-sh-slotbox.face { width: 60px; height: 60px; border-radius: 50%; place-items: center; }
 .oc-sh-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 @media (min-width: 700px) { .oc-sh-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .oc-sh-sec.wide { grid-column: 1 / -1; } }
 .oc-sh-sec { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line-soft); min-width: 0; }
@@ -58,7 +59,7 @@
 .oc-sh-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 0.9375rem; line-height: 1.4; overflow-wrap: anywhere; }
 .oc-sh-story { margin: 0; font-size: 0.9375rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .oc-sh-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.75rem; font-weight: 800; color: var(--faint); }
-@media (max-width: 430px) { .oc-sheet { padding: 14px; } .oc-sh-pic { width: 72px; height: 72px; } .oc-sh-title h3 { font-size: 1.375rem; } .oc-sh-slotrow { grid-template-columns: repeat(3, 1fr); } .oc-sh-slotbox.face { display: none; } }
+@media (max-width: 430px) { .oc-sheet { padding: 14px; } .oc-sh-pic { width: 72px; height: 72px; } .oc-sh-title h3 { font-size: 1.375rem; } .oc-sh-slotbox { width: 64px; height: 84px; } .oc-sh-slotbox.face { width: 48px; height: 48px; } }
 
 /* The print copy: only it is printed, in ink on white, one page where it fits. */
 .oc-printroot { display: none; }
@@ -72,9 +73,8 @@
   .oc-printroot .oc-sh-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .oc-printroot .oc-sh-sec.wide { grid-column: 1 / -1; }
   .oc-printroot .oc-sh-slot { border-color: #b9a6b6; }
-  .oc-printroot .oc-sh-slotrow { grid-template-columns: repeat(3, 1fr) repeat(4, 0.7fr); }
+  .oc-printroot .oc-sh-title h3 { color: #1c1219; }
   .oc-printroot .oc-sh-slotbox { background: none; box-shadow: inset 0 0 0 1px #d8c8d6; color: #6a5a68; }
-  .oc-printroot .oc-sh-slotbox.face { display: grid; }
   .oc-printroot .oc-sh-kind, .oc-printroot .oc-sh-palette span, .oc-printroot .oc-sh-foot, .oc-printroot .small, .oc-printroot .mk-lbl, .oc-printroot h4 { color: #5a4a58; }
   .oc-printroot .oc-sh-row dt { color: #3a2a38; }
   .oc-printroot .oc-sh-quote { color: #8a5a8f; }
