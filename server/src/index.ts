@@ -10,6 +10,7 @@ import { config } from "./config.js";
 import { openDb, get } from "./db.js";
 import { AnthropicLLM } from "./llm.js";
 import { Safety } from "./safety/check.js";
+import { detectorFromConfig, detectorStatus } from "./safety/imageDetector.js";
 import { makeReporters } from "./reporting/reporter.js";
 import { Studio } from "./desk/studio.js";
 import { currentKey } from "./apikey.js";
@@ -131,7 +132,9 @@ async function main() {
     reply.header("Content-Type", "application/manifest+json; charset=utf-8").header("Cache-Control", "no-store").header("Vary", "Cookie");
     return manifestFor(user?.role ?? null);
   });
-  registerRoutes(app, { db, llm, safety, reporters, studio });
+  const imageDetector = detectorFromConfig();
+  if (!imageDetector) app.log.info(`Photos in chat are off: ${detectorStatus(null).reason}`);
+  registerRoutes(app, { db, llm, safety, reporters, studio, imageDetector });
   registerGoogle(app, db, storage, studio);
   registerStudy(app, { db, llm, safety, storage });
   registerNative(app, db);

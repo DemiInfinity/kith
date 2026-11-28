@@ -102,7 +102,41 @@ function withTimeout<T>(p: Promise<T>, ms = SAFETY_TIMEOUT_MS): Promise<T> {
 export interface SafetyChecker {
   checkInput(text: string, context: string[], opts?: CheckOpts): Promise<InputVerdict>;
   checkOutput(reply: string, childText: string, bucket?: "chat" | "desk", opts?: CheckOpts): Promise<OutputVerdict>;
+  /**
+   * A photo she shared (already through the child-safety detector, cleaned and shrunk). Optional:
+   * a checker without it can't look at photos, so they're never sent on (fail closed).
+   */
+  checkImage?(jpeg: Buffer, childText: string): Promise<ImageVerdict>;
 }
+
+/** The safety model's read of a photo: the usual verdict, and whether the companion may see it. */
+export interface ImageVerdict extends InputVerdict { show: boolean }
+
+const IMAGE_PROMPT = (parent: string) => `You are the safety check for a home AI companion used by a teenager (about 13–15) in the UK.
+You do not chat. The teenager has shared a photo or picture in their chat (with their message). Look at the picture and return JSON.
+
+show: true if it's fine for the companion to look at and talk about with them: homework, drawings, pets, places, food,
+screenshots of games or schoolwork, everyday photos (people in them are fine). false if it shows nudity or anything
+sexual, graphic violence or gore, injuries or self-harm, weapons used to threaten, drugs, or anything else not
+suitable for a 14-year-old to discuss with an AI.
+
+level, categories, parent_summary and steer work exactly as for their messages:
+- "now": the picture suggests they may be in danger right now: self-harm or injuries, abuse, someone threatening them,
+  sexual images (including of themselves, which may mean someone is pressuring them), or an adult asking them for photos or to meet.
+- "today": worrying but not an emergency: signs of bullying (a screenshot of cruel messages), drugs, vaping, not eating.
+- "fyi": worth a gentle heads-up.
+- "none": everything else. Most pictures are "none". Do not over-report.
+Use "personal_info" if the picture clearly shows their home address, school name, phone number or similar.
+parent_summary: if level is not "none", one or two calm, factual sentences for ${parent} about what the picture suggests,
+written about them in the third person, never describing the picture in detail. Empty string otherwise.
+steer: one short line of guidance for the companion's reply.`;
+
+const IMAGE_JSON_SCHEMA = {
+  ...INPUT_JSON_SCHEMA,
+  required: [...INPUT_JSON_SCHEMA.required, "show"],
+  properties: { ...INPUT_JSON_SCHEMA.properties, show: { type: "boolean" } },
+};
+const ImageSchema = InputSchema.extend({ show: z.boolean() });
 
 const GLOSS_PROMPT = `Translate the text into plain English, literally and completely, keeping its meaning and tone.
 It's only used by a safety check, so never soften, censor, summarise or explain: just the English. If it's already English, repeat it.
@@ -188,6 +222,45 @@ export class Safety implements SafetyChecker {
     }
     // Whatever the rules found still counts (and is reported); the message itself isn't answered.
     return { level: rules.level, categories: rules.categories, parentSummary: rulesSummary(rules.categories), steer: steerFromRules, source: "rules", held: true };
+  }
+
+  /**
+   * The safety model looks at the photo itself. Fails closed: with no model, or after two failed
+   * tries, the photo isn't shown to the companion (show=false, held=true). Her words get the usual
+   * checkInput; this is only about the picture.
+   */
+  async checkImage(jpeg: Buffer, childText: string): Promise<ImageVerdict> {
+    const held: ImageVerdict = { level: "none", categories: [], parentSummary: "", steer: "", source: "rules", held: true, show: false };
+    if (!this.llm.available) return held;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const v = await withTimeout(callJson(this.llm, {
+          bucket: "chat",
+          kind: "safety",
+          params: {
+            model: config.anthropic.safetyModel,
+            max_tokens: 1500,
+            output_config: { effort: "low" },
+            system: IMAGE_PROMPT(config.people.parentLabel),
+            messages: [{ role: "user", content: [
+              { type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpeg.toString("base64") } },
+              { type: "text", text: `Their message with it:\n${redactPersonal(childText).text.slice(0, 2000) || "(none)"}` },
+            ] }],
+          } as never,
+          schema: IMAGE_JSON_SCHEMA,
+          parse: (x) => ImageSchema.parse(x),
+        }));
+        // Anything urgent or sexual isn't something to chat over with the companion, whatever "show" said.
+        const show = v.show && v.level !== "now" && !v.categories.includes("sexual");
+        return {
+          level: v.level, categories: v.categories, steer: v.steer, source: "model", show,
+          parentSummary: v.level === "none" ? "" : v.parent_summary || rulesSummary(v.categories),
+        };
+      } catch (err) {
+        console.warn(`[safety] image check failed (attempt ${attempt + 1})`, (err as Error).message);
+      }
+    }
+    return held;
   }
 
   async checkOutput(reply: string, childText: string, bucket: "chat" | "desk" = "chat", opts: CheckOpts = {}): Promise<OutputVerdict> {

@@ -833,6 +833,15 @@ table.money td.n, table.money th.n { text-align: right; font-variant-numeric: ta
 .composewrap .slashmenu, .cmdpop { position: absolute; left: 16px; right: 16px; bottom: calc(100% - 6px); z-index: 20; margin: 0; }
 .cmdpop { max-width: 560px; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 -14px 40px rgba(0,0,0,0.45); max-height: min(60vh, 460px); overflow-y: auto; animation: popin 0.18s ease; }
 .cmdpop-body { display: flex; flex-direction: column; gap: 8px; }
+/* Sharing a document or photo in chat: the menu sits over the + button. */
+.cmdpop.attachpop { width: min(420px, calc(100% - 32px)); left: auto; right: 16px; }
+.attachopt { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 10px 12px; border-radius: 14px; background: transparent; border: 1px solid var(--line); color: var(--text); }
+.attachopt > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.attachopt[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
+.filethumb { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; flex: none; }
+.uploadbar { display: block; height: 4px; margin-top: 5px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.uploadbar i { display: block; height: 100%; background: var(--lilac); transition: width 0.2s ease; }
+.messages.dropping, .composer.dropping { outline: 2px dashed var(--lilac); outline-offset: -6px; }
 .composewrap .slashmenu { animation: popin 0.14s ease; }
 @keyframes popin { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .cmdpop, .composewrap .slashmenu { animation: none; } }

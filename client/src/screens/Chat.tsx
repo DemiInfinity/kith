@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ConfirmCard } from "../components/ConfirmCard";
 import { ChangeCard } from "../components/ChangeCard";
-import { api, type Me, type Message, type Mode, type ModeCtx, type Mood, type ReportInfo, type Turn } from "../api";
+import { api, isAbort, type ApiError, type Me, type Message, type Mode, type ModeCtx, type Mood, type ReportInfo, type Turn } from "../api";
+import { acceptFor, attachmentMarker, preflight, uploadFile, type Attachment } from "../lib/upload";
 import { dayLabel, EnergyCard } from "../components/bits";
 import type { AppState, Memory, PipChange, Profile } from "../api";
 import { Icon, type IconName } from "../components/Icons";
@@ -77,18 +78,72 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
   // Only one character preview animates at a time ("message id:character id"); the newest by default.
   const [liveCard, setLiveCard] = useState<string | null>(null);
   const [text, setText] = useState("");
-  // A document shared from the Mac app (picked, or dropped on the window): its text only.
-  const [file, setFile] = useState<SharedFile | null>(null);
+  // Something shared with the next message: a document's text (read by the server, or by the Mac
+  // app), or a photo that passed the child-safety check (only when one is set up).
+  const [file, setFile] = useState<Attachment | null>(null);
+  const [uploading, setUploading] = useState<{ name: string; pct: number; stop: AbortController } | null>(null);
+  const [menu, setMenu] = useState(false);
+  const docInput = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const imagesOn = !!me.uploads?.images;
+  const imagesReason = me.uploads?.imagesReason || "Photos aren’t switched on yet.";
+  const fromMac = (f: SharedFile): Attachment => ({ kind: "document", name: f.name, text: f.text, truncated: f.truncated });
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<{ ok: boolean; file?: SharedFile; error?: string }>).detail;
-      if (d.ok && d.file) { setFile(d.file); setErr(""); } else setErr(d.error ?? "Couldn't read that file.");
+      if (d.ok && d.file) { setFile(fromMac(d.file)); setErr(""); } else setErr(d.error ?? "Couldn't read that file.");
     };
     addEventListener("kith-file", on);
     return () => removeEventListener("kith-file", on);
   }, []);
-  const attach = async () => {
-    try { const f = await pickDocument(); if (f) { setFile(f); setErr(""); } } catch (e) { setErr((e as Error).message ?? String(e)); }
+  const addFile = async (f: File) => {
+    setMenu(false);
+    const why = preflight(f, imagesOn, imagesReason);
+    if (why) { setErr(why); return; }
+    uploading?.stop.abort();
+    const stop = new AbortController();
+    setErr("");
+    setUploading({ name: f.name, pct: 0, stop });
+    try {
+      const a = await uploadFile(f, (p) => setUploading((u) => (u && u.stop === stop ? { ...u, pct: Math.round(p * 100) } : u)), stop.signal);
+      setFile(a);
+    } catch (e) {
+      // Stopped on purpose: nothing to say. A worry: the sheet already shows the kind words.
+      if (!isAbort(e)) setErr((e as Error).message);
+    } finally {
+      setUploading((u) => (u?.stop === stop ? null : u));
+    }
+  };
+  const pickDoc = async () => {
+    setMenu(false);
+    // The Mac app has its own picker (it reads the text on the Mac); everywhere else, the browser's.
+    if (isMacApp()) {
+      try { const f = await pickDocument(); if (f) { setFile(fromMac(f)); setErr(""); } } catch (e) { setErr((e as Error).message ?? String(e)); }
+    } else docInput.current?.click();
+  };
+  const pickPhoto = () => {
+    if (!imagesOn) { setMenu(false); setErr(imagesReason); return; }
+    setMenu(false);
+    photoInput.current?.click();
+  };
+  // The share menu closes with Esc or a click elsewhere.
+  useEffect(() => {
+    if (!menu) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
+    const c = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest?.(".attachpop, .composer")) setMenu(false); };
+    addEventListener("keydown", k);
+    addEventListener("mousedown", c);
+    return () => { removeEventListener("keydown", k); removeEventListener("mousedown", c); };
+  }, [menu]);
+  const [dragging, setDragging] = useState(false);
+  const dropProps = {
+    onDragOver: (e: React.DragEvent) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); setDragging(true); } },
+    onDragLeave: (e: React.DragEvent) => { if (e.currentTarget === e.target) setDragging(false); },
+    onDrop: (e: React.DragEvent) => {
+      setDragging(false);
+      const f = e.dataTransfer.files?.[0];
+      if (f) { e.preventDefault(); void addFile(f); }
+    },
   };
   // "/" commands from the skills their grown-up wrote.
   const [cmds, setCmds] = useState<{ id: number; name: string; description: string; command: string | null }[]>([]);
@@ -222,17 +277,21 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
   const send = async (t = text) => {
     const shared = file;
     const body = t.trim() || (shared ? "Can you have a look at this?" : "");
-    if (!body || busy) return;
+    if (!body || busy || uploading) return;
     if (!shared && await runBuiltin(body)) return;
     setText("");
     setFile(null);
     setErr("");
     setBusy(true);
     onMood("thinking");
-    const temp: Message = { id: -Date.now(), ts: Date.now(), role: "child", text: shared ? `${body}\n\n📄 ${shared.name}` : body, mode, meta: null };
+    const temp: Message = { id: -Date.now(), ts: Date.now(), role: "child", text: shared ? `${body}\n\n${attachmentMarker(shared)}` : body, mode, meta: null };
     setMessages((m) => [...(m ?? []), temp]);
     try {
-      const turn = await api<Turn>("/api/chat", { body: { text: body, mode, ctx: context?.ctx ?? {}, thread, file: shared ? { name: shared.name, text: shared.text } : undefined, music: musicForTurn() } });
+      const turn = await api<Turn>("/api/chat", { body: {
+        text: body, mode, ctx: context?.ctx ?? {}, thread, music: musicForTurn(),
+        file: shared?.kind === "document" ? { name: shared.name, text: shared.text } : undefined,
+        image: shared?.kind === "image" ? { id: shared.id } : undefined,
+      } });
       setMessages((m) => [...(m ?? []).filter((x) => x.id !== temp.id), turn.child, turn.reply]);
       if (turn.effects.changes?.length) loadChanges();
       if (turn.effects.jobs.length || turn.effects.confirms?.length) setMade((x) => ({ ...x, [turn.reply.id]: turn.effects }));
@@ -245,7 +304,8 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
     } catch (e) {
       setMessages((m) => (m ?? []).filter((x) => x.id !== temp.id));
       setText(t.trim());
-      setFile(shared);
+      // A photo is used up once the server has it, so it isn't put back if it's gone.
+      setFile((e as ApiError).code === "image-gone" ? null : shared);
       setErr((e as Error).message);
       setAnnounce((e as Error).message);
       onMood("happy");
@@ -279,7 +339,7 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
   return (
     <>
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announce}</div>
-      <div className="messages" ref={list} onClick={(e) => { if ((e.target as HTMLElement).classList.contains("messages")) setPicked(null); }}>
+      <div className={`messages ${dragging ? "dropping" : ""}`} ref={list} {...dropProps} onClick={(e) => { if ((e.target as HTMLElement).classList.contains("messages")) setPicked(null); }}>
         {notice && (
           <div className="notice">
             I’m {name}, an AI, not a person. I live on your family’s home server. Our everyday chats stay between us; if something worries me, I’ll tell you first before I tell {me.parentLabel}.
@@ -376,18 +436,41 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
           ))}
         </div>
       )}
-      {file && (
-        <div className="filechip" role="status">
-          <Icon name="note" size={16} />
-          <span><b>{file.name}</b>{file.truncated ? <span className="small"> · {name} will read the first part</span> : null}</span>
-          <button type="button" className="iconbtn" aria-label="Remove the document" onClick={() => setFile(null)}><Icon name="close" size={14} /></button>
+      {menu && (
+        <div className="cmdpop attachpop" role="dialog" aria-label="Share something">
+          <div className="spread"><b style={{ fontSize: "0.875rem" }}>Show {name} something</b>
+            <button className="x" aria-label="Close" onClick={() => setMenu(false)}><Icon name="close" size={14} /></button></div>
+          <button type="button" className="attachopt" onClick={() => void pickDoc()}>
+            <Icon name="note" size={20} /><span><b>A document</b><span className="small">PDF, Word, OpenDocument, RTF, text, Markdown, CSV or a web page. {name} reads the words.</span></span>
+          </button>
+          <button type="button" className="attachopt" aria-disabled={!imagesOn} onClick={pickPhoto}>
+            <Icon name="camera" size={20} /><span><b>A photo</b><span className="small">{imagesOn ? "JPEG, PNG, WebP, GIF or an iPhone photo (HEIC). Each one is checked for safety first." : imagesReason}</span></span>
+          </button>
         </div>
       )}
-      <form className="composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      {uploading && (
+        <div className="filechip" role="status" aria-live="polite">
+          <Icon name="hourglass" size={16} />
+          <span><b>{uploading.name}</b><span className="small"> · {uploading.pct < 100 ? `sending ${uploading.pct}%` : "reading it…"}</span>
+            <span className="uploadbar" aria-hidden="true"><i style={{ width: `${uploading.pct}%` }} /></span></span>
+          <button type="button" className="iconbtn" aria-label="Stop sending the file" onClick={() => uploading.stop.abort()}><Icon name="close" size={14} /></button>
+        </div>
+      )}
+      {file && !uploading && (
+        <div className="filechip" role="status">
+          {file.kind === "image" ? <img className="filethumb" src={file.thumb} alt="" width={36} height={36} /> : <Icon name="note" size={16} />}
+          <span><b>{file.kind === "image" ? `🖼️ ${file.name}` : `📄 ${file.name}`}</b>{file.kind === "document" && file.truncated ? <span className="small"> · {name} will read the first part</span> : null}</span>
+          <button type="button" className="iconbtn" aria-label={file.kind === "image" ? "Remove the photo" : "Remove the document"} onClick={() => setFile(null)}><Icon name="close" size={14} /></button>
+        </div>
+      )}
+      <input ref={docInput} type="file" hidden accept={acceptFor("document")} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addFile(f); }} />
+      <input ref={photoInput} type="file" hidden accept={acceptFor("image")} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addFile(f); }} />
+      <form className={`composer ${dragging ? "dropping" : ""}`} {...dropProps} onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <textarea
           ref={box}
           aria-label={`Message ${name}`} placeholder={`Message ${name}…`} value={text} rows={1} maxLength={4000}
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => { const f = e.clipboardData?.files?.[0]; if (f) { e.preventDefault(); void addFile(f); } }}
           onKeyDown={(e) => {
             if (slashMatches.length > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setSlashPick((p) => (p + (e.key === "ArrowDown" ? 1 : slashMatches.length - 1)) % slashMatches.length); return; }
             if (slashMatches.length > 0 && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) { e.preventDefault(); pickCommand(slashMatches[slashPick] ?? slashMatches[0], e.key === "Enter"); return; }
@@ -395,9 +478,9 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); }
           }}
         />
-        {isMacApp() && <button type="button" className="roundbtn" aria-label={`Show ${name} a document`} title="Show a document (PDF, Word, text)" onClick={attach}><Icon name="note" size={22} /></button>}
+        <button type="button" className="roundbtn" aria-label={`Show ${name} a document or photo`} aria-expanded={menu} title="Share a document or photo" onClick={() => setMenu(!menu)}><Icon name="plus" size={22} /></button>
         <button type="button" className="roundbtn" aria-label="Talk instead" onClick={() => go("/talk")}><Icon name="mic" size={22} /></button>
-        <button type="submit" className="roundbtn send" aria-label="Send" disabled={busy || (!text.trim() && !file)}><Icon name="send" size={22} /></button>
+        <button type="submit" className="roundbtn send" aria-label="Send" disabled={busy || !!uploading || (!text.trim() && !file)}><Icon name="send" size={22} /></button>
       </form>
       </div>
     </>

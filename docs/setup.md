@@ -228,6 +228,51 @@ image as a different user. Give it to the desk's user once:
 docker run --rm --user root -v kith_desk-data:/desk --entrypoint chown kith-desk:local -R 1001:1001 /desk
 ```
 
+## Sharing files in chat
+
+**Documents work straight away**, on every device: the composer's + button, dropping a file on the chat, or pasting
+one. That covers PDF, Word (.docx), OpenDocument (.odt), RTF, text, Markdown, CSV and web pages, up to 20 MB. The
+server reads the text (the first 12,000 characters) and nothing else, and it goes through the same safety check and
+redaction as her messages. Nothing to set up.
+
+### Photos in chat (off until a detector is set up)
+
+Photos, including JPEG, PNG, WebP, GIF and iPhone HEIC/HEIF, are **refused until a child-safety image detector is set
+up**. The app shows the photo option greyed out with the reason, and the parent view's status list says "Photos in
+chat: Off (not set up)". This is on purpose: the [minors policy](minors-policy.md#images) says detection comes first.
+
+Kith doesn't ship a detector, because the real ones (Thorn Safer, the IWF hash list, PhotoDNA) are licensed to
+organisations. Instead, it talks to any detector through one small HTTP contract, so you (or whoever licenses one)
+run an adapter that answers it:
+
+```bash
+KITH_IMAGE_SAFETY_DETECTOR=http
+KITH_IMAGE_SAFETY_URL=https://detector.example/check   # https, or http to localhost / a private address / a container name
+KITH_IMAGE_SAFETY_TOKEN=…                              # optional, sent as "Authorization: Bearer …"
+KITH_IMAGE_SAFETY_NAME="Thorn Safer"                   # optional, what the parent view and reports call it
+KITH_IMAGE_SAFETY_TIMEOUT_MS=15000                     # optional
+```
+
+For each photo, Kith `POST`s JSON to that URL. The photo has already been cleaned: metadata stripped, at most 1568 px.
+
+```json
+{ "image": "<base64 JPEG>", "mediaType": "image/jpeg", "width": 1568, "height": 1176,
+  "hashes": { "md5": "…", "sha1": "…", "sha256": "…" } }
+```
+
+The hashes are of the file as it was uploaded, for exact-match hash lists. The adapter answers `200` with
+`{ "match": false }` or `{ "match": true, "label": "…" }`. Anything else (another status, a timeout, no boolean
+`match`) counts as "couldn't check", and the photo is refused.
+
+- **On a match**, the photo is refused and never kept. She's told first, then you get a "now" report.
+- **On a clear answer**, Claude's safety model looks at the photo too, and only then does the companion see it, for
+  that one turn. Kith never stores photos.
+- **Before you switch it on**, check what the detector's service keeps and where. Photos of your child go to it.
+  Restart Kith after changing these settings. The startup log says "Photos in chat are off: …" while there's no
+  detector.
+
+Details are in [safety](safety.md#images).
+
 ## 9. Running it
 
 ```bash

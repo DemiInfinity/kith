@@ -3,6 +3,21 @@
 Kith is AGPL-3.0 (see [LICENSE](LICENSE)). This lists other people's work it uses that isn't an ordinary npm or Cargo
 dependency, or that's worth knowing about. Each npm and Cargo package keeps its own licence in its package.
 
+## Reading shared files (the server)
+
+Sharing documents and photos in chat (`server/src/uploads/`) uses these npm packages. Two of them bring LGPL code
+with them, and that's worth knowing:
+
+| What | Where from | Licence |
+| --- | --- | --- |
+| **sharp** (decodes, shrinks and re-encodes photos), with its prebuilt **libvips** binaries | [lovell/sharp](https://github.com/lovell/sharp), [libvips](https://github.com/libvips/libvips) | Apache-2.0 (sharp); LGPL-3.0-or-later (libvips, shipped as separate shared libraries in `@img/sharp-libvips-*`) |
+| **heic-convert** / **heic-decode** (iPhone HEIC photos) | [catdad-experiments/heic-convert](https://github.com/catdad-experiments/heic-convert) | ISC |
+| **libheif-js** (libheif compiled to JavaScript, used by heic-decode) | [catdad-experiments/libheif-js](https://github.com/catdad-experiments/libheif-js) | LGPL-3.0 |
+| **unpdf** (PDF text, with a serverless build of Mozilla's pdf.js) | [unjs/unpdf](https://github.com/unjs/unpdf) | MIT (unpdf); Apache-2.0 (pdf.js) |
+| **fflate** (reads Word and OpenDocument files, which are ZIPs) | [101arrowz/fflate](https://github.com/101arrowz/fflate) | MIT |
+
+LGPL-3.0: <https://www.gnu.org/licenses/lgpl-3.0.html>.
+
 ## Pip's voice on the Mac (Kith.app)
 
 The Mac app speaks Pip's replies with Kokoro on the Mac itself (`mac/src-tauri/src/voice.rs`, `kokoro.rs`; see
