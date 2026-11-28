@@ -76,6 +76,13 @@ export const Connection = z.object({
   // Saved before tools were pinned: the tools the parent had listed are pinned the first time they're
   // seen, so they keep working. Only the server sets this (on loading old settings); approving clears it.
   legacyTrust: z.boolean().default(false),
+  // Where the parent found it, for display only: a community listing in the MCP Registry, by its
+  // registry name and version. It grants nothing; the server is checked like any other.
+  source: z.object({
+    registry: z.literal("mcp-registry"),
+    name: z.string().max(200).regex(/^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/),
+    version: z.string().max(60),
+  }).optional(),
 });
 export type Connection = z.infer<typeof Connection>;
 /** Connectors that talk MCP (everything else is a specific API, chosen on purpose). */

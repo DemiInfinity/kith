@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { IL } from "../components/Icons";
+import { RegistrySearch, type RegistryResult } from "./ParentRegistry";
 
 export type ConnKind = "home-assistant" | "kin" | "jellyfin" | "calculator" | "dictionary" | "web" | "mcp" | "google-drive";
 export interface Connection {
@@ -12,6 +13,8 @@ export interface Connection {
   allowedTools: string[]; entities: string[]; sites: string[]; account: string;
   features?: { edit: boolean; calendar: boolean; tasks: boolean };
   preset?: string; transport?: "auto" | "streamable-http" | "sse"; allowLan?: boolean; authHeader?: string; legacyTrust?: boolean;
+  /** Found in the MCP Registry (display only; it's checked like any other server). */
+  source?: { registry: "mcp-registry"; name: string; version: string };
 }
 export const isMcp = (c: Pick<Connection, "kind">) => c.kind === "mcp" || c.kind === "kin";
 
@@ -27,7 +30,7 @@ interface ToolRow {
 }
 type Inspection = { ok: true; transport: string; tools: ToolRow[]; needsReview: boolean; pinnedAt: number | null; urlChanged: boolean; missing: string[] } | { ok: false; error: string };
 
-const newId = (k: string) => `${k.replace(/[^a-z]/g, "").slice(0, 20) || "mcp"}-${Date.now().toString(36).slice(-5)}`;
+const newId = (k: string) => `${k.toLowerCase().replace(/[^a-z]/g, "").slice(0, 20) || "mcp"}-${Date.now().toString(36).slice(-5)}`;
 const blank = (kind: ConnKind, name: string): Connection => ({
   id: newId(kind), kind, name, enabled: false, level: "look", url: "", tokenEnv: "", allowedTools: [], entities: [], sites: [], account: "",
   preset: "", transport: "auto", allowLan: false, authHeader: "", legacyTrust: false,
@@ -36,23 +39,38 @@ export const fromCatalogue = (e: CatalogueEntry): Connection => ({
   ...blank(e.kind, e.name), id: newId(e.preset), preset: e.preset, url: e.urlIsExample ? "" : e.url, allowLan: false, tokenEnv: e.tokenEnv,
 });
 
+/** A registry listing -> a new, switched-off MCP connector with its address filled in. Nothing else carries over. */
+export const fromRegistry = (r: RegistryResult): Connection => ({
+  ...blank("mcp", (r.title || r.name).slice(0, 60)), id: newId(r.name.split("/")[1] ?? "mcp"),
+  url: r.url, transport: r.transport, authHeader: r.authHeader,
+  source: { registry: "mcp-registry", name: r.name, version: r.version },
+});
+
+/** The card's line about where a connector came from. */
+export const sourceWords = (c: Connection) =>
+  c.source ? `From the MCP Registry: ${c.source.name}${c.source.version ? ` v${c.source.version}` : ""}. Community listing, not checked by Kith.` : "";
+
 const SPECIFIC_APIS: [ConnKind, string, string][] = [
   ["home-assistant", "Home Assistant (REST, listed devices only)", "Talks to Home Assistant's REST API and only ever touches the devices you list. Use it if you can't narrow what's exposed to Assist."],
   ["jellyfin", "Jellyfin", "Search the family film and music library; with “Can act”, make playlists."],
   ["web", "Allowed websites", "Read pages from a fixed list of sites."],
 ];
 
-/** The add buttons: an MCP server first, the safe catalogue, then specific APIs tucked away. */
+/** The add buttons: an MCP server first, the suggested catalogue, the registry search, then specific APIs tucked away. */
 export function AddConnector({ catalogue, onAdd, full }: { catalogue: CatalogueEntry[]; onAdd: (c: Connection) => void; full: boolean }) {
   return (
     <div className="stack" style={{ gap: 8 }}>
       <span className="row" style={{ flexWrap: "wrap", gap: 8 }}>
         <span className="small" style={{ fontWeight: 800 }}>Add:</span>
         <button className="btn small" disabled={full} onClick={() => onAdd(blank("mcp", "MCP server"))}><IL i="sparkle">An MCP server</IL></button>
+      </span>
+      {catalogue.length > 0 && <span className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+        <span className="small" style={{ fontWeight: 800 }}>Suggested:</span>
         {catalogue.map((e) => (
           <button key={e.preset} className="btn ghost small" disabled={full} title={e.about} onClick={() => onAdd(fromCatalogue(e))}>{e.name}</button>
         ))}
-      </span>
+      </span>}
+      <RegistrySearch full={full} onPick={(r) => onAdd(fromRegistry(r))} />
       <details className="pconn-more">
         <summary>Use a specific API instead (advanced)</summary>
         <span className="small">Connectors are MCP servers unless you choose otherwise. These talk to one product's own API, with Kith's own limits.</span>

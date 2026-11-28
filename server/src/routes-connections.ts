@@ -1,4 +1,4 @@
-// The parent's connector routes: the safe catalogue, checking an MCP server's tools, approving
+// The parent's connector routes: the safe catalogue, searching the MCP Registry, checking an MCP server's tools, approving
 // (and pinning) the ones the parent picks, and the server-side tokens. Parent only.
 
 import type { FastifyInstance } from "fastify";
@@ -9,6 +9,7 @@ import { canStoreKeys } from "./apikey.js";
 import { Connection, isMcpKind, loadParentSettings, saveParentSettings } from "./settings.js";
 import { CATALOGUE } from "./connections/catalogue.js";
 import { approveMcp, inspectMcp, removeToken, saveToken, tokenStatus, type McpDeps } from "./connections/mcp.js";
+import { cleanQuery, searchRegistry, type RegistryDeps } from "./connections/registry.js";
 
 const parent = requireRole("parent");
 const Id = z.string().regex(/^[a-z0-9-]{2,32}$/);
@@ -23,12 +24,22 @@ function fromParent(db: DB, raw: unknown): Connection | string {
   return { ...p.data, legacyTrust: saved?.legacyTrust ?? false };
 }
 
-export function registerConnections(app: FastifyInstance, db: DB, deps: McpDeps = {}) {
+export function registerConnections(app: FastifyInstance, db: DB, deps: McpDeps = {}, registryDeps: RegistryDeps = {}) {
   app.get("/api/parent/connections/catalogue", { preHandler: parent }, async () => ({
     catalogue: CATALOGUE,
     tokens: tokenStatus(db, loadParentSettings(db).connections),
     canStoreTokens: canStoreKeys(),
   }));
+
+  // "Find an MCP server": the public MCP Registry, hosted servers only, tidied and cached for an
+  // hour. Community listings: picking one only fills in the form, which is checked as usual.
+  app.get("/api/parent/connections/registry", { preHandler: parent, config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const q = req.query as { q?: unknown; cursor?: unknown };
+    const query = cleanQuery(q.q);
+    if (query === null) return reply.code(400).send({ error: "Search with at least 3 letters or numbers." });
+    const cursor = typeof q.cursor === "string" ? q.cursor.slice(0, 300) : "";
+    return searchRegistry(query, cursor, registryDeps);
+  });
 
   // Each saved MCP connector, checked against what the parent approved: "changed, needs review".
   app.get("/api/parent/connections/status", { preHandler: parent, config: limit }, async () => {
