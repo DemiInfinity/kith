@@ -79,6 +79,38 @@ pub fn start(ui: &AppWindow) {
                 ui.global::<HelpStore>().set_open(v == "1");
                 true
             }
+            // Kith Parent: pnotify=1 flips "Just so you know" (an unsaved change); psave=1 saves;
+            // pconn=<n> opens connector n's settings; pchat=<words> sends a test chat;
+            // pskill=new opens a new skill; pconfirm=1|0 answers the confirm sheet.
+            "pnotify" if phase == "app" => {
+                let ps = ui.global::<crate::ParentStore>();
+                let mut f = ps.get_form();
+                f.notify_fyi = !f.notify_fyi;
+                ps.set_form(f);
+                ps.invoke_touched();
+                true
+            }
+            "psave" if phase == "app" => {
+                ui.global::<crate::ParentStore>().invoke_save();
+                true
+            }
+            "pconn" if phase == "app" => {
+                ui.global::<crate::ParentStore>().invoke_conn_bool(v.parse().unwrap_or(0), "open".into(), true);
+                true
+            }
+            "pchat" if phase == "app" => {
+                ui.global::<crate::ParentStore>().invoke_test_send(v.as_str().into());
+                true
+            }
+            "pskill" if phase == "app" => {
+                ui.global::<crate::ParentStore>().invoke_skill_new();
+                true
+            }
+            "pconfirm" if phase == "app" => {
+                let ps = ui.global::<crate::ParentStore>();
+                if v == "1" { ps.invoke_confirm_yes() } else { ps.invoke_confirm_no() }
+                true
+            }
             "threads" if phase == "app" => {
                 ui.global::<ChatStore>().set_show_threads(v == "1");
                 ui.global::<ChatStore>().invoke_refresh_threads();

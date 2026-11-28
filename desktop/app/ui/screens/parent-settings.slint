@@ -21,17 +21,18 @@ export component SaveBar inherits Rectangle {
     HorizontalLayout {
         padding: 12px; padding-left: 16px; spacing: 14px;
         alignment: end;
+        Rectangle { horizontal-stretch: 1; }
+        if ParentStore.dirty: Text { text: @tr("Unsaved changes."); font-family: Theme.sans; font-size: 13px; font-weight: 800; color: Theme.text; vertical-alignment: center; accessible-role: none; }
         Text {
             text: ParentStore.dirty
                 ? (ParentStore.blocked != "" ? ParentStore.blocked : (ParentStore.save-msg != "" && ParentStore.save-msg != @tr("Saved.") ? ParentStore.save-msg : @tr("Press Save to keep them.")))
                 : (ParentStore.save-msg != "" ? ParentStore.save-msg : @tr("Changes are saved when you press Save."));
             font-family: Theme.sans; font-size: 13px; color: Theme.faint; wrap: word-wrap;
-            horizontal-alignment: right; vertical-alignment: center; horizontal-stretch: 1;
+            horizontal-alignment: left; vertical-alignment: center; horizontal-stretch: 0;
             accessible-role: AccessibleRole.text;
             accessible-label: (ParentStore.dirty ? @tr("Unsaved changes. ") : "") + self.text;
             accessible-live-region: polite;
         }
-        if ParentStore.dirty: Text { text: @tr("Unsaved changes."); font-family: Theme.sans; font-size: 13px; font-weight: 800; color: Theme.text; vertical-alignment: center; accessible-role: none; }
         KButton {
             text: ParentStore.saving ? @tr("Saving…") : root.button;
             enabled: !ParentStore.saving && ParentStore.dirty && ParentStore.blocked == "";
