@@ -2,7 +2,7 @@
 // it's never in the main bundle. When WebGL can't start, `fallback` is shown instead.
 
 import { useEffect, useRef, useState } from "react";
-import type { PipStage, StageOptions } from "./engine";
+import type { PipStage, RoomSpec, StageOptions } from "./engine";
 import type { Look } from "./look";
 
 /** The engine module, loaded once. */
@@ -14,7 +14,9 @@ export function prefersStill(): boolean {
   try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
 }
 
-export function Pip3D({ look, still, active = true, mood, fallback, onStage, label, className, framing, music = false }: {
+export function Pip3D({ look, still, active = true, mood, fallback, onStage, label, className, framing, music = false, room = null }: {
+  /** Pip's room behind the character (My Pip). */
+  room?: RoomSpec | null;
   framing?: StageOptions["framing"];
   /** Music playing on her Mac (the Mac app): headphones for now, never saved into the look. */
   music?: boolean;
@@ -32,8 +34,8 @@ export function Pip3D({ look, still, active = true, mood, fallback, onStage, lab
   const stage = useRef<PipStage | null>(null);
   const [failed, setFailed] = useState(false);
   // The latest props, for the moment the engine arrives.
-  const latest = useRef({ look, still, active, mood, music });
-  latest.current = { look, still, active, mood, music };
+  const latest = useRef({ look, still, active, mood, music, room });
+  latest.current = { look, still, active, mood, music, room };
 
   useEffect(() => {
     let gone = false;
@@ -42,7 +44,8 @@ export function Pip3D({ look, still, active = true, mood, fallback, onStage, lab
       if (!m.webglAvailable()) { setFailed(true); return; }
       const l = latest.current;
       try {
-        stage.current = m.createPipStage(canvas.current, l.look, { still: l.still, active: l.active, mood: l.mood, framing, music: l.music });
+        stage.current = m.createPipStage(canvas.current, l.look, { still: l.still, active: l.active, mood: l.mood, framing, music: l.music, room: l.room });
+        shownRoom.current = JSON.stringify(l.room);
         shown.current = JSON.stringify(l.look);
         onStage?.(stage.current);
       } catch (err) {
@@ -72,6 +75,15 @@ export function Pip3D({ look, still, active = true, mood, fallback, onStage, lab
   useEffect(() => { stage.current?.setActive(active); }, [active]);
   useEffect(() => { if (mood) stage.current?.setMood(mood); }, [mood]);
   useEffect(() => { stage.current?.setMusic(music); }, [music]);
+  const roomKey = JSON.stringify(room);
+  const shownRoom = useRef(roomKey);
+  useEffect(() => {
+    if (!stage.current || shownRoom.current === roomKey) return;
+    shownRoom.current = roomKey;
+    stage.current.setRoom(room);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomKey]);
+
 
   if (failed) return <>{fallback}</>;
   return (

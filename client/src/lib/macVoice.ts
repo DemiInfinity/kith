@@ -14,6 +14,7 @@
 import { useSyncExternalStore } from "react";
 import { invoke, tauri } from "./native";
 import { playWithMouth } from "./audio";
+import type { Viseme } from "./visemes";
 
 export type VoicePhase = "absent" | "downloading" | "loading" | "ready" | "slow" | "failed" | "unsupported";
 export interface VoiceStatus {
@@ -149,7 +150,7 @@ const speakPiece = (text: string, voice: string) =>
  * straight away when the Mac voice isn't ready, so the caller uses the home voice instead. Each
  * piece is made while the one before plays.
  */
-export async function speakOnMac(text: string, onMouth: (open: number) => void, signal?: AbortSignal, ctx?: AudioContext, voice = savedMacVoice()): Promise<"here" | "home"> {
+export async function speakOnMac(text: string, onMouth: (open: number, shape?: Viseme) => void, signal?: AbortSignal, ctx?: AudioContext, voice = savedMacVoice(), onPiece?: (piece: string, secs: number) => void): Promise<"here" | "home"> {
   if (!isChildMacApp()) return "home";
   const phase = macVoiceStatus().phase;
   // Put away after a quiet while (voice.rs): it comes back for the next reply.
@@ -171,7 +172,9 @@ export async function speakOnMac(text: string, onMouth: (open: number) => void, 
       next = speakPiece(pieces[i + 1], voice);
       next.catch(() => undefined); // handled when it's awaited
     }
-    await playWithMouth(wav, onMouth, signal, ctx);
+    const piece = pieces[i];
+    await playWithMouth(wav, onMouth, signal, ctx, onPiece && ((secs) => onPiece(piece, secs)));
+
     if (signal?.aborted) return "here";
   }
   return "here";

@@ -1,7 +1,7 @@
 // A character card: the full-body picture and their sheet in one PNG, to keep or share.
 
 import type { PipStage } from "./engine";
-import { OUTFIT, PALETTES, speciesGuess, type Look } from "./look";
+import { outfitColour, PALETTES, speciesGuess, type Look } from "./look";
 
 export interface CardSheet { species?: string; pronouns?: string; age?: string; traits?: string[]; likes?: string; dislikes?: string; catchphrase?: string; backstory?: string }
 
@@ -11,7 +11,8 @@ export async function characterCard(stage: PipStage, look: Look, name: string, s
   cv.width = W; cv.height = H;
   const g = cv.getContext("2d");
   if (!g) throw new Error("no canvas");
-  const accent = look.kind === "chibi" ? OUTFIT[look.outfit] : PALETTES[look.palette].c[1];
+  const accent = look.kind === "chibi" ? outfitColour(look) : PALETTES[look.palette].c[1];
+
   g.fillStyle = "#1C1219"; g.fillRect(0, 0, W, H);
   const rg = g.createRadialGradient(W / 2, 380, 0, W / 2, 380, 620); rg.addColorStop(0, accent + "88"); rg.addColorStop(1, accent + "00");
   g.fillStyle = rg; g.fillRect(0, 0, W, H);

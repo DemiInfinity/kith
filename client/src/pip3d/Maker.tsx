@@ -1,27 +1,35 @@
 // The parts the two 3D makers share (My Pip and the OC workshop): the stage with its name plate
 // and "Take a picture" menu, and the Describe, Look and Mood tabs.
 
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { api, type Described } from "../api";
 import { Icon } from "../components/Icons";
-import type { PipStage } from "./engine";
+import type { PipStage, RoomSpec } from "./engine";
+
 import {
-  BEANIES, describeLook, EARS, HAIR, HAIR_STYLES, IRIS, OUTFIT, OUTFIT_STYLES, PALETTES, PATTERNS, SKIN, STYLES, surpriseLook,
+  BEANIES, describeLook, EARS, HAIR, HAIR_STYLES, IRIS, MOOD_NAMES, OUTFIT, OUTFIT_PATTERNS, OUTFIT_STYLES, PALETTES, PATTERNS, SKIN, STYLES, surpriseLook,
+
   type Activity, type Look, type Mood3D,
 } from "./look";
 import { Pip3D, prefersStill } from "./Stage";
+// The extra Look controls load when first shown (they stay out of the main bundle).
+const ColourWheel = lazy(() => import("./MakerExtras").then((m) => ({ default: m.ColourWheel })));
+const TuneSliders = lazy(() => import("./MakerExtras").then((m) => ({ default: m.TuneSliders })));
+const DecalPainter = lazy(() => import("./DecalPainter").then((m) => ({ default: m.DecalPainter })));
+
 
 export type MakerFor = "pip" | "oc";
 
 const LABEL = {
   kind: { blob: "Creature", chibi: "Anime chibi" },
-  style: { glossy: "Glossy toy", clay: "Soft clay", plush: "Plush" },
+  style: { glossy: "Glossy toy", clay: "Soft clay", plush: "Plush", toon: "Toon (like the chibis)" },
   pattern: { plain: "Plain", galaxy: "Galaxy", spots: "Spots", stripes: "Stripes" },
   ears: { none: "None", wolf: "Wolf", fox: "Fox", bunny: "Bunny", bear: "Bear", cat: "Cat" },
-  wear: { beanie: "Beanie", scarf: "Scarf", glasses: "Glasses", headphones: "Headphones" },
+  wear: { beanie: "Beanie", scarf: "Scarf", glasses: "Glasses", headphones: "Headphones", bow: "Bow", hairclip: "Hair clip", starclips: "Star clips", horns: "Little horns", wings: "Little wings", backpack: "Backpack" },
+  outfitPattern: { plain: "Plain", spots: "Spots", stripes: "Stripes", stars: "Stars" },
   hairStyle: { short: "Short", long: "Long", twin: "Twin tails", bob: "Bob", ponytail: "Ponytail", buns: "Buns", curly: "Curly puff", braids: "Braids" },
   outfitStyle: { hoodie: "Hoodie", dress: "Dress", dungarees: "Dungarees", tracksuit: "Tracksuit", pyjamas: "Pyjamas" },
-  mood: { listening: "Listening", happy: "Happy", excited: "Excited", thinking: "Thinking", surprised: "Surprised", shy: "Shy", proud: "Proud", loving: "Loving", cheeky: "Cheeky", sad: "Sad", sleepy: "Sleepy" },
+  mood: MOOD_NAMES,
   activity: { none: "Nothing", study: "Studying", art: "Drawing", writing: "Writing", cocoa: "Cocoa break", sleepy: "Bedtime" },
   beanie: { "#E3A91C": "Yellow", "#E25C6E": "Red", "#6C8FE6": "Blue", "#7FD0C9": "Mint" },
 } as const;
@@ -41,6 +49,10 @@ export function useStill() {
 export async function savePng(canvas: HTMLCanvasElement, filename: string) {
   const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
   if (!blob) throw new Error("no picture");
+  saveBlob(blob, filename);
+}
+/** Saves a file made here as a download (it stays on this device). */
+export function saveBlob(blob: Blob, filename: string) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = filename;
@@ -49,8 +61,8 @@ export async function savePng(canvas: HTMLCanvasElement, filename: string) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
-export const fileName = (name: string, fallback: string, suffix: string) =>
-  `${(name || fallback).replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").toLowerCase() || fallback}-${suffix}.png`;
+export const fileName = (name: string, fallback: string, suffix: string, ext = "png") =>
+  `${(name || fallback).replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").toLowerCase() || fallback}-${suffix}.${ext}`;
 
 /** A little speech bubble over the stage for a few seconds. */
 export function useSay(): [string, (t: string) => void] {
@@ -61,14 +73,17 @@ export function useSay(): [string, (t: string) => void] {
 }
 
 /** The stage: the character in 3D (or its picture when WebGL isn't there), name plate and picture menu. */
-export function MakerStage({ look, still, onStage, title, say, fallback, menu, music = false }: {
+export function MakerStage({ look, still, onStage, title, say, fallback, menu, music = false, room }: {
   look: Look; still: boolean; onStage: (s: PipStage | null) => void; title: string; say: string; fallback: React.ReactNode; menu: React.ReactNode;
+  /** My Pip: Pip's room behind it, with a switch. */
+  room?: { spec: RoomSpec | null; toggle: () => void };
   /** My Pip, while music plays on her Mac: headphones on the stage only (not in the look or its pictures). */
   music?: boolean;
 }) {
   return (
     <section className="mk-stage" aria-label={`${title} in 3D`}>
-      <Pip3D look={look} still={still} onStage={onStage} music={music} label={`${title} in 3D. Drag to turn round.`} fallback={<div className="mk-fallback">{fallback}</div>} />
+      <Pip3D look={look} still={still} onStage={onStage} music={music} room={room?.spec ?? null} label={`${title} in 3D. Drag to turn round.`} fallback={<div className="mk-fallback">{fallback}</div>} />
+      {room && <button className="mk-snapbtn" style={{ position: "absolute", left: 14, top: 14 }} aria-pressed={!!room.spec} onClick={room.toggle}><Icon name="home" size={18} />{room.spec ? `${title}’s room` : "Show the room"}</button>}
       {say && <div className="mk-say" role="status">{say}</div>}
       <div className="mk-name"><b>{title}</b><span>{describeLook(look)}</span></div>
       <span className="mk-hint">drag to turn · looks around by itself</span>
@@ -77,13 +92,17 @@ export function MakerStage({ look, still, onStage, title, say, fallback, menu, m
   );
 }
 
-/** "Take a picture": profile, full body, a character card (characters only) and a see-through option. */
-export function SnapMenu({ stage, name, fallbackName, card }: {
-  stage: PipStage | null; name: string; fallbackName: string; card?: () => Promise<HTMLCanvasElement>;
+/**
+ * "Take a picture": profile, full body, a character card (characters only), an expression sheet, a
+ * turnaround and a turntable GIF, and a see-through option. Everything is made and saved here.
+ */
+export function SnapMenu({ stage, name, fallbackName, card, cardLabel = "Character card" }: {
+  stage: PipStage | null; name: string; fallbackName: string; card?: () => Promise<HTMLCanvasElement>; cardLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [clear, setClear] = useState(false);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState("");
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -104,6 +123,40 @@ export function SnapMenu({ stage, name, fallbackName, card }: {
       setErr("Couldn’t save the picture here.");
     }
   };
+  /** A 3D file to keep (.glb), or on an iPhone, AR Quick Look (USDZ, opened straight from the device). */
+  const model = async (what: "glb" | "ar") => {
+    if (!stage || busy) return;
+    setErr(""); setBusy(what);
+    try {
+      if (what === "glb") saveBlob(await stage.exportModel("glb"), fileName(name, fallbackName, "3d", "glb"));
+      else {
+        const url = URL.createObjectURL(await stage.exportModel("usdz"));
+        const a = document.createElement("a"); a.rel = "ar"; a.href = url; a.appendChild(document.createElement("img"));
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      }
+      setOpen(false);
+    } catch {
+      setErr("Couldn’t make the 3D file here.");
+    } finally {
+      setBusy("");
+    }
+  };
+  const sheet = async (what: "expressions" | "turnaround" | "turntable") => {
+    if (!stage || busy) return;
+    const look = stage.getLook();
+    setErr(""); setBusy(what);
+    try {
+      const x = await import("./exports");
+      if (what === "turntable") saveBlob(await x.turntableGif(stage), fileName(name, fallbackName, "turntable", "gif"));
+      else await savePng(what === "expressions" ? await x.expressionSheet(stage, look, name) : await x.turnaroundSheet(stage, look, name), fileName(name, fallbackName, what === "expressions" ? "expression-sheet" : "turnaround"));
+      setOpen(false);
+    } catch {
+      setErr("Couldn’t make that here.");
+    } finally {
+      setBusy("");
+    }
+  };
   return (
     <div className="mk-snap" ref={wrap}>
       <button className="mk-snapbtn" aria-expanded={open} aria-haspopup="menu" disabled={!stage} onClick={() => setOpen(!open)}>
@@ -113,7 +166,13 @@ export function SnapMenu({ stage, name, fallbackName, card }: {
         <div className="mk-snapmenu" role="menu">
           <button role="menuitem" onClick={() => take("portrait")}>Profile picture (square PNG)</button>
           <button role="menuitem" onClick={() => take("full")}>Full body (PNG)</button>
-          {card && <button role="menuitem" onClick={() => take("card")}>Character card (PNG)</button>}
+          {card && <button role="menuitem" onClick={() => take("card")}>{cardLabel} (PNG)</button>}
+          <button role="menuitem" disabled={!!busy} onClick={() => sheet("expressions")}>{busy === "expressions" ? "Making…" : "Expression sheet (PNG)"}</button>
+          <button role="menuitem" disabled={!!busy} onClick={() => sheet("turnaround")}>{busy === "turnaround" ? "Making…" : "Turnaround (PNG)"}</button>
+          <button role="menuitem" disabled={!!busy} onClick={() => sheet("turntable")}>{busy === "turntable" ? "Making…" : "Turntable (GIF)"}</button>
+          <button role="menuitem" disabled={!!busy} onClick={() => model("glb")}>{busy === "glb" ? "Making…" : "3D model (glTF .glb)"}</button>
+          {canAr() && <button role="menuitem" disabled={!!busy} onClick={() => model("ar")}>{busy === "ar" ? "Making…" : "See it in your room (AR)"}</button>}
+
           <label className="mk-toggle"><input type="checkbox" checked={clear} onChange={(e) => setClear(e.target.checked)} /> See-through background</label>
           {err && <span className="small" role="alert">{err}</span>}
         </div>
@@ -122,7 +181,11 @@ export function SnapMenu({ stage, name, fallbackName, card }: {
   );
 }
 
+/** True where AR Quick Look can open a model (iPhone and iPad Safari). */
+const canAr = () => { try { return document.createElement("a").relList.supports("ar"); } catch { return false; } };
+
 /** Tabs along the top of the panel (arrow keys move between them). */
+
 export function MakerTabs<T extends string>({ tabs, tab, setTab, label }: { tabs: [T, string][]; tab: T; setTab: (t: T) => void; label: string }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   return (
@@ -148,7 +211,7 @@ const chipRow = <T extends string>(label: string, options: readonly T[], names: 
     </div>
   </div>
 );
-const swatchRow = <K extends string>(label: string, map: Record<K, string>, value: K, pick: (k: K) => void, names?: Partial<Record<K, string>>) => (
+const swatchRow = <K extends string>(label: string, map: Record<K, string>, value: K | null, pick: (k: K) => void, names?: Partial<Record<K, string>>) => (
   <div className="mk-row" role="group" aria-label={label}>
     <span className="mk-lbl">{label}</span>
     <div className="mk-swatches">
@@ -234,13 +297,23 @@ export function LookPanel({ forWhat, look, setLook, companion, name }: {
       {chipRow("KIND", ["blob", "chibi"] as const, LABEL.kind, (v) => look.kind === v, (v) => set({ kind: v }))}
       {chibi ? (
         <>
-          {swatchRow("HAIR", HAIR, look.hair, (k) => set({ hair: k }))}
+          {swatchRow("HAIR", HAIR, look.hairHex ? null : look.hair, (k) => set({ hair: k, hairHex: undefined }))}
+          <Suspense fallback={null}>
+            <ColourWheel label="Any hair colour" value={look.hairHex} onPick={(hairHex) => set({ hairHex })} />
+          </Suspense>
           {chipRow("HAIRSTYLE", HAIR_STYLES, LABEL.hairStyle, (v) => look.hairStyle === v, (v) => set({ hairStyle: v }))}
           <label className="mk-toggle"><input type="checkbox" checked={look.ahoge} onChange={(e) => set({ ahoge: e.target.checked })} /> Ahoge (one cheeky strand on top)</label>
-          {swatchRow("EYES", IRIS, look.eyesC, (k) => set({ eyesC: k }))}
+          {swatchRow("EYES", IRIS, look.eyesHex ? null : look.eyesC, (k) => set({ eyesC: k, eyesHex: undefined }))}
+          <Suspense fallback={null}>
+            <ColourWheel label="Any eye colour" value={look.eyesHex} onPick={(eyesHex) => set({ eyesHex })} />
+          </Suspense>
           {swatchRow("SKIN", SKIN, look.skin, (k) => set({ skin: k }))}
           {chipRow("OUTFIT", OUTFIT_STYLES, LABEL.outfitStyle, (v) => look.outfitStyle === v, (v) => set({ outfitStyle: v }))}
-          {swatchRow("OUTFIT COLOUR", OUTFIT, look.outfit, (k) => set({ outfit: k }))}
+          {swatchRow("OUTFIT COLOUR", OUTFIT, look.outfitHex ? null : look.outfit, (k) => set({ outfit: k, outfitHex: undefined }))}
+          <Suspense fallback={null}>
+            <ColourWheel label="Any outfit colour" value={look.outfitHex} onPick={(outfitHex) => set({ outfitHex })} />
+          </Suspense>
+          {chipRow("OUTFIT PATTERN", OUTFIT_PATTERNS, LABEL.outfitPattern, (v) => (look.outfitPattern ?? "plain") === v, (v) => set({ outfitPattern: v === "plain" ? undefined : v }))}
         </>
       ) : (
         <>
@@ -258,7 +331,13 @@ export function LookPanel({ forWhat, look, setLook, companion, name }: {
         </>
       )}
       {chipRow(chibi ? "ANIMAL EARS AND TAIL" : "EARS", EARS, LABEL.ears, (v) => look.ears === v, (v) => set({ ears: v }))}
-      {chipRow("WEARING", ["beanie", "scarf", "glasses", "headphones"] as const, LABEL.wear, wearOn, (w) => set({ wear: wearOn(w) ? look.wear.filter((x) => x !== w) : [...look.wear, w] }))}
+      {chipRow("WEARING", chibi ? (["beanie", "scarf", "glasses", "headphones", "bow", "hairclip", "starclips", "horns", "wings", "backpack"] as const) : (["beanie", "scarf", "glasses", "headphones", "bow", "horns", "wings"] as const),
+        LABEL.wear, wearOn, (w) => set({ wear: wearOn(w) ? look.wear.filter((x) => x !== w) : [...look.wear, w] }))}
+      <Suspense fallback={null}>
+        <TuneSliders look={look} set={set} chibi={chibi} />
+        {(!chibi || look.outfitStyle === "hoodie") && <DecalPainter decal={look.decal} onChange={(decal) => set({ decal })} where={chibi ? "the hoodie" : "the tummy"} />}
+      </Suspense>
+
       {wearOn("beanie") && swatchRow("BEANIE", Object.fromEntries(BEANIES.map((b) => [b, b])) as Record<Look["beanie"], string>, look.beanie, (k) => set({ beanie: k }), LABEL.beanie)}
     </div>
   );
