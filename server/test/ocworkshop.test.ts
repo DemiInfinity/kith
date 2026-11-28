@@ -375,3 +375,15 @@ describe("story seeds", () => {
     expect(old.json().characterIds).toEqual([]);
   });
 });
+
+describe("saving part of a sheet", () => {
+  it("changes only the fields sent (a picture or one field never empties the rest)", async () => {
+    const { a, kid } = await app();
+    const luna = make("Luna", { backstory: "A lighthouse town.", palette: ["#D9A3E0"] });
+    const kit = make("Kit", { relationships: [{ with: "Luna", withId: luna.id, kind: "rival" }] });
+    const r = await a.inject({ method: "PUT", url: `/api/oc/characters/${kit.id}`, ...kid, payload: { likes: "kites" } });
+    expect(r.json().sheet.relationships).toEqual([{ with: "Luna", withId: luna.id, kind: "rival", note: "" }]);
+    await a.inject({ method: "PUT", url: `/api/oc/characters/${luna.id}`, ...kid, payload: { catchphrase: "Onwards!" } });
+    expect(getCharacter(db, luna.id)!.sheet).toMatchObject({ backstory: "A lighthouse town.", palette: ["#D9A3E0"], catchphrase: "Onwards!" });
+  });
+});

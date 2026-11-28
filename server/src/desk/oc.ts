@@ -57,6 +57,17 @@ export const Sheet = z.object({
 });
 export type Sheet = z.infer<typeof Sheet>;
 
+/**
+ * The fields a request changes: checked like a sheet, but only the ones it gave. (`Sheet.partial()`
+ * alone fills every left-out field with its default, so saving just a picture would empty the
+ * backstory, palette and relationships.)
+ */
+export function givenFields(body: unknown): Partial<Sheet> {
+  const parsed = Sheet.partial().parse(body ?? {});
+  const given = new Set(Object.keys((body ?? {}) as object));
+  return Object.fromEntries(Object.entries(parsed).filter(([k]) => given.has(k))) as Partial<Sheet>;
+}
+
 /** The words in a sheet (everything she or the companion wrote), without the picture's data. */
 export function sheetWords(sheet: Partial<Sheet> | Record<string, unknown>): Record<string, unknown> {
   const { thumb: _t, model, ...rest } = sheet as Record<string, unknown>;

@@ -22,7 +22,7 @@ import { sampleLine } from "./companion/prompt.js";
 import { applySoul, decline as declineChange, getChange, listChanges, memoryForAccept, settle, soulForAccept, undoTweak, type Decision } from "./companion/selfEdit.js";
 import { KIND_NAMES, SANDBOX_CSP, sandboxDocument, type Studio } from "./desk/studio.js";
 import { DeskError } from "./desk/deskClient.js";
-import { addWorld, deleteCharacter, deleteWorld, listCharacters, listWorld, saveCharacter, Sheet, sheetWords } from "./desk/oc.js";
+import { addWorld, deleteCharacter, deleteWorld, givenFields, listCharacters, listWorld, saveCharacter, sheetWords } from "./desk/oc.js";
 import { registerPip } from "./routes-pip.js";
 import { registerOc } from "./routes-oc.js";
 import { pipPictureVersion } from "./pip/look.js";
@@ -582,13 +582,13 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
     return true;
   };
   app.post("/api/oc/characters", { preHandler: child }, async (req, reply) => {
-    const fields = Sheet.partial().parse(req.body);
+    const fields = givenFields(req.body);
     if (ocWorry(reply, fields)) return;
     const r = saveCharacter(db, { fields });
     return r.ok ? r.character : reply.code(422).send({ error: `Not saved: ${r.problems.join("; ")}` });
   });
   app.put("/api/oc/characters/:id", { preHandler: child }, async (req, reply) => {
-    const fields = Sheet.partial().parse(req.body);
+    const fields = givenFields(req.body);
     if (ocWorry(reply, fields)) return;
     const r = saveCharacter(db, { id: Number((req.params as { id: string }).id), fields });
     return r.ok ? r.character : reply.code(422).send({ error: `Not saved: ${r.problems.join("; ")}` });
