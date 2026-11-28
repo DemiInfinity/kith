@@ -3,11 +3,14 @@ import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
 
 // In development the Kith server runs on :8787; the app is served from Vite and proxies to it.
+// KITH_DEV_SERVER points the dev proxy at another local server (default http://localhost:8787).
+const api = process.env.KITH_DEV_SERVER ?? "http://localhost:8787";
+
 export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: { "/api": "http://localhost:8787", "/auth": "http://localhost:8787", "/manifest.webmanifest": "http://localhost:8787" },
+    proxy: { "/api": api, "/auth": api, "/manifest.webmanifest": api },
   },
   build: {
     outDir: "dist", sourcemap: false,
