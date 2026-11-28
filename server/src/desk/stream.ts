@@ -136,7 +136,6 @@ export class DeskStream {
   private abort: AbortController | null = null;
   private stopTimer: ReturnType<typeof setTimeout> | null = null;
   private lastFrame: Buffer | null = null;
-  private lastSeq = 0;
   private desk: DeskState | null = null;
   private safe: Record<string, unknown> | null = null;
   private safeKey = "";
