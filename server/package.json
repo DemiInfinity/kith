@@ -20,6 +20,7 @@
     "heic-convert": "^2.1.0",
     "openid-client": "^6.9.1",
     "sharp": "^0.35.5",
+    "undici": "6.21.2",
     "unpdf": "^2.2.3",
     "web-push": "^3.6.7",
     "zod": "^4.6.7"

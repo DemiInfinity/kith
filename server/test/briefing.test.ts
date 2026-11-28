@@ -20,7 +20,7 @@ function everything(): BriefingInput {
       ...CORE,
       t("board_post"), t("board_inbox", "companion", "look"), t("board_read", "companion", "look"), t("update_board_profile"),
       t("home_devices", "Home", "look"), t("home_control", "Home"),
-      t("room__room_status", "room", "look"), t("room__room_control", "room"),
+      t("home__GetLiveContext", "home", "look"), t("home__HassTurnOn", "home"),
       t("kin__get_today", "kin", "look"), t("kin__list_events", "kin", "look"), t("kin__list_chores", "kin", "look"), t("kin__list_reminders", "kin", "look"),
       t("jellyfin__find_media", "jellyfin", "look"), t("jellyfin__make_playlist", "jellyfin"),
       t("calculator__calculate", "calculator", "look"), t("dictionary__define_word", "dictionary", "look"), t("web__read_page", "web", "look"),
@@ -57,7 +57,7 @@ describe("the capabilities briefing", () => {
     const b = buildBriefing(everything());
     expect(b.stable).toContain("- Kin (calendar, chores, reminders) (look only): kin__get_today");
     expect(b.stable).toContain("- Jellyfin (films and music) (can act): jellyfin__find_media, jellyfin__make_playlist");
-    expect(b.stable).toMatch(/- Home: home_control, home_devices, room__room_control, room__room_status/);
+    expect(b.stable).toMatch(/- Home: home__GetLiveContext, home__HassTurnOn, home_control, home_devices/);
     expect(b.stable).toContain("- Voice call: end_call");
     expect(b.stable).toContain("- Plans: add_calendar_event, add_reminder, schedule");
     expect(b.stable).toContain("calendar_propose");
@@ -78,7 +78,7 @@ describe("the capabilities briefing", () => {
 
   it("says what's off and why", () => {
     const b = buildBriefing(bare());
-    expect(b.now).toContain("Switched off by Mum: Bedroom lights (Home Assistant), Kin (calendar, chores, reminders), Jellyfin (films and music), Calculator, Dictionary, Google Drive (their own account), Websites.");
+    expect(b.now).toContain("Switched off by Mum: Home Assistant, Kin (calendar, chores, reminders), Jellyfin (films and music), Calculator, Dictionary, Google Drive (their own account), Websites.");
     expect(b.now).toContain("Mac Calendar & Reminders: not shared");
     expect(b.now).toContain("Web: no live web in chat; desk projects can look things up first");
     expect(b.now).toContain("Not on a call");

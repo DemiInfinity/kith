@@ -8,6 +8,7 @@
 
 import net from "node:net";
 import { lookup as dnsLookup } from "node:dns/promises";
+import { Agent, fetch as undiciFetch } from "undici";
 
 export type AddressClass = "public" | "lan" | "blocked";
 export type Resolver = (host: string) => Promise<string[]>;
@@ -74,7 +75,7 @@ export function lanName(host: string): boolean {
   return h === "localhost" || !h.includes(".") || /\.(local|lan|home|internal|localhost|home\.arpa)$/.test(h);
 }
 
-export type UrlCheck = { ok: true; url: URL; lan: boolean } | { ok: false; reason: string };
+export type UrlCheck = { ok: true; url: URL; lan: boolean; addrs: string[] } | { ok: false; reason: string };
 
 /**
  * May a connector reach this address? Resolves the name and checks every address it gives.
@@ -101,7 +102,7 @@ export async function checkConnectorUrl(raw: string, opts: { allowLan: boolean; 
     if (!opts.allowLan) return { ok: false, reason: "Plain http:// isn't allowed. Use https://, or tick “This is on our home network” for a server at home." };
     if (classes.includes("public")) return { ok: false, reason: "Plain http:// is only allowed to a server on your home network. Use https:// for anything on the internet." };
   }
-  return { ok: true, url: u, lan };
+  return { ok: true, url: u, lan, addrs };
 }
 
 /** Responses bigger than this are refused before they're read. */
@@ -110,15 +111,41 @@ export const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 type FetchLike = (url: string | URL, init?: RequestInit) => Promise<Response>;
 
 /**
- * A fetch for one connector: checks the address before every request, never follows a redirect,
- * and refuses responses that say they're huge.
+ * A dispatcher that only ever connects to the addresses that were just checked, so a name can't be
+ * switched to another address between the check and the connection (DNS rebinding). TLS still
+ * checks the certificate against the real server name. Kept per host + addresses, a few at a time.
+ */
+const pinned = new Map<string, Agent>();
+export function pinnedDispatcher(addrs: string[]): Agent {
+  const key = addrs.join(",");
+  let a = pinned.get(key);
+  if (!a) {
+    const list = addrs.map((address) => ({ address, family: net.isIP(address) as 4 | 6 }));
+    a = new Agent({
+      connect: {
+        lookup: ((_host: string, options: { all?: boolean }, cb: (...args: unknown[]) => void) => {
+          if (options?.all) cb(null, list);
+          else cb(null, list[0].address, list[0].family);
+        }) as never,
+      },
+    });
+    if (pinned.size >= 32) { const [k, old] = pinned.entries().next().value as [string, Agent]; pinned.delete(k); void old.close().catch(() => undefined); }
+    pinned.set(key, a);
+  }
+  return a;
+}
+
+/**
+ * A fetch for one connector: checks the address before every request, connects only to the
+ * addresses it checked, never follows a redirect, and refuses responses that say they're huge.
  */
 export function guardedFetch(opts: { allowLan: boolean; resolve?: Resolver; fetch?: FetchLike }): FetchLike {
-  const f = opts.fetch ?? fetch;
   return async (url, init) => {
     const check = await checkConnectorUrl(String(url), opts);
     if (!check.ok) throw new Error(check.reason);
-    const r = await f(url, { ...init, redirect: "manual" });
+    const r = opts.fetch
+      ? await opts.fetch(url, { ...init, redirect: "manual" })
+      : (await undiciFetch(String(url), { ...(init as object), redirect: "manual", dispatcher: pinnedDispatcher(check.addrs) } as never)) as unknown as Response;
     if (r.status >= 300 && r.status < 400) throw new Error(`The server tried to send Kith somewhere else (${r.status}); redirects aren't followed.`);
     const len = Number(r.headers.get("content-length") ?? 0);
     if (len > MAX_RESPONSE_BYTES) throw new Error("The server's answer was too big.");

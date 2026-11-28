@@ -79,7 +79,7 @@ export function stableBriefing(tools: BriefTool[], conns: Connection[], companio
   const lines: string[] = [];
   for (const area of AREAS) {
     // A parent's Home Assistant connection counts as Home too.
-    const got = take((t) => area.match(t) || (area.label === "Home" && byConn.get(t.connection)?.kind === "home-assistant"));
+    const got = take((t) => area.match(t) || (area.label === "Home" && (byConn.get(t.connection)?.kind === "home-assistant" || byConn.get(t.connection)?.preset === "home-assistant")));
     if (got.length) lines.push(`- ${area.label}: ${got.map((t) => t.name).join(", ")}. ${area.use}.`);
   }
   // The parent's other connections, one line each, in their settings order.
