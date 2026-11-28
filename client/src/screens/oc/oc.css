@@ -126,3 +126,6 @@
 .oc-hist-when { font-size: 0.75rem; font-weight: 900; color: var(--lilac-soft); }
 .oc-hist-what { font-size: 0.8125rem; color: var(--text-3); overflow-wrap: anywhere; }
 @media (max-width: 430px) { .oc-hist-list li { grid-template-columns: minmax(0, 1fr) auto; } .oc-hist-when { grid-column: 1 / -1; } }
+
+/* ── Moodboard ──────────────────────────────────────────────────────────────────────────── */
+.oc-mood-img { display: block; width: 100%; height: auto; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line-soft); background: var(--hearth); }

@@ -13,6 +13,7 @@ import { refreshCharacters } from "../lib/characters";
 import { CreditTag, Interview, YouWrote } from "./oc/Interview";
 import { SheetView } from "./oc/SheetView";
 import { History } from "./oc/History";
+import { Moodboard } from "./oc/Extras";
 import { RelationshipWeb, Timeline, WorldMap } from "./oc/World";
 import type { CreditField } from "../lib/authorship";
 
@@ -228,6 +229,7 @@ function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake }: {
           {tab === "interview" && <Interview sheet={sheet} setSheet={replaceSheet} companion={companion} onDone={() => setTab("sheet")} />}
           {tab === "sheet" && (
             <SheetView me={me} sheet={sheet} character={initial} all={all}>
+              {initial && <Moodboard character={initial} dirty={dirty} />}
               {initial && <History character={initial} dirty={dirty} onRestored={restored} />}
             </SheetView>
           )}

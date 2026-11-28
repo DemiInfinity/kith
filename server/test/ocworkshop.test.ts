@@ -14,6 +14,7 @@ import { Studio } from "../src/desk/studio.js";
 import { safeIdeas } from "../src/desk/ocInterview.js";
 import { addWorld, deleteCharacter, getCharacter, listVersions, listWorld, pinFor, pruneVersions, restoreVersion, saveCharacter, VERSIONS_KEPT } from "../src/desk/oc.js";
 import { builtinTools, type TurnEffects } from "../src/companion/tools.js";
+import { moodboardSvg, wrap } from "../src/desk/moodboard.js";
 import type { CallOpts, LLM } from "../src/llm.js";
 import type { SafetyChecker } from "../src/safety/check.js";
 import type { OutputVerdict } from "../src/safety/types.js";
@@ -55,16 +56,24 @@ beforeEach(() => {
   saveProfile(db, CompanionProfile.parse({ name: "Pip", setupDone: true }));
 });
 
+/** The desk, kept in memory: what was put on it. */
+class FakeDesk {
+  made: { kind: string; title: string; format: string; characterIds?: number[]; content: string }[] = [];
+  async create(item: FakeDesk["made"][number]) { this.made.push(item); return { id: `i${this.made.length}`, ...item, icon: "🎨", summary: "", favourite: false, characterIds: item.characterIds ?? [], version: 1, createdAt: 1, updatedAt: 1 }; }
+  async setStatus() { return undefined; }
+}
+
 async function app(llm: LLM = fakeLlm().llm) {
   const a = Fastify();
   await a.register(cookie);
   registerAuth(a, db);
   const safety = new StubSafety();
   const reporter = new MemoryReporter();
-  registerRoutes(a, { db, llm, safety, reporters: [reporter], studio: new Studio(db, llm, safety) });
+  const desk = new FakeDesk();
+  registerRoutes(a, { db, llm, safety, reporters: [reporter], studio: new Studio(db, llm, safety, desk as never) });
   const kid = { cookies: { kith_sid: createSession(db, { sub: "dev:child", role: "child", name: "Sam" }) }, headers: { "x-kith": "1" } };
   const grownUp = { cookies: { kith_sid: createSession(db, { sub: "dev:parent", role: "parent", name: "Alex" }) }, headers: { "x-kith": "1" } };
-  return { a, kid, grownUp, safety, reporter };
+  return { a, kid, grownUp, safety, reporter, desk };
 }
 
 describe("the interview's ideas", () => {
@@ -272,5 +281,47 @@ describe("version history", () => {
     const r = await a.inject({ method: "POST", url: `/api/oc/characters/${luna.id}/versions/${v.id}/restore`, ...kid, payload: {} });
     expect(r.statusCode).toBe(200);
     expect(r.json().sheet.likes).toBe("");
+  });
+});
+
+describe("the moodboard", () => {
+  const sheet = { name: "Luna", icon: "🐺", palette: ["#d9a3e0", "#22334A", "#F59646"], themeSong: "Fast drums, a whistle and a chorus that everyone shouts along to at the end", traits: ["brave", "funny"] as never, species: "wolf girl" };
+
+  it("is the same picture every time for the same sheet, and changes when the sheet does", () => {
+    const a = moodboardSvg(sheet);
+    expect(moodboardSvg({ ...sheet })).toBe(a);
+    expect(moodboardSvg({ ...sheet, palette: ["#D9A3E0", "#22334A", "#F59647"] })).not.toBe(a);
+    expect(moodboardSvg({ ...sheet, traits: ["brave"] as never })).not.toBe(a);
+    for (const word of ["Luna", "#D9A3E0", "brave", "funny", "wolf girl", "Fast drums"]) expect(a).toContain(word);
+  });
+
+  it("is only shapes and her words: no pictures, scripts, links or anything from outside", () => {
+    const evil = moodboardSvg({ ...sheet, name: "<script>alert(1)</script>", themeSong: "\" onload=\"x\" <image href='http://x'/>" });
+    expect(evil).not.toMatch(/<\s*(script|image|img|foreignObject|use|a)\b/i);
+    expect(evil).not.toMatch(/\b(href|src)\s*=/i);
+    expect(evil).not.toMatch(/\son[a-z]+\s*=/i);
+    expect(evil).toContain("&lt;script&gt;");
+    expect(moodboardSvg({ name: "Kit", icon: "", palette: [], themeSong: "" })).toContain("#D9A3E0"); // Kith's colours when there's no palette
+  });
+
+  it("wraps the theme-song line", () => {
+    expect(wrap("one two three four five", 9, 2)).toEqual(["one two", "three…"]);
+    expect(wrap("short", 10, 2)).toEqual(["short"]);
+  });
+
+  it("the family can see it; the child puts it on the desk with the character's id", async () => {
+    const { a, kid, grownUp, desk } = await app();
+    const luna = make("Luna", { palette: ["#D9A3E0"], themeSong: "a whistle" });
+    expect((await a.inject({ url: `/api/oc/characters/${luna.id}/moodboard.svg` })).statusCode).toBe(401);
+    const img = await a.inject({ url: `/api/oc/characters/${luna.id}/moodboard.svg`, ...grownUp });
+    expect(img.statusCode).toBe(200);
+    expect(img.headers["content-type"]).toContain("image/svg+xml");
+    expect(img.body).toBe(moodboardSvg(getCharacter(db, luna.id)!.sheet));
+    expect((await a.inject({ method: "POST", url: `/api/oc/characters/${luna.id}/moodboard`, ...grownUp, payload: {} })).statusCode).toBe(403);
+    const r = await a.inject({ method: "POST", url: `/api/oc/characters/${luna.id}/moodboard`, ...kid, payload: {} });
+    expect(r.statusCode).toBe(200);
+    expect(desk.made[0]).toMatchObject({ kind: "moodboard", format: "svg", characterIds: [luna.id], title: "Luna’s moodboard" });
+    expect(desk.made[0].content).toBe(img.body);
+    expect((await a.inject({ method: "POST", url: "/api/oc/characters/999/moodboard", ...kid, payload: {} })).statusCode).toBe(404);
   });
 });

@@ -8,7 +8,10 @@ import { config } from "./config.js";
 import { childName, requireRole } from "./auth.js";
 import { callJson, OfflineError } from "./llm.js";
 import { isWorry, reportOutsideChat, screenInput, sendOutsideReport, withRuleWorries } from "./reporting/outside.js";
-import { getCharacter, listVersions, restoreVersion, updateWorld } from "./desk/oc.js";
+import { getCharacter, listVersions, restoreVersion, sheetProblems, updateWorld } from "./desk/oc.js";
+import { moodboardSvg, moodboardWords } from "./desk/moodboard.js";
+import { DeskError } from "./desk/deskClient.js";
+import { checkOutputRules } from "./safety/rules.js";
 import { IDEAS_SCHEMA, IDEAS_SYSTEM, IdeasBody, ideasInput, ideasPrompt, QUESTIONS, safeIdeas } from "./desk/ocInterview.js";
 import { z } from "zod";
 import type { AppDeps } from "./routes.js";
@@ -86,6 +89,31 @@ export function registerOc(app: FastifyInstance, d: AppDeps) {
     const r = restoreVersion(db, cid(req), Number((req.params as { vid: string }).vid));
     if (r.ok) return r.character;
     return reply.code("missing" in r ? 404 : 422).send({ error: `Not put back: ${r.problems.join("; ")}` });
+  });
+
+  // ── The moodboard: an SVG drawn from the sheet, the same every time, kept on the desk ─────
+  app.get("/api/oc/characters/:id/moodboard.svg", { preHandler: either }, async (req, reply) => {
+    const c = getCharacter(db, cid(req));
+    if (!c) return reply.code(404).send({ error: "not found" });
+    return reply.header("Content-Type", "image/svg+xml; charset=utf-8").header("X-Content-Type-Options", "nosniff")
+      .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox").header("Cache-Control", "private, no-cache")
+      .send(moodboardSvg(c.sheet));
+  });
+  app.post("/api/oc/characters/:id/moodboard", { preHandler: child, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const c = getCharacter(db, cid(req));
+    if (!c) return reply.code(404).send({ error: "not found" });
+    // Her words were checked when the sheet was saved; the fixed output rules read them again, as for anything on the desk.
+    if (checkOutputRules(moodboardWords(c.sheet)).length || sheetProblems(c.sheet).length) return reply.code(422).send({ error: "That moodboard can't go on the desk." });
+    try {
+      const item = await studio.desk.create({
+        kind: "moodboard", title: `${c.sheet.name.slice(0, 60)}’s moodboard`, icon: "🎨", format: "svg",
+        summary: "palette, traits and theme song", characterIds: [c.id], content: moodboardSvg(c.sheet),
+      });
+      return item;
+    } catch (err) {
+      if (err instanceof DeskError) return reply.code(err.problems.length ? 422 : 503).send({ error: err.problems.length ? `The desk didn't keep it: it ${err.problems.join(", ")}.` : err.message });
+      throw err;
+    }
   });
 
   // ── The world: places on the map, events on the timeline (adding and deleting are in routes.ts) ──
