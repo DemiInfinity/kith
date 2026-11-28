@@ -28,6 +28,27 @@ thread_local! {
     /// Drawn Markdown per message id, so a long chat isn't re-parsed on every change.
     static ROWS: RefCell<HashMap<i64, ModelRc<MdRow>>> = RefCell::new(HashMap::new());
     static TITLES: RefCell<HashMap<i64, String>> = RefCell::new(HashMap::new());
+    /// The main chat opened for something (Study's "Ask Pip"): mode, its ctx, and the label.
+    static CONTEXT: RefCell<Option<(String, serde_json::Value, String)>> = const { RefCell::new(None) };
+}
+
+/// Another area opens a side chat (Languages' practice chats).
+pub fn open_thread(ui: &AppWindow, ctx: &Ctx, id: i64, title: &str) {
+    TITLES.with(|m| m.borrow_mut().insert(id, title.to_string()));
+    CONTEXT.with(|c| *c.borrow_mut() = None);
+    ui.global::<ChatStore>().set_show_threads(true);
+    crate::features::shell::navigate(ui, ctx, "chat");
+    pick(ui, ctx, id);
+    refresh_threads(ctx);
+}
+
+/// Another area opens the main chat set up for it (Study: mode "study", ctx {subjectId, coursework}).
+/// The label is the chat's title until she picks another chat.
+pub fn open_with_context(ui: &AppWindow, ctx: &Ctx, mode: &str, extra: serde_json::Value, label: &str) {
+    crate::features::shell::navigate(ui, ctx, "chat");
+    pick(ui, ctx, MAIN_THREAD);
+    CONTEXT.with(|c| *c.borrow_mut() = Some((mode.to_string(), extra, label.to_string())));
+    render(ui);
 }
 
 fn apply(a: ChatAction) {
@@ -63,7 +84,8 @@ pub fn render(ui: &AppWindow) {
         cs.set_busy(s.busy());
         cs.set_error(s.error.clone().unwrap_or_default().into());
         cs.set_thread(s.thread as i32);
-        let title = if s.thread == MAIN_THREAD { "Chat".to_string() } else { TITLES.with(|t| t.borrow().get(&s.thread).cloned()).unwrap_or_else(|| "Side chat".into()) };
+        let context = CONTEXT.with(|c| c.borrow().as_ref().map(|c| c.2.clone()));
+        let title = if s.thread == MAIN_THREAD { context.unwrap_or_else(|| "Chat".to_string()) } else { TITLES.with(|t| t.borrow().get(&s.thread).cloned()).unwrap_or_else(|| "Side chat".into()) };
         cs.set_thread_title(title.into());
     });
     cs.set_scroll_tick(cs.get_scroll_tick() + 1);
@@ -102,6 +124,7 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
     });
     let c = ctx.clone();
     cs.on_pick_thread(move |id| {
+        CONTEXT.with(|c| *c.borrow_mut() = None);
         if let Some(ui) = c.ui.upgrade() {
             pick(&ui, &c, id as i64);
         }
@@ -205,7 +228,8 @@ fn send(ui: &AppWindow, ctx: &Ctx, typed: String) {
     crate::features::shell::set_mood(ui, Mood::Thinking);
     render(ui);
     let thread = STATE.with(|s| s.borrow().thread);
-    let req = api::chat::Send { text, thread, ..Default::default() };
+    let (mode, mode_ctx) = CONTEXT.with(|c| c.borrow().as_ref().filter(|_| thread == MAIN_THREAD).map(|c| (Some(c.0.clone()), Some(c.1.clone()))).unwrap_or_default());
+    let req = api::chat::Send { text, thread, mode, ctx: mode_ctx, ..Default::default() };
     ctx.api(move |c| api::chat::send(c, &req), move |ui, _ctx, r| {
         match r {
             Ok(turn) => {
