@@ -192,48 +192,8 @@ export function HelpSheet({ open, onClose, parentLabel, helplines, canMessage = 
   );
 }
 
-// ── Markdown (tiny, safe: builds React elements, never HTML strings) ────────────────────────
-
-function inline(s: string, key: string): ReactNode[] {
-  const out: ReactNode[] = [];
-  const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|(?<![\w])_[^_]+_(?![\w]))/g;
-  let last = 0, m: RegExpExecArray | null, i = 0;
-  while ((m = re.exec(s))) {
-    if (m.index > last) out.push(s.slice(last, m.index));
-    const t = m[0];
-    out.push(
-      t.startsWith("`") ? <code key={`${key}-${i++}`} style={{ fontSize: "0.9em", background: "rgba(217,163,224,0.15)", padding: "1px 5px", borderRadius: 5 }}>{t.slice(1, -1)}</code>
-        : t.startsWith("**") ? <b key={`${key}-${i++}`}>{t.slice(2, -2)}</b> : <i key={`${key}-${i++}`}>{t.slice(1, -1)}</i>,
-    );
-    last = m.index + t.length;
-  }
-  if (last < s.length) out.push(s.slice(last));
-  return out;
-}
-
-export function Markdown({ text }: { text: string }) {
-  const blocks = text.replace(/\r/g, "").split(/\n{2,}/);
-  return (
-    <div className="md">
-      {blocks.map((b, i) => {
-        const k = `b${i}`;
-        const h = /^(#{1,3})\s+(.*)$/.exec(b);
-        if (h) {
-          const Tag = (`h${h[1].length}` as "h1" | "h2" | "h3");
-          return <Tag key={k}>{inline(h[2], k)}</Tag>;
-        }
-        if (/^>\s?/.test(b)) {
-          return <blockquote key={k} style={{ margin: "0 0 0.8em", padding: "6px 12px", borderLeft: "3px solid var(--lilac)", color: "var(--text-3)" }}>{inline(b.replace(/^>\s?/gm, ""), k)}</blockquote>;
-        }
-        if (/^\s*([-*]|\d+\.)\s+/.test(b)) {
-          const items = b.split("\n").filter(Boolean).map((l) => l.replace(/^\s*([-*]|\d+\.)\s+/, ""));
-          return <ul key={k}>{items.map((it, j) => <li key={j}>{inline(it, `${k}-${j}`)}</li>)}</ul>;
-        }
-        return <p key={k}>{b.split("\n").flatMap((line, j) => (j ? [<br key={`br${j}`} />, ...inline(line, `${k}-${j}`)] : inline(line, `${k}-${j}`)))}</p>;
-      })}
-    </div>
-  );
-}
+// Markdown lives in its own file (the parser in lib/markdown is shared with any future native app).
+export { Markdown } from "./Markdown";
 
 export function Toggle({ label, checked, onChange }: { label: React.ReactNode; checked: boolean; onChange: (v: boolean) => void }) {
   return (

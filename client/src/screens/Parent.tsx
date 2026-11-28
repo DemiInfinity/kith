@@ -2,7 +2,7 @@ import { Icon, IL, type IconName } from "../components/Icons";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api, type Helpline, type Me, type Profile, type Transparency } from "../api";
 import { CompanionPic } from "../components/CompanionPic";
-import { clock, dayLabel, Toggle, when } from "../components/bits";
+import { clock, dayLabel, Markdown, Toggle, when } from "../components/bits";
 import { disablePush, enablePush, pushStatus } from "../lib/push";
 import { ParentSkills } from "./ParentSkills";
 import { usePoll } from "../lib/poll";
@@ -243,7 +243,7 @@ function TestChat({ name, ready, onNeedKey }: { name: string; ready: boolean; on
           )}
           {msgs.map((m, i) => (
             <div key={i} className={`ptest-msg ${m.role === "parent" ? "me" : ""}`}>
-              <div className="ptest-bubble">{m.text}</div>
+              <div className="ptest-bubble"><Markdown text={m.text} className="chatmd" /></div>
               {m.meta && <span className="ptest-meta">{m.meta}</span>}
             </div>
           ))}

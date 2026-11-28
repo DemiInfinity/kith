@@ -385,6 +385,47 @@ html.miniwin, html.miniwin body, html.miniwin #root { height: 100%; margin: 0; o
 .md h1, .md h2, .md h3 { margin: 0.6em 0 0.3em; }
 .md p { margin: 0 0 0.8em; }
 .md { padding: 22px; max-width: 680px; margin: 0 auto; font-size: 1rem; line-height: 1.6; }
+.md h4, .md h5, .md h6 { margin: 0.6em 0 0.3em; font-size: 1rem; }
+.md h6 { color: var(--text-3); }
+.md > :last-child { margin-bottom: 0; }
+.md ul, .md ol { margin: 0 0 0.8em; padding-left: 1.4em; }
+.md li > ul, .md li > ol { margin: 0.15em 0 0.2em; }
+.md li > p { margin: 0 0 0.4em; }
+.md li::marker { color: var(--lilac-soft); }
+.md li.mdtask { list-style: none; margin-left: -1.3em; }
+.md li.mdtask > input { width: 1em; height: 1em; margin: 0 0.4em 0 0; vertical-align: -0.12em; accent-color: var(--lilac); }
+.md blockquote { margin: 0 0 0.8em; padding: 4px 12px; border-left: 3px solid var(--lilac); color: var(--text-3); }
+.md blockquote > :last-child { margin-bottom: 0; }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 0.9em 0; }
+.md del { opacity: 0.75; }
+.md a { color: var(--lilac-soft); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.md .mdhost { font-size: 0.8em; color: var(--muted); text-decoration: none; display: inline-block; }
+.md .mdcode { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.875em; background: rgba(217,163,224,0.15); padding: 1px 5px; border-radius: 5px; }
+.md .mdpre { margin: 0 0 0.8em; border-radius: 12px; background: var(--hearth-deep); border: 1px solid var(--line); overflow: hidden; }
+.md .mdpre-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px 4px 12px; background: var(--card-hi); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.75rem; color: var(--lilac-soft); min-height: 30px; }
+.md .mdcopy { min-height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text-2); font: inherit; font-weight: 800; cursor: pointer; }
+.md .mdcopy:hover { border-color: var(--lilac); }
+.md .mdpre pre { margin: 0; padding: 10px 12px; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8125rem; line-height: 1.5; color: var(--text-2); white-space: pre; tab-size: 4; }
+.md .mdtable { margin: 0 0 0.8em; overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: 0.9em; }
+.md th, .md td { padding: 5px 10px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.md th { background: var(--card-hi); color: var(--lilac-soft); font-weight: 800; }
+.md tbody tr:nth-child(even) td { background: rgba(217,163,224,0.05); }
+/* In chat bubbles: no page padding, smaller headings, room for a wide code block or table to scroll. */
+.md.chatmd { padding: 0; max-width: none; margin: 0; font-size: inherit; line-height: inherit; white-space: normal; min-width: 0; }
+.md.chatmd p { margin: 0 0 0.55em; white-space: pre-wrap; }
+.md.chatmd > :last-child, .md.chatmd li > :last-child { margin-bottom: 0; }
+.md.chatmd h1 { font-size: 1.25rem; } .md.chatmd h2 { font-size: 1.125rem; } .md.chatmd h3 { font-size: 1.0312rem; }
+.md.chatmd h1, .md.chatmd h2, .md.chatmd h3, .md.chatmd h4, .md.chatmd h5, .md.chatmd h6 { margin: 0.4em 0 0.25em; line-height: 1.3; }
+.md.chatmd > :first-child { margin-top: 0; }
+/* The child's own bubble is lilac with dark ink: keep links, code and lines readable on it. */
+.msg.me .md, .ptest-msg.me .md { --line: rgba(42,29,58,0.35); }
+.msg.me .md a, .ptest-msg.me .md a { color: var(--ink); }
+.msg.me .md .mdhost, .ptest-msg.me .md .mdhost, .msg.me .md blockquote, .ptest-msg.me .md blockquote, .msg.me .md h6, .ptest-msg.me .md h6 { color: rgba(42,29,58,0.75); }
+.msg.me .md blockquote, .ptest-msg.me .md blockquote { border-left-color: var(--ink); }
+.msg.me .md li::marker, .ptest-msg.me .md li::marker { color: var(--ink); }
+.msg.me .md .mdcode, .ptest-msg.me .md .mdcode { background: rgba(42,29,58,0.12); }
+.msg.me .md th, .ptest-msg.me .md th { background: rgba(42,29,58,0.1); color: var(--ink); }
 
 /* ── Memory, lists ────────────────────────────────────────────────────────────────────── */
 .memrow { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 6px 0 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
