@@ -47,7 +47,7 @@ export class DeskClient {
   favourite(id: string, favourite: boolean) { return this.req<ItemMeta>("PUT", `/items/${encodeURIComponent(id)}/favourite`, { favourite }); }
   remove(id: string) { return this.req<{ ok: boolean }>("DELETE", `/items/${encodeURIComponent(id)}`); }
   browse(url: string, why: string, jobId: number | null, rules: DeskRules) {
-    return this.req<{ url: string; title: string; text: string }>("POST", "/browse", { url, why, jobId, rules }, 45_000);
+    return this.req<{ url: string; title: string; text: string; links?: { url: string; text: string }[] }>("POST", "/browse", { url, why, jobId, rules }, 45_000);
   }
   takeOver(who: string, rules: DeskRules, url?: string, name?: string) {
     return this.req<LiveView>("POST", "/browser/takeover", { who, rules, url, name }, 45_000);

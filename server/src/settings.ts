@@ -90,6 +90,16 @@ export const BrowserSettings = z.object({
   // "bing" (SafeSearch strict) and "wikipedia" need no key. "brave" uses the Brave Search API with
   // SafeSearch strict (KITH_BRAVE_API_KEY). "duckduckgo" often answers servers with a robot check.
   search: z.enum(["bing", "duckduckgo", "wikipedia", "brave"]).default("bing"),
+  // The companion looking things up on the web during a chat (not just for desk tasks). Off until
+  // the parent switches it on. It always follows the rules above. "auto": with "Only the favourite
+  // sites", Claude's own web search and fetch, limited to those sites; otherwise (and always with
+  // "kith") Kith's own search, with every page read by the desk browser through the proxy and
+  // safety-checked before the companion sees it. At most `maxPerTurn` searches and pages a reply.
+  chat: z.object({
+    enabled: z.boolean().default(false),
+    engine: z.enum(["auto", "kith"]).default("auto"),
+    maxPerTurn: z.number().int().min(1).max(10).default(3),
+  }).default({ enabled: false, engine: "auto", maxPerTurn: 3 }),
 });
 export type BrowserSettings = z.infer<typeof BrowserSettings>;
 

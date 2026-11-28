@@ -39,6 +39,8 @@ import { logActivity } from "../desk/activity.js";
 import { get as dbGet } from "../db.js";
 import { boardTools } from "./boardTools.js";
 import { homeTools } from "./homeTools.js";
+import { claudeWebTools, webNote, webPlan, WebTurn } from "./webTools.js";
+import { WEB_RULES } from "../desk/browse.js";
 export type { Mode } from "./modes.js";
 export type Mood = "happy" | "thinking" | "sleepy" | "resting" | "concerned";
 
@@ -198,8 +200,10 @@ export async function takeTurn(deps: Deps, given: { text: string; mode: Mode; ct
   // A call only ends from a voice call, and never on a turn that raised a worry (belt and braces:
   // the tool already refuses then).
   const endCall = input.mode === "talk" && !!effects.endCall && !report;
-  const meta = report || madeChars.length || changes.length || endCall
-    ? { ...(report ? { report } : {}), ...(madeChars.length ? { characters: madeChars } : {}), ...(changes.length ? { changes } : {}), ...(endCall ? { endCall: true } : {}) }
+  // Web pages the reply drew on (already checked against the family's rules, titles checked).
+  const sources = effects.sources ?? [];
+  const meta = report || madeChars.length || changes.length || endCall || sources.length
+    ? { ...(report ? { report } : {}), ...(madeChars.length ? { characters: madeChars } : {}), ...(changes.length ? { changes } : {}), ...(endCall ? { endCall: true } : {}), ...(sources.length ? { sources } : {}) }
     : undefined;
   const reply = store(db, "companion", replyText, input.mode, meta, thread);
   energy = energyNow(db);
@@ -278,6 +282,9 @@ async function generateReply(
       },
     });
   }
+  // The web, if the parent switched it on for chat: Full power only, the family's rules, a cap per reply.
+  const web = new WebTurn(db, webPlan(settings.browser, model === config.anthropic.fullModel ? "full" : "low"), fx.untrusted);
+  tools.push(...web.kithTools(deps.studio.browser));
   const commanded = skillForCommand(db, a.clean);
   const toolMap = new Map(tools.map((t) => [t.name, t]));
 
@@ -308,6 +315,8 @@ async function generateReply(
         threadNote(db, a.thread),
         skillsNote(db),
         UNTRUSTED_RULES,
+        webNote(web.plan, web.max),
+        web.plan.kind === "off" ? "" : WEB_RULES,
         cal ? `<untrusted_calendar source="their Mac">\n${calendarNote(db).replace(/<\/?untrusted_[a-z_]*[^>]*>/gi, "")}\n</untrusted_calendar>` : "",
         musicNote(a.music),
         "Older conversations are archived. Your summary covers the gist; only if they ask you to remember something specific from before that isn't in it, use recall_history to look it up (don't use it otherwise).",
@@ -350,24 +359,52 @@ async function generateReply(
     model,
     max_tokens: 8000,
     system,
-    tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema })),
     output_config: { effort: "low" },
   };
+  // Claude's own web tools (safe-list mode) sit after Kith's, with the uses left this reply. They
+  // stay the same for a whole attempt (a paused or mixed turn must be continued with the same tools).
+  const toolParams = (): Anthropic.ToolUnion[] => [
+    ...tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema })),
+    ...(web.plan.kind === "claude" ? claudeWebTools(web.plan, web.left(), config.timezone) : []),
+  ];
 
   const checkOpts = { lang: a.mode === "language" ? a.ctx.lang : undefined };
   try {
   for (let attempt = 0; attempt < 2; attempt++) {
     // A redo starts clean: whatever the stopped draft's tools staged is dropped.
     discardStaged(fx);
+    web.startAttempt();
+    let attemptTools = toolParams();
     // Operator notes go in as a mid-conversation system message after their latest message.
     const convo: Anthropic.MessageParam[] = notes.length
       ? [...messages, { role: "system", content: notes.join("\n") } as unknown as Anthropic.MessageParam]
       : [...messages];
     let text = "";
     for (let step = 0; step < 6; step++) {
-      const msg = await llm.call({ bucket: "chat", kind: a.mode, params: { ...base, messages: convo } as never });
+      let msg: Anthropic.Message;
+      try {
+        msg = await llm.call({ bucket: "chat", kind: a.mode, params: { ...base, tools: attemptTools, messages: convo } as never });
+      } catch (err) {
+        // The API turned Claude's web tools down (e.g. web search is off for the organisation, or a
+        // domain the Console blocks): carry on with Kith's own web tools instead, once.
+        if (web.plan.kind === "claude" && step === 0 && (err as { status?: number }).status === 400) {
+          console.warn("[chat] Claude's web tools were refused; using Kith's own:", (err as Error).message.slice(0, 160));
+          web.plan = { kind: "kith", max: web.plan.max };
+          for (const t of web.kithTools(deps.studio.browser)) { tools.push(t); toolMap.set(t.name, t); }
+          attemptTools = toolParams();
+          step--;
+          continue;
+        }
+        throw err;
+      }
+      web.fromResponse(msg);
       if (msg.stop_reason === "refusal") { text = ""; break; }
       text = textOf(msg);
+      // A long web search can pause the turn: it's sent back as it is, and Claude carries on.
+      if (msg.stop_reason === "pause_turn") {
+        convo.push({ role: "assistant", content: msg.content as Anthropic.ContentBlockParam[] });
+        continue;
+      }
       if (msg.stop_reason !== "tool_use") break;
       convo.push({ role: "assistant", content: msg.content as Anthropic.ContentBlockParam[] });
       const results: Anthropic.ToolResultBlockParam[] = [];
@@ -394,6 +431,8 @@ async function generateReply(
     const check = await safety.checkOutput(text, a.clean, "chat", checkOpts);
     if (check.ok) {
       await commitStaged(safety, fx, a.clean, checkOpts);
+      // The pages it used, shown under the reply (they open in Pip's browser, under the same rules).
+      if (web.sources.length) fx.sources = await web.shown(deps.studio.browser).catch(() => []);
       return text;
     }
     console.warn("[chat] reply held back by the safety check:", check.categories.join(","), check.reason);

@@ -16,7 +16,7 @@ const DeskComputer = lazy(() => import("./DeskComputer").then((m) => ({ default:
 interface Budgets { weeklyUsd: number; deskSharePercent: number; windowUsd: number; windowHours: number; rolloverCapUsd: number; hardStopUsd: number; lowPowerAtPercent: number; weekResetDay: number }
 interface Connection { id: string; kind: "home-assistant" | "kin" | "jellyfin" | "calculator" | "dictionary" | "web" | "mcp" | "google-drive"; name: string; enabled: boolean; level: "look" | "act"; url: string; tokenEnv: string; allowedTools: string[]; entities: string[]; sites: string[]; account: string; features?: { edit: boolean; calendar: boolean; tasks: boolean } }
 type Category = "adult" | "gambling" | "dating" | "social" | "harm" | "proxies";
-interface BrowserSettings { enabled: boolean; mode: "blocklist" | "safelist"; sites: string[]; assetHosts: string[]; blocked: string[]; categories: Category[]; blockLists: string[]; search: "bing" | "duckduckgo" | "wikipedia" | "brave" }
+interface BrowserSettings { enabled: boolean; mode: "blocklist" | "safelist"; sites: string[]; assetHosts: string[]; blocked: string[]; categories: Category[]; blockLists: string[]; search: "bing" | "duckduckgo" | "wikipedia" | "brave"; chat: { enabled: boolean; engine: "auto" | "kith"; maxPerTurn: number } }
 const CATEGORIES: [Category, string][] = [
   ["adult", "Adult and explicit"], ["gambling", "Gambling"], ["dating", "Dating"], ["social", "Social media and stranger chat"],
   ["harm", "Weapons, drugs, gore and self-harm"], ["proxies", "Proxies, VPNs and ways around filters"],
@@ -725,6 +725,19 @@ function SettingsForm({ initial, onSaved, onDirty, section = "settings", compani
             <option value="brave">Brave Search, SafeSearch strict (needs KITH_BRAVE_API_KEY)</option>
             <option value="wikipedia">Wikipedia’s own search only</option>
           </select></label>
+        <b style={{ marginTop: 8 }}>Looking things up in chat</b>
+        <span className="small">Lets {companion} search the web and read pages to answer a question in chat, not just for desk tasks. It’s off until you switch it on. It always follows the rules above, only on Full power, with at most the number below of searches, and of pages, for each reply. Every search and page is logged under Overview, the reply gets the usual safety check, and the pages it used are shown under the reply (they open in the desk’s browser, not the device’s). With “Only the favourite sites”, Claude’s own web search is used, limited to those sites (about 1p a search, plus what it reads). Otherwise {companion} uses the search above, and every page is read by the desk browser through the proxy and safety-checked before {companion} sees it.</span>
+        <Toggle label="Look things up in chat" checked={s.browser.chat.enabled} onChange={(v) => setWeb({ chat: { ...s.browser.chat, enabled: v } })} />
+        {s.browser.chat.enabled && <>
+          <label className="field">How
+            <select className="select" value={s.browser.chat.engine} onChange={(e) => setWeb({ chat: { ...s.browser.chat, engine: e.target.value as BrowserSettings["chat"]["engine"] } })}>
+              <option value="auto">Best for the mode (Claude’s web search with “Only the favourite sites”)</option>
+              <option value="kith">Always through the desk browser (every page checked before {companion} reads it)</option>
+            </select></label>
+          <label className="field">Searches and pages for each reply (1 to 10)
+            <input className="input" type="number" min={1} max={10} value={s.browser.chat.maxPerTurn}
+              onChange={(e) => setWeb({ chat: { ...s.browser.chat, maxPerTurn: Math.max(1, Math.min(10, Math.round(Number(e.target.value) || 1))) } })} /></label>
+        </>}
       </section>
 
       <SessionsCard child={childName} />

@@ -249,8 +249,11 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
   app.post("/api/desk/browser/takeover", { preHandler: either }, async (req, reply) => {
     const b = loadParentSettings(db).browser;
     if (!b.enabled) return reply.code(409).send({ error: "Browsing is switched off." });
+    // A page to open straight away (a source under a chat reply): only one the family's rules allow.
+    const url = z.object({ url: z.string().max(500).optional() }).catch({}).parse(req.body ?? {}).url;
+    if (url && !studio.browser.allowed(url, b)) return reply.code(422).send({ error: b.mode === "safelist" ? "That page isn't on the family's safe list." : "That site is blocked." });
     try {
-      const l = await safeLive(await studio.desk.takeOver(who(req.user!.role), studio.browser.deskRules(b), undefined, loadProfile(db).name));
+      const l = await safeLive(await studio.desk.takeOver(who(req.user!.role), studio.browser.deskRules(b), url, loadProfile(db).name));
       logVisit(l.url, l.title, req.user!.role);
       return { ...l, takenOverBy: who(req.user!.role) };
     } catch (err) {
