@@ -1,7 +1,7 @@
 // What a 3D Pip (or one of her characters) looks like, as plain data. The server checks the same
 // lists (server/src/pip/look.ts): anything not on them is refused, so keep the two in step.
 
-import { type Decal, normaliseDecal } from "./decal";
+import { type Decal, normaliseDecal } from "./decalData";
 
 export const KINDS = ["blob", "chibi"] as const;
 

@@ -5,10 +5,11 @@
 // For other screens (the OC workshop, the scene composer):
 //   renderThumb(look, px)        → PNG data URL of the head and shoulders, or null without WebGL
 //   renderTurnaround(look, px)   → [front, three-quarter, side, back] canvases, or null without WebGL
-//   lookForCharacter(character)  → its saved 3D look, or a new one from its description (saved on it)
+//   lookForCharacter(character)  → its saved 3D look, or a new one from its description (saved on it):
+//                                  in characterLook.ts (only the scene composer needs it so far)
 //   ensureThumb(character)       → its thumbnail, made and saved once if it has none
 
-import { api, type Character, type Described } from "../api";
+import { api, type Character } from "../api";
 import { loadEngine } from "./Stage";
 import { normaliseLook, NEW_CHARACTER, type Look } from "./look";
 import type { PipStage } from "./engine";
@@ -69,27 +70,4 @@ export async function ensureThumb(c: Character): Promise<string | null> {
     await api(`/api/oc/characters/${c.id}`, { method: "PUT", body: { thumb } });
   } catch { /* shown this time; tried again next visit */ }
   return thumb;
-}
-
-/**
- * A character's 3D look: the saved one, or (when it has none) one made from the words on its
- * sheet with the same maker parts ("Describe", checked like everywhere else), saved on the
- * character with a thumbnail so it looks the same everywhere from now on.
- */
-export async function lookForCharacter(c: Character): Promise<Look> {
-  if (c.sheet.model) return normaliseLook(c.sheet.model);
-  const base: Look = { ...NEW_CHARACTER, name: c.sheet.name.slice(0, 20) };
-  let look = base;
-  const words = [c.sheet.look, c.sheet.species].filter(Boolean).join(", ").trim();
-  if (words) {
-    try {
-      const r = await api<Described>("/api/pip/describe", { body: { text: words.slice(0, 600), for: "oc", base } });
-      if (!r.refused) look = normaliseLook({ ...r.look, name: base.name });
-    } catch { /* the plain new-character look */ }
-  }
-  try {
-    const thumb = c.sheet.thumb ? undefined : await renderThumb(look);
-    await api(`/api/oc/characters/${c.id}`, { method: "PUT", body: { model: look, ...(thumb ? { thumb } : {}) } });
-  } catch { /* shown this time; made again next visit */ }
-  return look;
 }

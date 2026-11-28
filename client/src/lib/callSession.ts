@@ -12,7 +12,6 @@ import { audioContextFromTap, joinPcm, MicStream, playWithMouth } from "./audio"
 import { savedCallMode, saveCallMode, type CallMode, type CallPhase, type Ear } from "./call";
 import { playHangUp } from "./sounds";
 import { prepareMacVoice, speakOnMac } from "./macVoice";
-import { isGesture, reactionTimeline } from "../pip3d/reactions";
 import type { Viseme } from "./visemes";
 import { musicForTurn } from "./music";
 import { HANDS_FREE, TAP_TO_TALK, Vad, type VadEvent } from "./vad";
@@ -340,6 +339,8 @@ export class CallSession {
       const timers: ReturnType<typeof setTimeout>[] = [];
       play.signal.addEventListener("abort", () => timers.forEach(clearTimeout), { once: true });
       sig.addEventListener("abort", () => timers.forEach(clearTimeout), { once: true });
+      // the reactions: loaded with the first reply (they stay out of the main bundle)
+      const { isGesture, reactionTimeline } = await import("../pip3d/reactions");
       const moving = () => [...this.stages].filter(([, still]) => !still).map(([s]) => s);
       let gestured = false;
       const reactTo = (text: string) => (secs: number) => {

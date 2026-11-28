@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bandEnergy, bytesToPower, classifyViseme, parseTimeline, shapeFromOpen, VISEMES, visemeAt, VisemeSmoother } from "../src/lib/visemes";
-import { wavTimeline } from "../src/lib/audio";
+import { bandEnergy, bytesToPower, classifyViseme, parseTimeline, shapeFromOpen, VISEMES, visemeAt, VisemeSmoother, wavTimeline } from "../src/lib/visemes";
 
 const BIN = 24000 / 1024; // the analyser's bin width for 24 kHz audio and a 1024-point FFT
 /** A spectrum with peaks (Hz, strength), on a little floor of noise. */

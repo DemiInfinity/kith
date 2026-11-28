@@ -9,7 +9,7 @@ import { api, type Character, type Me } from "../api";
 import { loadEngine, prefersStill } from "../pip3d/Stage";
 import type { Actor, StageWithActors, ViewAngle } from "../pip3d/engine";
 import { DEFAULT_LOOK, MOOD_NAMES, normaliseLook, type Look } from "../pip3d/look";
-import { lookForCharacter } from "../pip3d/thumbs";
+import { lookForCharacter } from "../pip3d/characterLook";
 import { fileName, savePng } from "../pip3d/Maker";
 import {
   ANGLES, BACKDROPS, type Backdrop, type Bubble, bubblesSvg, drawBackdrop, type Facing, FACINGS, layoutBubbles, MAX_ACTORS, panelPicture, panelPng, placeBubble,

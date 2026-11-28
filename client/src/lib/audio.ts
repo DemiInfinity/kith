@@ -1,7 +1,7 @@
 // Voice in and out for calls. The microphone audio is held in memory, turned into 16 kHz mono
 // PCM and sent to the home server for speech-to-text. Nothing is recorded or saved.
 
-import { bytesToPower, classifyViseme, parseTimeline, type Viseme, type VisemeTimeline, visemeAt, VisemeSmoother } from "./visemes";
+import type { Viseme } from "./visemes";
 
 /** An AudioContext made (and resumed) inside a tap, which iOS Safari needs before it plays or records.
  *  Calls make one when the mic is first tapped (or on opening the call, if the browser allows it
@@ -121,26 +121,6 @@ export function pcmWav(ctx: BaseAudioContext, bytes: ArrayBuffer): AudioBuffer |
 }
 
 /**
- * The mouth shapes
- the Mac voice put in its WAV (a "kvis" chunk: "ms:shape;…", made from the
- * phonemes in kokoro.rs), or null when there are none.
- */
-export function wavTimeline(bytes: ArrayBuffer): VisemeTimeline | null {
-  try {
-    const v = new DataView(bytes);
-    const tag = (o: number) => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
-    if (bytes.byteLength < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return null;
-    let off = 12;
-    while (off + 8 <= bytes.byteLength) {
-      const id = tag(off), size = v.getUint32(off + 4, true), body = off + 8;
-      if (id === "kvis") return parseTimeline(new TextDecoder().decode(new Uint8Array(bytes, body, Math.min(size, bytes.byteLength - body))));
-      off = body + size + (size % 2);
-    }
-    return null;
-  } catch { return null; }
-}
-
-/**
  * Plays a WAV and reports how open the mouth is and its shape (a viseme), frame by frame, so the
  * avatar's mouth can follow. `onStart` hears the audio's length (seconds) as it starts.
  */
@@ -165,8 +145,10 @@ export async function playWithMouth(wav: Blob, onMouth: (open: number, shape?: V
     const binHz = ctx.sampleRate / analyser.fftSize;
     // The Mac voice sends its own timeline of shapes (from the phonemes); otherwise they're guessed
     // from the spectrum, frame by frame.
-    const timeline = wavTimeline(bytes);
-    const hold = new VisemeSmoother();
+    // the shapes: loaded with the first voice (they stay out of the main bundle)
+    const V = await import("./visemes");
+    const timeline = V.wavTimeline(bytes);
+    const hold = new V.VisemeSmoother();
     let smooth = 0;
     let raf = 0;
     let startAt = 0;
@@ -179,8 +161,8 @@ export async function playWithMouth(wav: Blob, onMouth: (open: number, shape?: V
       smooth = smooth * 0.55 + target * 0.45;
       const open = smooth < 0.05 ? 0 : smooth;
       let shape: Viseme;
-      if (timeline?.length) shape = visemeAt(timeline, ctx.currentTime - startAt - (ctx.outputLatency || 0));
-      else { analyser.getByteFrequencyData(spec); shape = classifyViseme(bytesToPower(spec, analyser.minDecibels, analyser.maxDecibels, power), binHz, open); }
+      if (timeline?.length) shape = V.visemeAt(timeline, ctx.currentTime - startAt - (ctx.outputLatency || 0));
+      else { analyser.getByteFrequencyData(spec); shape = V.classifyViseme(V.bytesToPower(spec, analyser.minDecibels, analyser.maxDecibels, power), binHz, open); }
       onMouth(open, open ? hold.push(shape, performance.now()) : "rest");
       raf = requestAnimationFrame(frame);
     };

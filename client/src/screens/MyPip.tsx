@@ -9,7 +9,7 @@ import type { PipStage } from "../pip3d/engine";
 import { DEFAULT_LOOK, normaliseLook, type Look } from "../pip3d/look";
 import { ago, DescribePanel, fileName, LookPanel, MakerStage, MakerTabs, MoodPanel, savePng, SnapMenu, useSay, useStill } from "../pip3d/Maker";
 import { action } from "../lib/action";
-import { pipCard } from "../pip3d/card";
+import { pipCard } from "../pip3d/pipCard";
 import { useMusic } from "../lib/music";
 
 type Tab = "describe" | "look" | "mood" | "chat";

@@ -89,3 +89,22 @@ export function parseTimeline(text: string): VisemeTimeline {
 export function shapeFromOpen(open: number): Viseme {
   return open <= 0 ? "rest" : open < 0.3 ? "MBP" : open < 0.55 ? "E" : open < 0.8 ? "O" : "A";
 }
+
+/**
+ * The mouth shapes the Mac voice put in its WAV (a "kvis" chunk: "ms:shape;…", made from the
+ * phonemes in kokoro.rs), or null when there are none.
+ */
+export function wavTimeline(bytes: ArrayBuffer): VisemeTimeline | null {
+  try {
+    const v = new DataView(bytes);
+    const tag = (o: number) => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+    if (bytes.byteLength < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return null;
+    let off = 12;
+    while (off + 8 <= bytes.byteLength) {
+      const id = tag(off), size = v.getUint32(off + 4, true), body = off + 8;
+      if (id === "kvis") return parseTimeline(new TextDecoder().decode(new Uint8Array(bytes, body, Math.min(size, bytes.byteLength - body))));
+      off = body + size + (size % 2);
+    }
+    return null;
+  } catch { return null; }
+}
