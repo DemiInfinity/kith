@@ -1,16 +1,136 @@
-// Google: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
-// stub with the real screen; keep the component name (GoogleScreen) so the shell finds it.
+// Google (the web's Google.tsx): connect her own Google account (once); Kith only sees files it
+// made, or ones she hands it. Changes Pip suggests wait for her yes. Connecting happens in the
+// browser (Google's own sign-in), and so does Google's file picker. Driven by features/settings.rs.
 
-import { ComingSoon } from "../components/bits.slint";
+import { Theme } from "../theme.slint";
 import { ShellStore } from "../shell-store.slint";
+import { Icon } from "../components/icons.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { Page, PageHead, Label, Fine, WCard, Words, Notice, Chip } from "../components/kit.slint";
 
-export component GoogleScreen inherits ComingSoon {
-    title: @tr("Google");
-    about: @tr("Drive and Docs: files you've shared and changes waiting for your yes.");
-    open-web => { ShellStore.open-web("google"); }
-}
+export struct GFile { id: string, name: string, about: string, coursework: bool }
+export struct GLine { op: string, text: string }
+export struct GPending { id: int, icon: string, title: string, lines: [GLine], state: string, said: string }
 
-/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
 export global GoogleStore {
     in property <bool> loaded;
+    in property <bool> configured;
+    in property <bool> connected;
+    in property <string> email;
+    in property <bool> enabled;
+    in property <bool> reconnect;
+    in property <bool> picker;
+    in property <bool> edit;
+    in property <bool> calendar;
+    in property <bool> tasks;
+    in property <string> shared-with;
+    in property <[GFile]> files;
+    in property <[GPending]> pending;
+    in property <string> notice;
+    in property <string> msg;
+    in-out property <bool> confirming;
+    callback connect();
+    callback disconnect();
+    callback pick(bool);
+    callback coursework(string, bool);
+    callback act(int, string);
+}
+
+component Bullet inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 8px;
+    Text { text: "•"; font-size: 13.5px; color: Theme.text-3; }
+    Text { text: root.text; font-size: 13.5px; color: Theme.text-3; wrap: word-wrap; horizontal-stretch: 1; }
+}
+
+export component GoogleScreen inherits Page {
+    property <string> n: ShellStore.pip-name;
+    property <string> g: ShellStore.parent-label;
+    PageHead { title: @tr("Google"); sub: @tr("your files, your Drive"); }
+    if GoogleStore.notice != "": Notice { text: GoogleStore.notice; }
+    if GoogleStore.reconnect: Notice { text: @tr("{} switched on something new. Connect again so Google can ask you about it.", root.g); }
+    if GoogleStore.loaded && !GoogleStore.configured: WCard {
+        Label { text: @tr("Not set up yet"); }
+        Fine { text: @tr("{} needs to add a Google sign-in for Kith first (docs/google.md).", root.g); }
+    }
+    if GoogleStore.configured: WCard {
+        gap: 10px;
+        HorizontalLayout {
+            Label { text: GoogleStore.connected ? @tr("Connected: {}", GoogleStore.email) : @tr("Not connected"); horizontal-stretch: 1; }
+            Fine { text: GoogleStore.enabled ? @tr("switched on") : @tr("{} hasn’t switched it on", root.g); vertical-alignment: center; }
+        }
+        Words { text: @tr("{} keeps everything on its desk at home anyway. With Google connected, it also saves what it makes into a Kith folder in your Drive (Stories, Revision, Presentations, Games & artifacts, OCs): stories as Docs, flashcards as Sheets too, presentations as Slides.", root.n); }
+        Text { text: @tr("What {} can do", root.n); font-size: 14px; font-weight: 800; color: Theme.text; }
+        VerticalLayout {
+            spacing: 2px;
+            Bullet { text: @tr("Save what it makes into your Kith folder.") + " " + (GoogleStore.edit ? @tr("It can also read and edit Docs, Sheets and Slides you pick for it below, and ones it made, but only after you say yes to each change. Google keeps every version (File › Version history), and it never edits coursework.") : @tr("It never edits your files.")); }
+            if GoogleStore.calendar: Bullet { text: @tr("See your Google Calendar, and add events (revision, tests, reminders) when you say yes. It only changes or removes events it added, and never invites anyone."); }
+            if GoogleStore.tasks: Bullet { text: @tr("Read your “Homework” list in Google Tasks, and add or tick things off with you."); }
+            Bullet { text: @tr("It can never see the rest of your Drive, your Gmail, contacts or photos, and never deletes, moves or shares your files") + (GoogleStore.shared-with != "" ? @tr(", except the Kith folder, view-only, with {} ({})", root.g, GoogleStore.shared-with) : "") + "."; }
+            Bullet { text: @tr("Everything it reads or changes is listed in “What {} sees”.", root.g); }
+        }
+        if !GoogleStore.connected || GoogleStore.reconnect: KButton { text: GoogleStore.connected ? @tr("Connect again") : @tr("Connect my Google account"); clicked => { GoogleStore.connect(); } }
+        if GoogleStore.connected && !GoogleStore.confirming: KButton { text: @tr("Disconnect"); kind: ButtonKind.secondary; small: true; clicked => { GoogleStore.confirming = true; } }
+        if GoogleStore.confirming: VerticalLayout {
+            spacing: 8px;
+            Words { text: @tr("Disconnect Google? Files already in Drive stay there."); }
+            HorizontalLayout {
+                spacing: 8px; alignment: start;
+                KButton { text: @tr("Disconnect"); kind: ButtonKind.danger; small: true; clicked => { GoogleStore.confirming = false; GoogleStore.disconnect(); } }
+                KButton { text: @tr("Cancel"); kind: ButtonKind.secondary; small: true; clicked => { GoogleStore.confirming = false; } }
+            }
+        }
+        if !GoogleStore.connected: Fine { text: @tr("If your Google account is supervised with Family Link, {} may need to approve Kith.", root.g); }
+    }
+    if GoogleStore.pending.length > 0: WCard {
+        gap: 10px;
+        Label { text: @tr("Waiting for your yes"); }
+        for p in GoogleStore.pending: Rectangle {
+            border-radius: 16px;
+            background: Theme.card;
+            border-width: 1.5px; border-color: Theme.lilac;
+            accessible-role: groupbox;
+            accessible-label: p.title;
+            VerticalLayout {
+                padding-left: 14px; padding-right: 14px; padding-top: 12px; padding-bottom: 12px; spacing: 8px;
+                HorizontalLayout { spacing: 6px; VerticalLayout { alignment: center; Icon { name: p.icon; size: 16px; tint: Theme.text; } } Text { text: p.title; font-size: 14px; font-weight: 800; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; } }
+                for l in p.lines: HorizontalLayout {
+                    spacing: 6px;
+                    Text { text: l.op == "+" ? "+" : l.op == "-" ? "−" : l.op == "~" ? "~" : ""; width: 12px; font-size: 13px; font-weight: 800; color: l.op == "+" ? Theme.ok : l.op == "-" ? Theme.ember : Theme.muted; }
+                    Text { text: l.text; font-size: 13px; color: Theme.text-2; wrap: word-wrap; horizontal-stretch: 1; }
+                }
+                if p.state == "ask": HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    KButton { text: @tr("Yes, do it"); small: true; clicked => { GoogleStore.act(p.id, "apply"); } }
+                    KButton { text: @tr("No thanks"); kind: ButtonKind.secondary; small: true; clicked => { GoogleStore.act(p.id, "decline"); } }
+                }
+                if p.state == "busy": Fine { text: @tr("Doing it…"); }
+                if p.said != "": Fine { text: p.said; }
+            }
+        }
+    }
+    if GoogleStore.connected && GoogleStore.edit: WCard {
+        gap: 10px;
+        Label { text: @tr("Files {} can open", root.n); }
+        if GoogleStore.picker: HorizontalLayout {
+            spacing: 8px; alignment: start;
+            KButton { text: @tr("Pick a Doc, Sheet or Slides"); kind: ButtonKind.secondary; small: true; clicked => { GoogleStore.pick(false); } }
+            KButton { text: @tr("Pick coursework (read only)"); kind: ButtonKind.secondary; small: true; clicked => { GoogleStore.pick(true); } }
+        }
+        if GoogleStore.picker: Fine { text: @tr("Google’s file picker opens in your browser."); }
+        if !GoogleStore.picker: Fine { text: @tr("The Google Picker isn’t set up, so for now {} can only open files it made.", root.n); }
+        if GoogleStore.files.length == 0: Fine { text: @tr("None yet."); }
+        for f in GoogleStore.files: Rectangle {
+            min-height: 48px; border-radius: 14px; background: Theme.card; border-width: 1px; border-color: Theme.line;
+            HorizontalLayout {
+                padding-left: 12px; padding-right: 6px; spacing: 10px;
+                Text { text: f.name; font-size: 14px; font-weight: 800; color: Theme.text; vertical-alignment: center; }
+                Fine { text: f.about; vertical-alignment: center; horizontal-stretch: 1; }
+                if f.coursework: Text { text: @tr("coursework: read only"); font-size: 12.5px; color: Theme.ember; vertical-alignment: center; }
+                if !f.coursework: VerticalLayout { alignment: center; Chip { text: @tr("It’s coursework"); clicked => { GoogleStore.coursework(f.id, true); } } }
+            }
+        }
+        Fine { text: @tr("Coursework has to be all your own work, so {} explains and gives feedback but never edits it. Only {} can take that mark off.", root.n, root.g); }
+    }
+    if GoogleStore.msg != "": Fine { text: GoogleStore.msg; color: Theme.ember; }
 }

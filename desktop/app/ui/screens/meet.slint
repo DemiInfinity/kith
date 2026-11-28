@@ -1,0 +1,233 @@
+// First run (the web's Meet.tsx): a short wizard where she sets up her pal, honest from the first
+// screen. Shown instead of the app while the profile's setupDone is false. Steps: hello, name,
+// personality, voice, help, notify, safe. Driven by app/src/features/profile.rs.
+
+import { Theme } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { ShellStore } from "../shell-store.slint";
+import { Icon } from "../components/icons.slint";
+import { PipOrb } from "../components/pip-orb.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { KToggle } from "../components/bits.slint";
+import { Hand, Chip, Fine, Eyebrow, Field } from "../components/kit.slint";
+import { HelpStore } from "help.slint";
+
+export struct Pick { name: string, on: bool }
+
+export global MeetStore {
+    in-out property <int> step: 0;
+    in-out property <string> name: "Pip";
+    in property <string> look: "buddy";
+    in property <[Pick]> traits;
+    in property <[Pick]> traits2;
+    in property <[Pick]> voices;
+    in property <string> sample;
+    in-out property <bool> homework: true;
+    in-out property <bool> stories: true;
+    in-out property <bool> music: true;
+    in property <string> child-name;
+    in property <string> parent-label: "your grown-up";
+    in property <string> quiet: "22:00–07:00";
+    in property <string> helplines: "999";
+    in property <bool> busy;
+    in property <string> error;
+    callback toggle-trait(string);
+    callback pick-voice(string);
+    callback next();
+    callback back();
+}
+
+component Para inherits Text {
+    font-family: Theme.sans;
+    font-size: 15.5px;
+    color: Theme.text-2;
+    wrap: word-wrap;
+    horizontal-alignment: center;
+}
+
+component Title inherits Text {
+    font-family: Theme.serif;
+    font-size: 28px;
+    font-weight: 600;
+    color: Theme.text;
+    wrap: word-wrap;
+    horizontal-alignment: center;
+}
+
+component SafeLine inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    border-radius: 14px;
+    background: Theme.card;
+    HorizontalLayout {
+        padding-left: 14px; padding-right: 14px; padding-top: 12px; padding-bottom: 12px;
+        spacing: 12px;
+        VerticalLayout { alignment: start; Icon { name: root.icon; size: 20px; tint: Theme.lilac; } }
+        Text { text: root.text; font-family: Theme.sans; font-size: 14.5px; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; }
+    }
+}
+
+export component MeetScreen inherits Rectangle {
+    background: Theme.hearth;
+    property <string> pal: MeetStore.name == "" ? "Pip" : MeetStore.name;
+    property <int> last: 6;
+    // The web's .main glow at the top.
+    Rectangle {
+        width: root.width * 1.8; height: self.width;
+        x: (root.width - self.width) / 2; y: -self.height / 2;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale-y: (root.height * 0.3) / (root.width * 0.9);
+        background: @radial-gradient(circle, #d9a3e024 0%, #d9a3e000 70%);
+    }
+    ScrollView {
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(520px, root.width);
+                padding-left: 22px; padding-right: 22px; padding-top: 18px; padding-bottom: 24px;
+                spacing: 16px;
+                alignment: start;
+                // .wiz-top: progress dots, Back and Grown-up?
+                HorizontalLayout {
+                    min-height: 36px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        horizontal-stretch: 1;
+                        accessible-role: progress-indicator;
+                        accessible-label: @tr("Setting up");
+                        accessible-value: @tr("Step {} of {}", MeetStore.step + 1, root.last + 1);
+                        for i in 7: VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: i == MeetStore.step ? 24px : 8px; height: 8px; border-radius: 4px;
+                                background: i == MeetStore.step ? Theme.lilac : i < MeetStore.step ? Theme.lilac-soft : Theme.card-hi;
+                                animate width { duration: Theme.reduce-motion ? 0ms : 300ms; }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        if MeetStore.step > 0: KButton { text: @tr("Back"); icon: "back"; kind: ButtonKind.secondary; small: true; clicked => { MeetStore.back(); } }
+                        KButton { text: @tr("Grown-up?"); icon: "grownup"; kind: ButtonKind.secondary; small: true; text-color: Theme.ember; clicked => { HelpStore.open = true; } }
+                    }
+                }
+                HorizontalLayout { alignment: center; padding-top: 4px; PipOrb { size: MeetStore.step == 0 ? 150px : 120px; variant: "ring"; look: MeetStore.look; } }
+
+                if MeetStore.step == 0: VerticalLayout {
+                    spacing: 12px;
+                    Hand { text: MeetStore.child-name == "" ? @tr("hello!") : @tr("hello, {}!", MeetStore.child-name); font-size: 28px; horizontal-alignment: center; }
+                    Title { text: @tr("Let’s set up your pal"); }
+                    Para { text: @tr("I’m an AI, not a person. I live on your family’s home server, not out on the internet. I can chat, help you learn, make things with you and be good company. It takes about a minute to make me yours."); }
+                }
+                if MeetStore.step == 1: VerticalLayout {
+                    spacing: 12px;
+                    Title { text: @tr("What would you like to call me?"); }
+                    HorizontalLayout {
+                        alignment: center;
+                        Field {
+                            width: min(320px, root.width - 44px);
+                            min-height: 60px;
+                            border-width: 2px; border-color: Theme.lilac;
+                            text <=> MeetStore.name;
+                            label: @tr("Name");
+                            centred: true;
+                            family: Theme.serif; font: 28px; weight: 600;
+                            accepted => { if (MeetStore.name != "") { MeetStore.next(); } }
+                        }
+                    }
+                    Fine { text: @tr("You can change it any time in Settings."); horizontal-alignment: center; }
+                }
+                if MeetStore.step == 2: VerticalLayout {
+                    spacing: 12px;
+                    Title { text: @tr("What’s {} like?", root.pal); }
+                    Fine { text: @tr("Pick up to three."); horizontal-alignment: center; }
+                    HorizontalLayout {
+                        alignment: center; spacing: 8px;
+                        for t in MeetStore.traits: Chip { text: t.name; on: t.on; clicked => { MeetStore.toggle-trait(t.name); } }
+                    }
+                    HorizontalLayout {
+                        alignment: center; spacing: 8px;
+                        for t in MeetStore.traits2: Chip { text: t.name; on: t.on; clicked => { MeetStore.toggle-trait(t.name); } }
+                    }
+                    Rectangle {
+                        border-radius: 16px; background: Theme.card; border-width: 1px; border-color: Theme.line;
+                        VerticalLayout {
+                            padding-left: 16px; padding-right: 16px; padding-top: 14px; padding-bottom: 14px; spacing: 6px;
+                            Eyebrow { text: @tr("{} SOUNDS LIKE", root.pal.to-uppercase()); }
+                            Text { text: "“" + MeetStore.sample + "”"; font-family: Theme.sans; font-size: 15px; font-italic: true; color: Theme.text-2; wrap: word-wrap; }
+                        }
+                    }
+                }
+                if MeetStore.step == 3: VerticalLayout {
+                    spacing: 12px;
+                    Title { text: @tr("Pick {}’s voice", root.pal); }
+                    Fine { text: @tr("For calls. Tap one to hear it."); horizontal-alignment: center; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for v in MeetStore.voices: Rectangle {
+                            min-height: 64px;
+                            horizontal-stretch: 1;
+                            border-radius: 18px;
+                            background: v.on ? Theme.card-hi : Theme.card;
+                            border-width: v.on ? 2px : 1px;
+                            border-color: v.on ? Theme.lilac : Theme.line;
+                            accessible-role: button;
+                            accessible-label: v.name;
+                            accessible-checkable: true;
+                            accessible-checked: v.on;
+                            accessible-action-default => { MeetStore.pick-voice(v.name); }
+                            VerticalLayout {
+                                alignment: center; spacing: 4px;
+                                HorizontalLayout { alignment: center; Icon { name: "play"; size: 18px; tint: Theme.text-2; } }
+                                Text { text: v.name; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; horizontal-alignment: center; }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { MeetStore.pick-voice(v.name); } }
+                        }
+                    }
+                }
+                if MeetStore.step == 4: VerticalLayout {
+                    spacing: 12px;
+                    Title { text: @tr("What should {} help with?", root.pal); }
+                    VerticalLayout {
+                        spacing: 4px;
+                        KToggle { label: @tr("Homework and revision (helping you learn it, not doing it)"); checked <=> MeetStore.homework; }
+                        KToggle { label: @tr("Stories, ideas and art"); checked <=> MeetStore.stories; }
+                        KToggle { label: @tr("Music and films to try"); checked <=> MeetStore.music; }
+                    }
+                    Fine { text: @tr("Chatting, Grown-up? and calls always work."); horizontal-alignment: center; }
+                }
+                if MeetStore.step == 5: VerticalLayout {
+                    spacing: 12px;
+                    Title { text: @tr("Can {} send you notifications?", root.pal); }
+                    Para { text: @tr("Reminders you ask for, and when something {} made for you is ready. Never in quiet hours ({}), never guilt-trippy, and you can turn them off any time.", root.pal, MeetStore.quiet); }
+                    Fine { text: @tr("On this Mac, notifications come from the Kith app. They show up even when the window is closed, as long as Kith is in the menu bar. The first one asks for permission."); horizontal-alignment: center; }
+                }
+                if MeetStore.step == 6: VerticalLayout {
+                    spacing: 12px;
+                    Title { text: @tr("How we stay safe"); }
+                    VerticalLayout {
+                        spacing: 10px;
+                        SafeLine { icon: "heart"; text: @tr("Our everyday chats are between us. {} doesn’t read them.", MeetStore.parent-label); }
+                        SafeLine { icon: "compass"; text: @tr("{} can see my desk: what I make, my browser live as it happens, and the pages it opened. They also see your language progress (levels, words learned and topics), but not the practice chats.", MeetStore.parent-label); }
+                        SafeLine { icon: "shield"; text: @tr("If something worries me, I’ll tell you first, then let {} know. You won’t be in trouble.", MeetStore.parent-label); }
+                        SafeLine { icon: "grownup"; text: @tr("Grown-up? is always there, on every screen: message {}, or call {}.", MeetStore.parent-label, MeetStore.helplines); }
+                        SafeLine { icon: "question"; text: @tr("Stuck? Settings › Help has the answers, and typing / in chat shows what you can do."); }
+                    }
+                }
+
+                if MeetStore.error != "": Fine { text: MeetStore.error; color: Theme.ember; horizontal-alignment: center; accessible-live-region: assertive; }
+                HorizontalLayout {
+                    alignment: center;
+                    KButton {
+                        width: min(360px, root.width - 44px);
+                        min-height: 54px;
+                        enabled: !MeetStore.busy && !(MeetStore.step == 1 && MeetStore.name == "");
+                        text: MeetStore.step == 0 ? @tr("Let’s go") : MeetStore.step == root.last ? @tr("Say hi to {}", root.pal) : @tr("Next");
+                        clicked => { MeetStore.next(); }
+                    }
+                }
+            }
+        }
+    }
+}

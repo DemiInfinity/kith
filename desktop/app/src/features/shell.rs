@@ -1,41 +1,36 @@
-//! The shell: where the app starts (setup, sign-in or straight in), the sections and navigation,
-//! who's signed in, the sidebar's Pip (look, mood, energy), the toast, signing out, and the
-//! pollers that keep the sidebar and the desk fresh.
+//! The shell: where the app starts (setup, sign-in or straight in; "can't reach home"; Pip's first
+//! run), the sections and navigation, who's signed in, the top bar's Pip (look, mood, what it's
+//! doing) and its profile panel, the toast, signing out, and the pollers that keep it all fresh.
 
 use crate::runtime::Ctx;
 use crate::services::token_key;
 use crate::{config, AppWindow, NavItem, ShellStore};
 use kith_core::api;
 use kith_core::http::{ApiError, Client, Token};
-use kith_core::types::{AppHint, Me, Mood};
+use kith_core::types::{AppHint, AppState, Me, Mood};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::time::Duration;
 
-/// Every section the app has, in the sidebar's order: (id, label, glyph, indented).
+/// The sidebar, as the web's NAV in App.tsx: (id, label, icon in icons.slint, indented).
 /// The child's app. Kith Parent shows `PARENT_NAV`.
 pub const CHILD_NAV: &[(&str, &str, &str, bool)] = &[
-    ("chat", "Chat", "💬", false),
-    ("talk", "Call Pip", "📞", false),
-    ("study", "Study", "📚", false),
-    ("languages", "Languages", "🌍", false),
-    ("create", "Create", "✨", false),
-    ("stories", "Stories with a friend", "✏️", true),
-    ("art", "Art", "🎨", true),
-    ("oc", "OC workshop", "🧑‍🎨", true),
-    ("my-pip", "My Pip", "⭐", true),
-    ("desk", "The desk", "🖥️", false),
-    ("settings", "Settings", "⚙️", false),
-    ("personality", "Personality", "💜", true),
-    ("memory", "What Pip remembers", "🧠", true),
-    ("shared", "What’s shared", "👀", true),
-    ("google", "Google", "📄", true),
-    ("notifications", "Notifications", "🔔", true),
-    ("connectors", "Connectors", "🔌", true),
-    ("help-centre", "Help", "❓", true),
+    ("chat", "Chat", "chat", false),
+    ("study", "Study", "study", false),
+    ("languages", "Languages", "globe", false),
+    ("create", "Create", "create", false),
+    ("stories", "Stories with a friend", "stories", true),
+    ("art", "Art", "art", true),
+    ("oc", "OC workshop", "oc", true),
+    // The label says the companion's own name ("My Pip").
+    ("my-pip", "My Pip", "star", true),
+    ("settings", "Settings", "settings", false),
 ];
 
-pub const PARENT_NAV: &[(&str, &str, &str, bool)] = &[("parent", "Grown-up view", "🏡", false), ("help-centre", "Help", "❓", false)];
+/// Sections reached from elsewhere (the call button, Settings' pages, the profile), not the sidebar.
+pub const CHILD_OTHER: &[&str] = &["talk", "desk", "personality", "memory", "shared", "google", "notifications", "connectors", "help-centre"];
+
+pub const PARENT_NAV: &[(&str, &str, &str, bool)] = &[("parent", "Grown-up view", "home", false), ("help-centre", "Help", "question", false)];
 
 /// Where each section lives in the web app (for "Open in the web app").
 pub fn web_path(section: &str) -> &'static str {
@@ -62,6 +57,37 @@ pub fn web_path(section: &str) -> &'static str {
     }
 }
 
+/// What Pip is doing, in a few words (the web's doingText in bits.tsx): busier things first.
+pub fn doing_text(st: Option<&AppState>, mood: &str) -> String {
+    if let Some(st) = st {
+        if st.energy.mode == "resting" {
+            return "resting until the energy tops up".into();
+        }
+        if let Some(w) = &st.desk.working {
+            return if w.status == "queued" {
+                format!("about to make {}", w.title)
+            } else if w.kind == "story" {
+                "writing a story".into()
+            } else {
+                format!("making {}", w.title)
+            };
+        }
+        if let Some(b) = &st.desk.browsing {
+            if let Some(by) = b.by.as_deref().filter(|s| !s.is_empty()) {
+                return format!("{by} is using its browser");
+            }
+            return if b.title.is_empty() { "looking something up".into() } else { format!("reading “{}”", b.title) };
+        }
+    }
+    if mood == "thinking" {
+        return "thinking…".into();
+    }
+    if st.is_some_and(|s| s.energy.mode == "low") {
+        return "on low power, still here to chat".into();
+    }
+    "free to chat".into()
+}
+
 pub fn mood_words(m: Mood, pip: &str, energy_mode: &str) -> String {
     match m {
         Mood::Thinking => format!("{pip} is thinking…"),
@@ -75,6 +101,20 @@ pub fn mood_words(m: Mood, pip: &str, energy_mode: &str) -> String {
 
 thread_local! {
     static TIMERS: RefCell<Vec<Timer>> = const { RefCell::new(Vec::new()) };
+    /// The last /api/state, for the top bar's "doing" words and Settings' usage.
+    static STATE: RefCell<Option<AppState>> = const { RefCell::new(None) };
+}
+
+/// The last /api/state the shell saw.
+pub fn last_state() -> Option<AppState> {
+    STATE.with(|s| s.borrow().clone())
+}
+
+fn show_doing(ui: &AppWindow) {
+    let s = ui.global::<ShellStore>();
+    let st = last_state();
+    s.set_doing(doing_text(st.as_ref(), &s.get_mood()).into());
+    s.set_working(st.as_ref().is_some_and(|st| st.desk.working.is_some()));
 }
 
 /// Keeps a repeating timer alive for as long as someone is signed in.
@@ -127,6 +167,18 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         }
     });
     let c = ctx.clone();
+    s.on_open_profile(move |tab| {
+        if let Some(ui) = c.ui.upgrade() {
+            crate::features::profile::open_panel(&ui, &c, &tab);
+        }
+    });
+    let c = ctx.clone();
+    s.on_retry(move || {
+        if let Some(ui) = c.ui.upgrade() {
+            retry(&ui, &c);
+        }
+    });
+    let c = ctx.clone();
     s.on_open_web(move |section| {
         if let Some(server) = c.session.server() {
             c.services.desktop.open_url(&format!("{server}{}", web_path(&section)));
@@ -136,13 +188,22 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
 
 pub fn navigate(ui: &AppWindow, ctx: &Ctx, id: &str) {
     let s = ui.global::<ShellStore>();
-    let known = s.get_nav().iter().any(|n| n.id == id) || id == "chat";
-    if known {
-        s.set_section(id.into());
-        if id == "chat" {
-            crate::features::chat::shown(ui, ctx);
-        }
+    let known = s.get_nav().iter().any(|n| n.id == id) || id == "chat" || (s.get_role() == "child" && CHILD_OTHER.contains(&id));
+    if !known {
+        return;
     }
+    // The web's /desk opens Pip's profile on its desk, and leaves her where she was.
+    if id == "desk" {
+        crate::features::profile::open_panel(ui, ctx, "desk");
+        return;
+    }
+    s.set_section(id.into());
+    if id == "chat" {
+        crate::features::chat::shown(ui, ctx);
+    }
+    crate::features::settings::shown(ui, ctx, id);
+    crate::features::profile::shown(ui, ctx, id);
+    crate::features::help_centre::shown(ui, ctx, id);
 }
 
 /// The first thing the app does: setup, sign-in, or straight in with the saved session.
@@ -175,14 +236,21 @@ fn resume(ui: &AppWindow, ctx: &Ctx, server: &str, token: String) {
         Ok(me) => enter(ui, ctx, me),
         Err(e) if e.code.as_deref() == Some("wrong-app") => wrong_app(ui, ctx, &e.message),
         Err(e) if e.signed_out() => {} // session_ended already sent her to sign-in
-        Err(e) if e.is_offline() => {
-            // Home is asleep: carry on with what we know and keep trying.
-            set_phase(ui, "app");
-            toast(ui, &e.message, true);
+        Err(e) if e.is_offline() || e.status >= 500 => {
+            // Home can't be reached (the web's CantReach): say so, try again on a tap, and by itself.
+            let words = if e.is_offline() { e.message.clone() } else { format!("Kith can’t reach home right now. {}", e.message) };
+            ui.global::<ShellStore>().set_cant_reach_words(words.into());
+            if ui.global::<ShellStore>().get_phase() != "app" {
+                set_phase(ui, "cant-reach");
+            } else {
+                toast(ui, &e.message, true);
+            }
             let c = ctx.clone();
             Timer::single_shot(Duration::from_secs(15), move || {
-                if let (Some(ui), Some(tok)) = (c.ui.upgrade(), c.session.token().and_then(|t| t.get())) {
-                    resume(&ui, &c, &server, tok);
+                if let Some(ui) = c.ui.upgrade()
+                    && ui.global::<ShellStore>().get_phase() == "cant-reach"
+                {
+                    retry(&ui, &c);
                 }
             });
         }
@@ -191,6 +259,13 @@ fn resume(ui: &AppWindow, ctx: &Ctx, server: &str, token: String) {
             crate::features::signin::show(ui, ctx, &server);
         }
     });
+}
+
+/// "Try again" on the can't-reach screen (and every 15 seconds by itself).
+fn retry(ui: &AppWindow, ctx: &Ctx) {
+    if let (Some(server), Some(tok)) = (ctx.session.server(), ctx.session.token().and_then(|t| t.get())) {
+        resume(ui, ctx, &server, tok);
+    }
 }
 
 /// Signed in: who it is decides the app (a parent is never let into Kith, and the other way round).
@@ -223,6 +298,10 @@ pub fn enter(ui: &AppWindow, ctx: &Ctx, me: Me) {
     s.set_look(me.profile.look.as_str().into());
     s.set_mood("happy".into());
     s.set_mood_words(mood_words(Mood::Happy, &pip, "full").into());
+    s.set_parent_label(if me.parent_label.is_empty() { "your grown-up".into() } else { me.parent_label.as_str().into() });
+    s.set_profile_open(false);
+    STATE.with(|st| *st.borrow_mut() = None);
+    show_doing(ui);
     let nav = if me.role == AppHint::Parent { PARENT_NAV } else { CHILD_NAV };
     let items: Vec<NavItem> = nav
         .iter()
@@ -231,7 +310,13 @@ pub fn enter(ui: &AppWindow, ctx: &Ctx, me: Me) {
     s.set_nav(ModelRc::new(VecModel::from(items)));
     s.set_section(if me.role == AppHint::Parent { "parent".into() } else { "chat".into() });
     ctx.session.set_me(Some(me.clone()));
-    set_phase(ui, "app");
+    // First run: Pip isn't set up yet, so she meets it first (the web's Meet).
+    if me.role == AppHint::Child && !me.profile.setup_done {
+        crate::features::profile::meet(ui, ctx, &me);
+        set_phase(ui, "meet");
+    } else {
+        set_phase(ui, "app");
+    }
 
     stop_timers();
     crate::features::help::signed_in(ui, ctx, &me);
@@ -260,11 +345,22 @@ pub fn poll_state(_ui: &AppWindow, ctx: &Ctx) {
         if !st.profile.look.is_empty() {
             s.set_look(st.profile.look.as_str().into());
         }
-        let mood = if st.energy.mode == "resting" { Mood::Resting } else { Mood::Happy };
-        if s.get_mood() != "thinking" {
+        // The face: resting or sleepy (low power) from the energy, unless a chat turn says otherwise.
+        let mood = match st.energy.mode.as_str() {
+            "resting" => Mood::Resting,
+            "low" => Mood::Sleepy,
+            _ => Mood::Happy,
+        };
+        if s.get_mood() != "thinking" && s.get_mood() != "concerned" {
             s.set_mood(mood.as_str().into());
             s.set_mood_words(mood_words(mood, &s.get_pip_name(), &st.energy.mode).into());
         }
+        if !st.profile.name.is_empty() {
+            s.set_pip_name(st.profile.name.as_str().into());
+        }
+        STATE.with(|x| *x.borrow_mut() = Some(st.clone()));
+        show_doing(ui);
+        crate::features::settings::from_state(ui, &st);
         crate::features::desk_panel::from_state(ui, ctx, &st);
     });
 }
@@ -275,6 +371,7 @@ pub fn set_mood(ui: &AppWindow, mood: Mood) {
     s.set_mood(mood.as_str().into());
     let mode = s.get_energy_mode();
     s.set_mood_words(mood_words(mood, &s.get_pip_name(), &mode).into());
+    show_doing(ui);
 }
 
 fn forget(ui: &AppWindow, ctx: &Ctx) -> Option<String> {
@@ -285,6 +382,8 @@ fn forget(ui: &AppWindow, ctx: &Ctx) -> Option<String> {
     }
     ctx.session.set_client(None);
     ctx.session.set_me(None);
+    STATE.with(|st| *st.borrow_mut() = None);
+    ui.global::<ShellStore>().set_profile_open(false);
     crate::features::chat::signed_out(ui);
     server
 }
@@ -325,13 +424,39 @@ pub fn show_error(ui: &AppWindow, e: &ApiError) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kith_core::types::{Browsing, Job};
+
+    #[test]
+    fn doing_words_follow_the_web() {
+        let mut st = AppState::default();
+        st.energy.mode = "full".into();
+        assert_eq!(doing_text(Some(&st), "happy"), "free to chat");
+        assert_eq!(doing_text(None, "thinking"), "thinking…");
+        st.desk.browsing = Some(Browsing { title: "Owls".into(), by: None });
+        assert_eq!(doing_text(Some(&st), "happy"), "reading “Owls”");
+        st.desk.working = Some(Job { title: "a quiz".into(), kind: "quiz".into(), status: "working".into(), ..Default::default() });
+        assert_eq!(doing_text(Some(&st), "happy"), "making a quiz");
+        st.energy.mode = "resting".into();
+        assert_eq!(doing_text(Some(&st), "happy"), "resting until the energy tops up");
+    }
+
+    #[test]
+    fn the_sidebar_is_the_webs() {
+        let ids: Vec<&str> = CHILD_NAV.iter().map(|n| n.0).collect();
+        assert_eq!(ids, ["chat", "study", "languages", "create", "stories", "art", "oc", "my-pip", "settings"]);
+        let icons = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/components/icons.slint")).unwrap();
+        for (_, _, icon, _) in CHILD_NAV.iter().chain(PARENT_NAV) {
+            assert!(icons.contains(&format!("root.name == \"{icon}\"")), "no icon {icon}");
+        }
+    }
 
     #[test]
     fn every_child_section_has_a_web_path_and_a_screen() {
         let app = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/app.slint")).unwrap();
-        for (id, ..) in CHILD_NAV.iter().chain(PARENT_NAV) {
+        let ids = CHILD_NAV.iter().chain(PARENT_NAV).map(|n| n.0).chain(CHILD_OTHER.iter().copied());
+        for id in ids {
             assert!(app.contains(&format!("if s == \"{id}\"")), "no screen for {id}");
-            if *id != "chat" {
+            if id != "chat" {
                 assert_ne!(web_path(id), "/", "no web path for {id}");
             }
         }

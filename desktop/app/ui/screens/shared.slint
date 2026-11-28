@@ -1,16 +1,108 @@
-// What's shared: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
-// stub with the real screen; keep the component name (SharedScreen) so the shell finds it.
+// What your grown-up can see (the web's Shared.tsx): nothing secret here. Exactly what the grown-up
+// sees and doesn't, this week's summary, what happens if Pip ever has to tell them, everything
+// that's been shared, the tools Pip used, quiet hours. Driven by features/settings.rs.
 
-import { ComingSoon } from "../components/bits.slint";
+import { Theme } from "../theme.slint";
 import { ShellStore } from "../shell-store.slint";
+import { Icon } from "../components/icons.slint";
+import { Page, PageHead, Label, Fine, WCard, Eyebrow, Words } from "../components/kit.slint";
 
-export component SharedScreen inherits ComingSoon {
-    title: @tr("What's shared");
-    about: @tr("What your grown-up can see, and what's been passed on.");
-    open-web => { ShellStore.open-web("shared"); }
-}
+export struct SharedRow { level: string, level-words: string, when: string, text: string }
+export struct ToolRow { ok: bool, connection: string, tool: string, when: string }
 
-/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
 export global SharedStore {
     in property <bool> loaded;
+    in property <string> summary;
+    in property <[SharedRow]> reports;
+    in property <[ToolRow]> tools;
+    in property <int> retention: 30;
+    in property <string> quiet: "22:00–07:00";
+}
+
+component Sees inherits HorizontalLayout {
+    in property <bool> yes;
+    in property <string> title;
+    in property <string> about;
+    spacing: 10px;
+    accessible-role: text;
+    accessible-label: (yes ? "can see: " : "can’t see: ") + title + ". " + about;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            width: 26px; height: 26px; border-radius: 13px;
+            background: root.yes ? Theme.lilac : transparent;
+            Icon { name: root.yes ? "check" : "close"; size: 14px; tint: root.yes ? Theme.ink : Theme.faint; x: 6px; y: 6px; }
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 3px;
+        Text { text: root.title; font-size: 15px; font-weight: 800; color: Theme.text; wrap: word-wrap; accessible-role: none; }
+        Text { text: root.about; font-size: 13.5px; color: Theme.text-3; wrap: word-wrap; accessible-role: none; }
+    }
+}
+
+export component SharedScreen inherits Page {
+    property <string> n: ShellStore.pip-name;
+    property <string> g: ShellStore.parent-label;
+    PageHead { title: @tr("What {} can see", root.g); sub: @tr("nothing secret here"); }
+    WCard {
+        gap: 12px;
+        Sees { yes: true; title: @tr("A weekly summary"); about: @tr("A few lines about what you and {} got up to. You see the same one.", root.n); }
+        Sees { yes: true; title: @tr("Worrying things"); about: @tr("If someone’s hurting you, asks you to keep secrets from {}, or you’re really not okay. {} tells you first.", root.g, root.n); }
+        Sees { yes: true; title: @tr("What’s on {}’s desk", root.n); about: @tr("The things {} makes for you, and {}’s journal.", root.n, root.n); }
+        Sees { yes: true; title: @tr("{}’s browser", root.n); about: @tr("{} can watch {}’s browser live, as it happens, and see the list of pages it opened.", root.g, root.n); }
+        Sees { yes: true; title: @tr("Your language progress"); about: @tr("Which languages you’re learning, your level, how many words you know, days practised and the topics. Not the practice chats themselves."); }
+        Sees { yes: true; title: @tr("Tools used"); about: @tr("When {} uses something {} switched on (like your room lights), it’s listed below.", root.n, root.g); }
+        Sees { yes: false; title: @tr("Your everyday chats"); about: @tr("Homework, stories, things you’re thinking about: those stay between you and {}.", root.n); }
+        Sees { yes: false; title: @tr("Anything behind your back"); about: @tr("There are no secret reports. Ever."); }
+    }
+    WCard {
+        glow: true;
+        Eyebrow { text: @tr("THIS WEEK · YOU AND {} BOTH SEE THIS", root.g.to-uppercase()); }
+        Text { text: SharedStore.summary != "" ? SharedStore.summary : @tr("The first summary arrives on Sunday evening."); font-size: 15px; color: Theme.text; wrap: word-wrap; }
+    }
+    WCard {
+        Label { text: @tr("If {} ever has to tell {}", root.n, root.g); }
+        for s[i] in [@tr("{} tells you what it’s going to say and why.", root.n), @tr("It tells {} on the family board (urgent things straight to their phone).", root.g), @tr("{} checks in with you, kindly. You’re not in trouble.", root.g)]: HorizontalLayout {
+            spacing: 10px;
+            Text { text: i + 1; font-size: 14px; font-weight: 800; color: Theme.lilac; }
+            Text { text: s; font-size: 14px; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+    }
+    Label { text: @tr("Everything that’s been shared"); }
+    if SharedStore.loaded && SharedStore.reports.length == 0: Fine { text: @tr("{} hasn’t needed to tell {} anything.", root.n, root.g); }
+    for r in SharedStore.reports: WCard {
+        HorizontalLayout {
+            Rectangle {
+                width: lv.preferred-width + 16px; height: 20px; border-radius: 10px;
+                background: r.level == "now" ? Theme.danger : r.level == "today" ? Theme.ember : Theme.card-hi;
+                lv := Text { text: r.level-words; font-size: 11.5px; font-weight: 900; color: r.level == "now" ? #ffffff : r.level == "today" ? Theme.ember-ink : Theme.lilac-soft; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Fine { text: r.when; }
+        }
+        Text { text: "“" + r.text + "”"; font-size: 14px; color: Theme.text; wrap: word-wrap; }
+    }
+    Label { text: @tr("Tools {} used", root.n); }
+    if SharedStore.loaded && SharedStore.tools.length == 0: Fine { text: @tr("None yet."); }
+    for l in SharedStore.tools: HorizontalLayout {
+        spacing: 10px;
+        if l.ok: Text { text: "•"; width: 16px; font-size: 13.5px; color: Theme.text-3; }
+        if !l.ok: Icon { name: "warn"; size: 16px; tint: Theme.ember; }
+        Text { text: l.connection + " · " + l.tool; font-size: 13.5px; color: Theme.text-3; horizontal-stretch: 1; }
+        Fine { text: l.when; }
+    }
+    WCard {
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout { alignment: center; Icon { name: "moon"; size: 22px; tint: Theme.text; } }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: @tr("Quiet hours {}", SharedStore.quiet); font-size: 16px; font-weight: 800; color: Theme.text; }
+                Text { text: @tr("{} sleeps too. “Grown-up?” always works.", root.n); font-size: 13.5px; color: Theme.text-3; wrap: word-wrap; }
+            }
+        }
+    }
+    Fine { text: @tr("Chats are kept for {} days on the home server, then deleted. They’re never used to train an AI. To think, {} sends messages to Anthropic’s Claude API, which deletes them within 30 days (longer only if something breaks its safety rules).", SharedStore.retention, root.n); }
 }

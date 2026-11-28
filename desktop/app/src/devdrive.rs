@@ -41,7 +41,7 @@ pub fn start(ui: &AppWindow) {
                 ui.global::<SignInStore>().invoke_dev_sign_in("".into());
                 true
             }
-            "signin" => phase == "app",
+            "signin" => phase == "app" || phase == "meet",
             "say" if phase == "app" && ui.global::<ChatStore>().get_loaded() && !ui.global::<ChatStore>().get_busy() => {
                 ui.global::<ChatStore>().set_draft(v.as_str().into());
                 ui.global::<ChatStore>().invoke_send(v.as_str().into());
@@ -73,6 +73,22 @@ pub fn start(ui: &AppWindow) {
             }
             "go" if phase == "app" => {
                 ui.global::<ShellStore>().invoke_navigate(v.as_str().into());
+                true
+            }
+            // profile=<tab> opens Pip's profile panel (desk, today, scheduled, who); profile=0 closes it.
+            "profile" if phase == "app" => {
+                if v == "0" {
+                    ui.global::<ShellStore>().set_profile_open(false);
+                } else {
+                    ui.global::<ShellStore>().invoke_open_profile(v.as_str().into());
+                }
+                true
+            }
+            // Pip's first run: next=<n> presses Next n times.
+            "next" if phase == "meet" => {
+                for _ in 0..v.parse::<u32>().unwrap_or(1) {
+                    ui.global::<crate::MeetStore>().invoke_next();
+                }
                 true
             }
             "help" if phase == "app" => {
