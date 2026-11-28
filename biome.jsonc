@@ -73,6 +73,8 @@
         "useConst": "off"
       },
       "suspicious": {
+        // Kith strips control characters from untrusted text (uploads, tool output, Markdown) on purpose.
+        "noControlCharactersInRegex": "off",
         "noApproximativeNumericConstant": "off",
         "useIterableCallbackReturn": "off",
         // Regex loops (`while ((m = re.exec(s)))`) are the house style.
