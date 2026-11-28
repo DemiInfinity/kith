@@ -19,6 +19,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { DEFAULT_LOOK, PALETTES, SKIN, eyeColour, hairColour, musicWear, normaliseLook, outfitColour, tuneOf } from "./look";
 import { mergeRigid, mergedOutlineMaterial } from "./merge";
 import { faceStep, frameDelay, wakeAt } from "./frameBudget";
+import { drawDecal } from "./decal";
 import { SPRINGS, spring, squashStretch, stepSpring } from "./springs";
 import { isGesture } from "./reactions";
 
@@ -310,16 +311,29 @@ const phoneMat = new THREE.MeshPhysicalMaterial({ color:"#3A2434", roughness:.4,
 const root = new THREE.Group(); scene.add(root);
 const pip = new THREE.Group(); root.add(pip);
 // blob body: a sphere pushed into a soft egg with a flatter base
-const bodyGeo = small ? new THREE.SphereGeometry(1, 64, 48) : new THREE.SphereGeometry(1, 128, 96);
-{ const p = bodyGeo.attributes.position; const v = new THREE.Vector3();
+/** The blob's soft egg shape (a flatter base), applied to a sphere's vertices. */
+function eggShape(geo) { const p = geo.attributes.position; const v = new THREE.Vector3();
   for (let i=0;i<p.count;i++){ v.fromBufferAttribute(p,i); let y=v.y;
     const widen = 1 + 0.10*Math.max(0,-y) - 0.06*Math.max(0,y);
     v.x*=widen*1.02; v.z*=widen*0.96;
     if (y < -0.55) y = -0.55 + (y+0.55)*0.45;
     v.y = y*0.96; p.setXYZ(i,v.x,v.y,v.z); }
-  bodyGeo.computeVertexNormals(); }
+  geo.computeVertexNormals(); return geo; }
+const bodyGeo = eggShape(small ? new THREE.SphereGeometry(1, 64, 48) : new THREE.SphereGeometry(1, 128, 96));
 const head = new THREE.Group(); pip.add(head);
 const body = new THREE.Mesh(bodyGeo, bodyMat); head.add(body);
+// Stickers and drawing (decal.ts): one small canvas, on the blob's tummy or a chibi's hoodie.
+const decalCanvas = document.createElement("canvas"); decalCanvas.width = decalCanvas.height = 256;
+const decalTex = new THREE.CanvasTexture(decalCanvas); decalTex.colorSpace = THREE.SRGBColorSpace; decalTex.anisotropy = 4;
+let decalKey = "";
+const decalMat = (toonish) => { const o = { map: decalTex, alphaTest: .45, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
+  return toonish ? toonMat({ ...o, gradientMap: toonRamp }) : new THREE.MeshStandardMaterial({ ...o, roughness: .5 }); };
+const tummy = new THREE.Mesh(eggShape(new THREE.SphereGeometry(1.006, 32, 16, Math.PI / 2 - .6, 1.2, Math.PI * .585, Math.PI * .18)), decalMat(false));
+tummy.visible = false; body.add(tummy);
+function updateDecal() {
+  const k = JSON.stringify(state.decal ?? null); if (k === decalKey) return; decalKey = k;
+  drawDecal(decalCanvas.getContext("2d"), state.decal, 256); decalTex.needsUpdate = true;
+}
 const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 2.8), new THREE.MeshBasicMaterial({ map:shadowTex, transparent:true, depthWrite:false }));
 shadow.rotation.x = -Math.PI/2; shadow.position.y = -0.83; root.add(shadow);
 
@@ -690,7 +704,7 @@ function buildChibi() {
   // each rebuild makes new geometry, materials and small textures: free the old ones (shared outline materials and the face texture stay)
   const keep = new Set([OL.thick, OL.mid, OL.thin, bodyMat, hairMat, outfitMat, shoeMat, ...merged.keep]);
   chibiRoot.traverse(o => { if (!o.isMesh && !o.isSprite) return; if (o.geometry && !o.userData.keepGeo) o.geometry.dispose();
-    for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (!m || keep.has(m)) continue; if (m.map && m.map !== faceTex) m.map.dispose(); m.dispose(); } });
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (!m || keep.has(m)) continue; if (m.map && m.map !== faceTex && m.map !== decalTex) m.map.dispose(); m.dispose(); } });
   chibiRoot.clear();
   const hairHex = hairColour(state), skinHex = SKIN[state.skin], outfitHex = outfitColour(state), tune = tuneOf(state);
   const pattern = state.outfitPattern && state.outfitPattern !== "plain" ? outfitPatternTex(state.outfitPattern) : null;
@@ -708,6 +722,13 @@ function buildChibi() {
   const sleeveM = ost === "dungarees" ? shirtM : M.outfit, longSleeves = ost !== "dress" && ost !== "dungarees", trousers = ost === "tracksuit" || ost === "pyjamas";
   if (ost === "hoodie") { // an oversized hoodie: ribbed hem, kangaroo pocket, hood on the back, drawstrings
     lathe(top, M.outfit);
+    if (state.decal) { // stickers and drawing on the chest: a patch that follows the hoodie's front
+      const g = new THREE.PlaneGeometry(.2, .2, 16, 16), p = g.attributes.position;
+      const radius = (y) => { for (let i = 1; i < top.length; i++) if (y <= top[i][1]) { const [r0, y0] = top[i - 1], [r1, y1] = top[i]; return r0 + (r1 - r0) * (y - y0) / (y1 - y0); } return 0; };
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i) - .07; p.setXYZ(i, x, y, Math.sqrt(Math.max(0, radius(y) ** 2 - x * x)) * .84 + .004); }
+      g.computeVertexNormals();
+      const patch = new THREE.Mesh(g, decalMat(true)); patch.userData.noMerge = true; body.add(patch);
+    }
     add(body, new THREE.TorusGeometry(.205, .03, 10, 40), M.cuff, [0, -.33, 0], [Math.PI / 2, 0, 0], [1, .84, 1], "thin");
     add(body, new THREE.CylinderGeometry(.1, .12, .1, 24, 1, true, -Math.PI * .4, Math.PI * .8), M.cuff, [0, -.21, .02], [0, 0, 0], [1, 1, 1.7], null);
     add(body, new THREE.SphereGeometry(.15, 24, 16, 0, Math.PI * 2, 0, Math.PI * .5), M.outfit, [0, .06, -.1], [-1.35, 0, 0], [1.1, .85, .7], "thin");
@@ -1256,6 +1277,8 @@ function moodFx(t, still, m, ms = 9) {
 // ── state → scene ────────────────────────────────────────────────────────────────
 function apply() {
   applyStyle();
+  updateDecal();
+  tummy.visible = state.kind !== "chibi" && !!state.decal;
   beanieMat.color.set(state.beanie);
   const isChibi = state.kind === "chibi";
   pip.visible = !isChibi; chibiRoot.visible = isChibi;
@@ -1326,7 +1349,8 @@ function dispose() {
   for (const m of [bodyMat, ...(toonBody ? [toonBody] : []), dark,
  irisMat, pupilMat, hairMat, outfitMat, shoeMat, white, mouthMat, tongueMat, cheekMat, pinkInner, beanieMat, scarfMat, frameMat, lensMat, phoneMat, OL.thick, OL.mid, OL.thin, ...merged.keep]) mats.add(m);
   for (const m of mats) { for (const k of ["map", "normalMap", "gradientMap"]) if (m[k]) texs.add(m[k]); m.dispose(); }
-  for (const t of [noiseNormal, shadowTex, faceTex, toonRamp, skinRamp, ...texs]) t.dispose();
+  for (const t of [noiseNormal, shadowTex, faceTex, decalTex, toonRamp, skinRamp, ...texs]) t.dispose();
+
 }
 
 const api = {

@@ -13,6 +13,7 @@ import { screenInput } from "./reporting/outside.js";
 import { getCharacter, OC_TRAITS } from "./desk/oc.js";
 import { checkOutputAll } from "./safety/chunks.js";
 import { PanelBody, panelSvg } from "./pip/panel.js";
+import { decalWords } from "./pip/look.js";
 import { describe, Look, loadPipLook, PICTURE_MOODS, pipPicture, PICTURE_MAX_BYTES, pngFromDataUrl, savePipLook, type PictureMood } from "./pip/look.js";
 import type { AppDeps } from "./routes.js";
 
@@ -52,7 +53,26 @@ Catchphrase: ${or(b.catchphrase, "none")}
 Creator's notes: ${or(b.notes, "none")}`;
 }
 
+/**
+ * Text stamps on a look (stickers and drawing): checked like chat before a look is saved, here and
+ * for characters (routes.ts). The input check reports a worry (she's told first); then the output
+ * check. False when refused (the reply is already sent).
+ */
+export async function stampsOk(d: AppDeps, reply: FastifyReply, words: string[], where: string): Promise<boolean> {
+  if (!words.length) return true;
+  const text = words.join("\n");
+  const ok = await screenInput({ db: d.db, reporters: d.reporters, safety: d.safety, childName: childName(d.db) }, reply, text, where, {
+    categories: ["sexual", "romance", "personal_info"],
+    message: (bad) => bad.includes("personal_info") ? "Leave out personal details like your address or school." : COSY,
+  });
+  if (!ok) return false;
+  const v = await checkOutputAll(d.safety, words, text, "chat");
+  if (!v.ok) { reply.code(422).send({ error: `${COSY} Try different words on the sticker?` }); return false; }
+  return true;
+}
+
 export function registerPip(app: FastifyInstance, d: AppDeps) {
+
   const { db, llm, safety } = d;
   /** Text she typed here gets the same check as anywhere outside chat (worries reported, she's told first). */
   const okText = async (reply: FastifyReply, text: string, where: string) => {
@@ -85,6 +105,7 @@ export function registerPip(app: FastifyInstance, d: AppDeps) {
       moods[m] = buf;
     }
     if (b.data.look.name && !(await okText(reply, b.data.look.name, "Pip's name in My Pip"))) return;
+    if (!(await stampsOk(d, reply, decalWords(b.data.look), "a sticker on My Pip"))) return;
     // The name on My Pip is Pip's name everywhere (the header, profile, chat), so it renames Pip too.
     const name = b.data.look.name.trim();
     const profile = name && name !== loadProfile(db).name ? saveProfile(db, { ...loadProfile(db), name: name.slice(0, 24) }) : null;

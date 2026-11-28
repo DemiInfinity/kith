@@ -23,7 +23,8 @@ import { applySoul, decline as declineChange, getChange, listChanges, memoryForA
 import { KIND_NAMES, SANDBOX_CSP, sandboxDocument, type Studio } from "./desk/studio.js";
 import { DeskError } from "./desk/deskClient.js";
 import { addWorld, deleteCharacter, deleteWorld, listCharacters, listWorld, saveCharacter, Sheet, sheetWords } from "./desk/oc.js";
-import { registerPip } from "./routes-pip.js";
+import { registerPip, stampsOk } from "./routes-pip.js";
+import { decalWords } from "./pip/look.js";
 import { pipPictureVersion } from "./pip/look.js";
 import { createReport, deliverReport, listReports, type Reporter } from "./reporting/reporter.js";
 import { toolLog } from "./connections/connections.js";
@@ -583,13 +584,16 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
   app.post("/api/oc/characters", { preHandler: child }, async (req, reply) => {
     const fields = Sheet.partial().parse(req.body);
     if (ocWorry(reply, fields)) return;
+    if (!(await stampsOk(d, reply, decalWords(fields.model), "a sticker on a character"))) return;
     const r = saveCharacter(db, { fields });
     return r.ok ? r.character : reply.code(422).send({ error: `Not saved: ${r.problems.join("; ")}` });
   });
   app.put("/api/oc/characters/:id", { preHandler: child }, async (req, reply) => {
     const fields = Sheet.partial().parse(req.body);
     if (ocWorry(reply, fields)) return;
-    const r = saveCharacter(db, { id: Number((req.params as { id: string }).id), fields });
+    if (!(await stampsOk(d, reply, decalWords(fields.model), "a sticker on a character"))) return;
+    const r = saveCharacter(db, { id:
+ Number((req.params as { id: string }).id), fields });
     return r.ok ? r.character : reply.code(422).send({ error: `Not saved: ${r.problems.join("; ")}` });
   });
   app.delete("/api/oc/characters/:id", { preHandler: child }, async (req) => ({ ok: deleteCharacter(db, Number((req.params as { id: string }).id)) }));

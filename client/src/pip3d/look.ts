@@ -1,7 +1,10 @@
 // What a 3D Pip (or one of her characters) looks like, as plain data. The server checks the same
 // lists (server/src/pip/look.ts): anything not on them is refused, so keep the two in step.
 
+import { type Decal, normaliseDecal } from "./decal";
+
 export const KINDS = ["blob", "chibi"] as const;
+
 export const STYLES = ["glossy", "clay", "plush", "toon"] as const;
 export const PATTERNS = ["plain", "galaxy", "spots", "stripes"] as const;
 export const EARS = ["none", "wolf", "fox", "bunny", "bear", "cat"] as const;
@@ -76,6 +79,8 @@ export interface Look {
   eyesHex?: string;
   outfitPattern?: (typeof OUTFIT_PATTERNS)[number];
   tune?: Tune;
+  /** Stickers and drawing on the hoodie (chibi) or the tummy (blob): vector data only (decal.ts). */
+  decal?: Decal;
 }
 
 /** The colours actually drawn: a free colour when there is one, else the named one. */
@@ -160,6 +165,8 @@ function optionalExtras(r: Record<string, unknown>, base: Look): Partial<Look> {
     for (const k of Object.keys(TUNE) as (keyof Tune)[]) { const v = Number(t[k]); if (Number.isFinite(v)) tune[k] = Math.round(Math.max(TUNE[k].min, Math.min(TUNE[k].max, v)) * 100) / 100; }
     if ((Object.keys(TUNE) as (keyof Tune)[]).some((k) => tune[k] !== DEFAULT_TUNE[k])) out.tune = tune;
   }
+  const decal = r.decal !== undefined ? normaliseDecal(r.decal) : base.decal;
+  if (decal) out.decal = decal;
   return out;
 }
 

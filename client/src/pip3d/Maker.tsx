@@ -12,6 +12,8 @@ import {
   type Activity, type Look, type Mood3D,
 } from "./look";
 import { Pip3D, prefersStill } from "./Stage";
+import { DecalPainter } from "./DecalPainter";
+
 
 export type MakerFor = "pip" | "oc";
 
@@ -348,6 +350,7 @@ export function LookPanel({ forWhat, look, setLook, companion, name }: {
       {chipRow("WEARING", chibi ? (["beanie", "scarf", "glasses", "headphones", "bow", "hairclip", "starclips", "horns", "wings", "backpack"] as const) : (["beanie", "scarf", "glasses", "headphones", "bow", "horns", "wings"] as const),
         LABEL.wear, wearOn, (w) => set({ wear: wearOn(w) ? look.wear.filter((x) => x !== w) : [...look.wear, w] }))}
       <TuneSliders look={look} set={set} chibi={chibi} />
+      {(!chibi || look.outfitStyle === "hoodie") && <DecalPainter decal={look.decal} onChange={(decal) => set({ decal })} where={chibi ? "the hoodie" : "the tummy"} />}
 
       {wearOn("beanie") && swatchRow("BEANIE", Object.fromEntries(BEANIES.map((b) => [b, b])) as Record<Look["beanie"], string>, look.beanie, (k) => set({ beanie: k }), LABEL.beanie)}
     </div>

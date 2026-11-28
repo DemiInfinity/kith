@@ -26,6 +26,21 @@ export const TUNE = { head: [0.9, 1.12], eyes: [0.85, 1.2], eyeShape: [0, 1], ha
 export const HEX = /^#[0-9A-F]{6}$/;
 const hex = z.string().transform((s) => s.toUpperCase()).pipe(z.string().regex(HEX));
 const range = ([lo, hi]: readonly [number, number]) => z.number().min(lo).max(hi);
+// Stickers and drawing on the hoodie or the blob's tummy (client/src/pip3d/decal.ts): vector data
+// only, never an uploaded picture, capped, and kept on the home server. Text stamps are checked like
+// chat wherever a look is saved (routes-pip.ts, routes.ts).
+export const STICKERS = ["star", "moon", "flower", "paw", "bolt", "note", "smile", "cloud"] as const;
+export const DECAL_MAX_BYTES = 12_000;
+const unit = z.number().min(0).max(1);
+export const Decal = z.object({
+  stickers: z.array(z.object({ k: z.enum(STICKERS), x: unit, y: unit, s: z.number().min(0.05).max(0.4), r: z.number().min(-3.2).max(3.2), c: z.string().regex(/^#[0-9A-F]{6}$/) }).strict()).max(24),
+  strokes: z.array(z.object({ c: z.string().regex(/^#[0-9A-F]{6}$/), w: z.number().int().min(1).max(12), p: z.array(unit).min(2).max(240).refine((p) => p.length % 2 === 0, "points come in pairs") }).strict()).max(24),
+  texts: z.array(z.object({ t: z.string().trim().min(1).max(20), x: unit, y: unit, s: z.number().min(0.06).max(0.3), c: z.string().regex(/^#[0-9A-F]{6}$/) }).strict()).max(3),
+}).strict().refine((d) => JSON.stringify(d).length <= DECAL_MAX_BYTES, "too much drawing");
+export type Decal = z.infer<typeof Decal>;
+/** The words in a look's text stamps (checked like chat before it's saved). */
+export const decalWords = (l: { decal?: Decal } | null | undefined) => (l?.decal?.texts ?? []).map((t) => t.t);
+
 export const Tune = z.object({ head: range(TUNE.head), eyes: range(TUNE.eyes), eyeShape: range(TUNE.eyeShape), hair: range(TUNE.hair), ears: range(TUNE.ears) }).strict();
 export const HAIRS = ["dark", "brown", "blonde", "orange", "silver", "pink", "blue", "purple", "red"] as const;
 export const HAIR_STYLES = ["short", "long", "twin", "bob", "ponytail", "buns", "curly", "braids"] as const;
@@ -61,6 +76,7 @@ export const Look = z.object({
   eyesHex: hex.optional(),
   outfitPattern: z.enum(OUTFIT_PATTERNS).optional(),
   tune: Tune.optional(),
+  decal: Decal.optional(),
 }).strict();
 export type Look = z.infer<typeof Look>;
 
@@ -303,8 +319,9 @@ export async function describe(llm: LLM | null | undefined, text: string, opts: 
       });
       if (out.refuse) return { look: base, understood: [], notYet: [], refused: true, source: "claude" };
       // the free colours, pattern and sliders aren't the model's to pick: they stay as they were
-      const { hairHex, outfitHex, eyesHex, outfitPattern, tune } = base;
-      return { look: Look.parse({ ...out.look, ...(hairHex ? { hairHex } : {}), ...(outfitHex ? { outfitHex } : {}), ...(eyesHex ? { eyesHex } : {}), ...(outfitPattern ? { outfitPattern } : {}), ...(tune ? { tune } : {}), name: base.name }), understood:
+      const { hairHex, outfitHex, eyesHex, outfitPattern, tune, decal } = base;
+      return { look: Look.parse({ ...out.look, ...(hairHex ? { hairHex } : {}), ...(outfitHex ? { outfitHex } : {}), ...(eyesHex ? { eyesHex } : {}), ...(outfitPattern ? { outfitPattern } : {}), ...(tune ? { tune } : {}), ...(decal ? { decal } : {}), name: base.name }), understood:
+
  cleanLabels(out.understood), notYet: cleanLabels(out.not_yet), refused: false, source: "claude" };
     } catch (err) {
       console.warn("[pip] describe fell back to word matching:", (err as Error).message.slice(0, 160));
