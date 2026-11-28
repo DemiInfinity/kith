@@ -59,7 +59,7 @@ pub type Result<T> = std::result::Result<T, ApiError>;
 fn slow(path: &str) -> bool {
     let p = path.split('?').next().unwrap_or("");
     const PREFIXES: &[&str] = &[
-        "/api/chat", "/api/voice/", "/api/uploads/", "/api/parent/test-chat", "/api/parent/test-report", "/api/parent/apikey",
+        "/api/chat", "/api/voice/", "/api/uploads", "/api/parent/test-chat", "/api/parent/test-report", "/api/parent/apikey",
         "/api/desk/make", "/api/pip/describe", "/api/oc/backstory", "/api/languages/ask", "/api/study/cards/generate",
         "/api/study/practice", "/api/google/read-picked", "/api/google/picked", "/api/google/actions/",
     ];
@@ -84,6 +84,8 @@ pub enum Body<'a> {
     Json(Value),
     /// Audio, a file: sent as it is with this Content-Type.
     Raw(&'a [u8], &'a str),
+    /// A file she shares (POST /api/uploads): its bytes, and its name in X-Kith-Filename.
+    File(&'a [u8], &'a str),
 }
 
 /// A plain answer: the status, its Content-Type and the bytes.
@@ -224,6 +226,7 @@ impl Client {
                     Body::None => rb.header("Content-Type", "application/json").send("{}"),
                     Body::Json(v) => rb.header("Content-Type", "application/json").send(v.to_string()),
                     Body::Raw(b, ct) => rb.header("Content-Type", *ct).send(*b),
+                    Body::File(b, name) => rb.header("Content-Type", "application/octet-stream").header("X-Kith-Filename", crate::api::enc(name)).send(*b),
                 }
             }
         };
