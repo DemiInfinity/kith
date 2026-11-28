@@ -76,7 +76,11 @@ struct Config {
     /// …and the reminder lists.
     #[serde(default)]
     share_lists: eventkit::Chosen,
-    /// Updates (updater.rs): off unless both are set, in mac/kith.config.json.
+    /// Kith › Install Updates When Quitting (updater.rs). Off: Kith asks first.
+    #[serde(default)]
+    install_updates_on_quit: bool,
+    /// Updates (updater.rs): on when mac/kith.config.json has updatePublicKey. The feed is the
+    /// server's own unless updateUrl names another.
     #[serde(default, skip_serializing)]
     update_url: Option<String>,
     #[serde(default, skip_serializing)]
@@ -240,7 +244,7 @@ fn save_config(app: &AppHandle, cfg: &Config) -> Result<(), String> {
 }
 
 /// "ai.example.com" → "https://ai.example.com". Plain http only for this machine or the local network.
-fn normalise_server(raw: &str) -> Option<String> {
+pub(crate) fn normalise_server(raw: &str) -> Option<String> {
     let raw = raw.trim().trim_end_matches('/');
     if raw.is_empty() {
         return None;
@@ -779,6 +783,14 @@ fn main() {
             let call_item = MenuItem::with_id(app, "call", "Call Pip", true, Some("Ctrl+Alt+Space"))?;
             let server_item = MenuItem::with_id(app, "server", "Change Server…", true, None::<&str>)?;
             let share_on = state.guard().config.share_calendar;
+            // Updates from home (updater.rs): only in a build with an update key.
+            let update_feed = {
+                let s = state.guard();
+                updater::configured(s.config.update_url.as_deref(), s.config.server.as_deref(), s.config.update_public_key.as_deref(), who::hint(&handle))
+            };
+            let install_on_quit = state.guard().config.install_updates_on_quit;
+            let check_updates_item = MenuItem::with_id(app, "check-updates", "Check for Updates…", true, None::<&str>)?;
+            let on_quit_item = CheckMenuItem::with_id(app, "install-on-quit", "Install Updates When Quitting", true, install_on_quit, None::<&str>)?;
             let share_item = CheckMenuItem::with_id(app, "share-calendar", "Share Calendar & Reminders with Pip", true, share_on, None::<&str>)?;
             let choose_menu = Submenu::with_items(app, "Choose What Pip Sees", true, &[])?;
             let sees_item = MenuItem::new(app, "", false, None::<&str>)?;
@@ -839,9 +851,17 @@ fn main() {
                     app_menu.insert(&server_item, 5)?;
                 }
             }
+            if update_feed.is_some() {
+                if let Some(app_menu) = menu.items()?.first().and_then(|m| m.as_submenu().cloned()) {
+                    // Straight after About, as Mac apps usually have it.
+                    app_menu.insert(&check_updates_item, 1)?;
+                    app_menu.insert(&on_quit_item, 2)?;
+                }
+            }
             app.set_menu(menu)?;
             let st = state.clone();
             let share_menu = share_item.clone();
+            let on_quit_menu = on_quit_item.clone();
             app.on_menu_event(move |app, ev| match ev.id().as_ref() {
                 "reload" => reload(app, &st),
                 // Only in the menu where it can be used; checked again in case.
@@ -852,6 +872,19 @@ fn main() {
                     }
                 }
                 "call" | "tray-call" => call_pip(app),
+                "check-updates" => updater::check_now(),
+                "install-on-quit" => {
+                    let on = on_quit_menu.is_checked().unwrap_or(false);
+                    updater::set_install_on_quit(on);
+                    let cfg = {
+                        let mut s = st.guard();
+                        s.config.install_updates_on_quit = on;
+                        s.config.clone()
+                    };
+                    if let Err(e) = save_config(app, &cfg) {
+                        eprintln!("[kith] couldn't save settings: {e}");
+                    }
+                }
                 "tray-open" => show_main(app),
                 "tray-quit" => app.exit(0),
                 "share-calendar" => {
@@ -898,7 +931,8 @@ fn main() {
             let window = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
                 .title(app_name)
                 // Tells Kith's page which app this is, so it sends X-Kith-App (each app lets in only its own person).
-                .initialization_script(format!("window.__KITH_APP__ = {:?};", who::hint(&handle)))
+                // …and its version, so the page can say when home has a newer one (components/AppUpdates.tsx).
+                .initialization_script(format!("window.__KITH_APP__ = {:?}; window.__KITH_VERSION__ = {:?};", who::hint(&handle), handle.package_info().version.to_string()))
                 .inner_size(1500.0, 920.0)
                 // The web app's desktop layout (sidebar, chat, Pip's desk) starts at 1100px.
                 .min_inner_size(1100.0, 640.0)
@@ -948,11 +982,7 @@ fn main() {
             let _ = window.show();
             apply_role(&handle, who::Role::SignedOut);
             who::start(handle.clone(), state.clone());
-            let (update_url, update_key) = {
-                let s = state.guard();
-                (s.config.update_url.clone(), s.config.update_public_key.clone())
-            };
-            updater::start(handle.clone(), update_url, update_key);
+            updater::start(handle.clone(), update_feed, install_on_quit);
             let drop_app = handle.clone();
             window.on_window_event(move |ev| match ev {
                 // Closing the window keeps Kith running in the menu bar (Quit from the menu to stop).
@@ -986,8 +1016,11 @@ fn main() {
 
     app.run(|app, event| {
         // Clicking the Dock icon brings the window back.
-        if let RunEvent::Reopen { .. } = event {
-            show_main(app);
+        match event {
+            RunEvent::Reopen { .. } => show_main(app),
+            // Kith › Install Updates When Quitting: a downloaded update goes in now.
+            RunEvent::Exit => updater::install_pending(),
+            _ => {}
         }
     });
 }

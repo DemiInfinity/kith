@@ -315,51 +315,33 @@ With signing, urgent parent notifications could also use "Time Sensitive" (it ne
 
 ## Updates
 
-The app can update itself with Tauri's updater (`mac/src-tauri/src/updater.rs`). It's **off** unless
-`mac/kith.config.json` has both of these when you build:
+The apps update themselves **from your own Kith server** (`mac/src-tauri/src/updater.rs`); the whole flow (key,
+build, upload, rollback, the feed format) is in [updates.md](updates.md). In short:
 
-```json
-{ "server": "https://ai.example.com", "updateUrl": "https://example.com/kith/{app}/latest.json", "updatePublicKey": "dW50cnVzdGVkIGNvbW1lbnQ6…" }
-```
+- It's **on** when `mac/kith.config.json` has an `updatePublicKey` when you build. The app then reads
+  `<server>/api/public/updates/<child|parent>/…` on the server it's set up for, so no other address is needed:
 
-Then a minute after it starts, and once a day, the app reads `updateUrl` (https only). If there's a newer version it
-asks "Install it now?", downloads it, checks its signature against `updatePublicKey` (an update not signed with the
-matching private key is refused) and restarts.
+  ```json
+  { "server": "https://ai.example.com", "updatePublicKey": "dW50cnVzdGVkIGNvbW1lbnQ6…" }
+  ```
 
-To publish updates:
+  The server may be plain `http://` only on this Mac or the home network (as for the server address itself); every
+  update's signature is checked against `updatePublicKey` whatever the address, and one that isn't signed with the
+  family's key is never installed. (`tauri.conf.json` sets `dangerousInsecureTransportProtocol` so the updater will
+  talk to an `http://` home server at all; `updater.rs` only lets it for local addresses.)
+- It checks a minute after starting, once a day, every few minutes after a failed check until home answers again (so
+  soon after the network is back), and from **Kith › Check for Updates…**. It asks "Install / Later" first, unless
+  **Kith › Install Updates When Quitting** is ticked: then the update is downloaded and checked quietly and goes in when
+  Kith quits.
+- With an update key, `build-all.sh` also makes the signed update archives (and stops unless
+  `TAURI_SIGNING_PRIVATE_KEY` is set): `mac/dist/Kith.app.tar.gz` and `Kith-Parent.app.tar.gz`, each with its `.sig`,
+  and `Kith.update.tar` / `Kith-Parent.update.tar` (archive and `.sig` in one file) to upload in the parent view ›
+  App updates.
 
-1. **Once, make the update signing key.** This is Tauri's own key (minisign), separate from any Apple certificate:
-
-   ```bash
-   cargo tauri signer generate -w ~/.tauri/kith.key
-   ```
-
-   It asks for a password. Keep `~/.tauri/kith.key` and its password out of the repo and back them up somewhere safe
-   (a password manager): **without the private key no installed copy will accept another update**, and anyone with it
-   can push one, so never share it. The command prints the public key (also in `~/.tauri/kith.key.pub`); put that in
-   `updatePublicKey`. For a GitHub release, set
-   `"updateUrl": "https://github.com/OWNER/NAME/releases/latest/download/latest-{app}.json"`.
-2. **Build** with the key in the environment, typed at a hidden prompt rather than saved anywhere:
-
-   ```bash
-   export TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/kith.key"
-   read -s TAURI_SIGNING_PRIVATE_KEY_PASSWORD; export TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-   mac/build-all.sh
-   ```
-
-   With `updateUrl` and `updatePublicKey` both in `mac/kith.config.json`, `build-all.sh` turns on
-   `bundle.createUpdaterArtifacts` (it's `false` in `tauri.conf.json`, the same switch as the app's updater) and stops if
-   the key isn't set. `mac/dist` then also has `Kith.app.tar.gz` and `Kith-Parent.app.tar.gz`, each with its `.sig`.
-3. **Write the manifests:**
-
-   ```bash
-   mac/installer/update-manifest.py --repo OWNER/NAME --tag v0.3.0 --notes "What's new"
-   ```
-
-   It writes `mac/dist/latest-child.json` (Kith) and `latest-parent.json` (Kith Parent): Tauri's `latest.json`, with
-   the version, notes, date, and for both `darwin-aarch64` and `darwin-x86_64` (the apps are universal) the archive's
-   release URL and the contents of its `.sig`. Nothing is signed by the script.
-4. **Upload** the two archives and the two manifests to the GitHub release, along with the `.dmg` files.
+**From a GitHub release instead:** set `"updateUrl": "https://github.com/OWNER/NAME/releases/latest/download/latest-{app}.json"`
+as well (`{app}` becomes `child` or `parent`), build, then `mac/installer/update-manifest.py --repo OWNER/NAME --tag
+v0.3.0 --notes "What's new"` writes `latest-child.json` and `latest-parent.json`; upload them with the two archives.
+`updateUrl` must be https unless it's on the home network.
 
 Updates replace the app in place. They're checked against the update key, not Apple's, so until there's a Developer ID
 an updated copy is ad-hoc signed like the first one (see Install). Once Kith is shared beyond this family, sign and
@@ -376,7 +358,7 @@ notarise each update too (above).
   parent notifications use a sound instead. With signing, they could break through Focus.
 - **Developer ID signing and notarising** (see above): needs an Apple Developer account. Until then the apps are only
   signed ad hoc, so a downloaded copy needs Open Anyway once (see Install). Developer ID plus notarisation is the proper fix.
-- **Updates** are wired but off (see above): no update address or signing key yet.
+- **Updates** need the family's update key to be made and baked in (see Updates); until then they're off.
 - **Pip's Mac voice on Intel Macs.** ONNX Runtime no longer ships a prebuilt library for Intel Macs, and the Intel Mac
   mini at home managed only 0.76× real time, so Intel Macs use the home voice. Kokoro speaks only English here.
 - **Read aloud in the chat.** Pip's replies aren't read aloud outside calls yet; the Mac voice is used in calls and the

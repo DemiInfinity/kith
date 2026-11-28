@@ -50,6 +50,7 @@
   "plugins": {
     "updater": {
       "pubkey": "",
+      "dangerousInsecureTransportProtocol": true,
       "endpoints": []
     }
   }
