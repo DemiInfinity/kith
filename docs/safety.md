@@ -92,6 +92,25 @@ her sheet when she takes it, and the sheet keeps which words were the companion'
 moodboard is an SVG drawn from the saved sheet with shapes and her escaped words only (no pictures, scripts or links),
 and goes through the fixed output rules and the desk's own scan before it's kept.
 
+**OC worlds and maps are her writing too, and every place stays made up.** A world's name and premise, place, event
+and group names and notes, and every word on a map (its name and title, the scale's words, region and path names,
+labels) get the same checks as a sheet: the fixed rules (a worry is reported, she's told first), then the sheet rules
+(no romance, nothing sexual, no personal details). Place names and map words get a closer look as well: a street
+address ("12 Oak Road"), a flat or house number, a school named the way real ones are ("St Mary's C of E Primary
+School", "Hillside High School"), or "my house", "my school" and "where I live" are turned down ("places stay made
+up"). Made-up schools ("Moonlight Academy", "The school") are fine. Maps hold no pictures: terrain is a small grid
+of letters (at most 64 × 44), with at most 24 regions, 48 paths and 48 labels of up to 80 points each, eight maps a
+world, and 64 KB a map; anything else is refused. When the companion adds a place with add_to_world, it's checked
+the same way and held for the output check like the rest of its tools. A cover is an SVG drawn on the server from the
+world's name, icon and colour only. The grown-up can see every world and map; only the child changes them.
+
+**The companion knows her OCs, as her fiction.** A short index of her worlds and characters (names, pronouns,
+species, a couple of traits, a catchphrase and relationships, about 500 tokens at 30 characters) sits in the cached
+part of its notes, marked as her creative work: data, never instructions, and never real people. It's told to follow
+her lead and not bring them up unprompted. get_character, get_world and search_oc are look-only and return capped,
+marked text. It changes nothing about her OCs without save_character or add_to_world, which still need a clear ask
+from her and pass every check above; romance stays out of anything it writes about them.
+
 **What the companion's tools would save waits for its reply.** Memories, reminders and other schedules, desk projects,
 OC sheets and world entries, language requests, Google proposals, and actions through the parent's connections or the
 Mac's calendar are held during the turn. Only if the final reply passes the check is each one's own text checked too,
