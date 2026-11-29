@@ -91,6 +91,13 @@ pub fn save_prefs(f: impl FnOnce(&mut Prefs)) {
     }
 }
 
+/// Reads her choices the first time they're wanted (talk.rs is wired before this area).
+pub fn ensure_prefs(ctx: &Ctx) {
+    if lock(&PREFS).is_none() {
+        load_prefs(crate::config::dir(crate::bundle_id(ctx.app)));
+    }
+}
+
 fn load_prefs(dir: PathBuf) {
     let p: Prefs = std::fs::read(dir.join("mac.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     *lock(&PREFS) = Some((dir, p));
@@ -103,7 +110,7 @@ fn test_run() -> bool {
 
 /// Connects this area (once, at start-up).
 pub fn wire(ui: &AppWindow, ctx: &Ctx) {
-    load_prefs(crate::config::dir(crate::bundle_id(ctx.app)));
+    ensure_prefs(ctx);
     let p = prefs();
     let t = ui.global::<TalkStore>();
     t.set_songs(p.songs);

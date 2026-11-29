@@ -61,6 +61,7 @@ fn name() -> String {
 
 /// Connects this area's store callbacks (once, at start-up).
 pub fn wire(ui: &AppWindow, ctx: &Ctx) {
+    crate::features::mac::ensure_prefs(ctx);
     let p = crate::features::mac::prefs();
     *lock(&CALL) = Session::new(Mode::from_saved(&p.call_mode));
     let t = ui.global::<TalkStore>();
