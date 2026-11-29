@@ -1,0 +1,39 @@
+// Notifications (the web's Notifications.tsx, as the Mac app shows it): on this computer they come
+// from the Kith app itself (the server inbox), with a test; then which kinds can reach her.
+// Driven by features/settings.rs.
+
+import { Theme } from "../theme.slint";
+import { ShellStore } from "../shell-store.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { KToggle } from "../components/bits.slint";
+import { Page, PageHead, Label, Fine, WCard, Notice } from "../components/kit.slint";
+
+export global NotificationsStore {
+    in-out property <bool> checkins;
+    in-out property <bool> reminders;
+    in-out property <bool> desk-ready;
+    in property <string> msg;
+    in property <string> quiet: "22:00–07:00";
+    callback set-kind(string, bool);
+    callback test();
+}
+
+export component NotificationsScreen inherits Page {
+    property <string> n: ShellStore.pip-name;
+    PageHead { title: @tr("Notifications"); sub: @tr("on your phone"); }
+    WCard {
+        gap: 10px;
+        Label { text: @tr("On this Mac, notifications come from the Kith app"); }
+        Fine { text: @tr("They show up even when the window is closed, as long as Kith is in the menu bar. The first one asks for permission. You can change how they look in System Settings › Notifications › Kith."); }
+        HorizontalLayout { alignment: start; KButton { text: @tr("Send a test"); kind: ButtonKind.secondary; small: true; clicked => { NotificationsStore.test(); } } }
+    }
+    WCard {
+        gap: 2px;
+        Label { text: @tr("What can reach you"); }
+        KToggle { label: @tr("Check-ins from {} (at most twice a day)", root.n); checked <=> NotificationsStore.checkins; toggled(v) => { NotificationsStore.set-kind("checkins", v); } }
+        KToggle { label: @tr("Reminders you asked for"); checked <=> NotificationsStore.reminders; toggled(v) => { NotificationsStore.set-kind("reminders", v); } }
+        KToggle { label: @tr("When something {} made for you is ready", root.n); checked <=> NotificationsStore.desk-ready; toggled(v) => { NotificationsStore.set-kind("deskReady", v); } }
+    }
+    if NotificationsStore.msg != "": Notice { text: NotificationsStore.msg; }
+    Fine { text: @tr("Nothing ever arrives in quiet hours ({}); reminders wait until morning. {} never calls you, and never guilt-trips.", NotificationsStore.quiet, root.n); }
+}

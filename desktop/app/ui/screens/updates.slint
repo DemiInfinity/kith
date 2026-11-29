@@ -1,0 +1,31 @@
+// "A new Kith is ready": Install or Later. Only shown for an update that has already been
+// downloaded and checked against the family's key (kith-core updates.rs).
+
+import { Theme } from "../theme.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { Body, Small } from "../components/bits.slint";
+import { Sheet } from "../components/sheet.slint";
+
+export global UpdateStore {
+    in-out property <bool> offered;
+    in property <string> version;
+    in property <string> notes;
+    in property <bool> busy;
+    in property <string> status;
+    callback install();
+    callback later();
+    callback check-now();
+}
+
+export component UpdateSheet inherits Sheet {
+    title: @tr("A new Kith is ready");
+    close => { UpdateStore.later(); }
+    Body { text: @tr("Kith {} is downloaded and checked. Install it now? Kith restarts to finish.", UpdateStore.version); }
+    if UpdateStore.notes != "": Small { text: UpdateStore.notes; }
+    if UpdateStore.status != "": Body { text: UpdateStore.status; accessible-live-region: polite; }
+    HorizontalLayout {
+        alignment: end; spacing: 10px;
+        KButton { text: @tr("Later"); kind: ButtonKind.secondary; enabled: !UpdateStore.busy; clicked => { UpdateStore.later(); } }
+        KButton { text: UpdateStore.busy ? @tr("Installing…") : @tr("Install"); enabled: !UpdateStore.busy; clicked => { UpdateStore.install(); } }
+    }
+}

@@ -1,0 +1,59 @@
+// Small pieces the OC workshop's screens share: .mk-lbl, the round picture, the credit on a field
+// ("you", "you + Pip", "Pip’s idea") and the "you wrote N%" pill (client/src/screens/oc/oc.css).
+
+import { Theme } from "../theme.slint";
+
+/// .mk-lbl: a small grey label in capitals.
+export component MkLabel inherits Text {
+    font-family: Theme.sans; font-size: 12.5px; font-weight: 900; letter-spacing: 1px;
+    color: Theme.faint;
+    wrap: word-wrap;
+}
+
+/// .oc-thumb: a round picture, or the icon on a soft circle until there's a picture.
+export component Thumb inherits Rectangle {
+    in property <image> picture;
+    in property <bool> has-picture;
+    in property <string> icon;
+    in property <length> size: 88px;
+    in property <bool> plus;
+    in property <bool> ring;
+    width: size; height: size;
+    border-radius: size / 2;
+    background: @radial-gradient(circle, Theme.line 0%, Theme.card-2 100%);
+    clip: true;
+    accessible-role: none;
+    if root.has-picture: Image { width: root.size; height: root.size; source: root.picture; image-fit: cover; accessible-role: none; }
+    if !root.has-picture: Text { text: root.plus ? "+" : root.icon; font-size: root.plus ? root.size * 0.38 : root.size * 0.45; color: Theme.lilac-soft; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    if root.ring: Rectangle { border-radius: root.size / 2; border-width: 3px; border-color: Theme.lilac; }
+}
+
+/// .oc-credit: who wrote a field ("you", "you + Pip" or "Pip’s idea").
+export component CreditTag inherits Rectangle {
+    in property <string> words;
+    /// you, pip or both
+    in property <string> kind;
+    property <bool> mine: kind == "you";
+    property <bool> starts-you: kind == "both";
+    visible: words != "";
+    height: 20px;
+    width: words == "" ? 0px : t.preferred-width + 16px;
+    border-radius: 10px;
+    background: mine ? #e7b4ee24 : starts-you ? #f7a05524 : #9cc2e829;
+    accessible-role: AccessibleRole.text;
+    accessible-label: words;
+    t := Text { text: root.words; font-family: Theme.sans; font-size: 11px; font-weight: 900; color: root.mine ? Theme.lilac-soft : root.starts-you ? Theme.ember-2 : Theme.cool; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+}
+
+/// .oc-wrote: "you wrote N%" on the warm gradient.
+export component WrotePill inherits Rectangle {
+    in property <string> text;
+    visible: text != "";
+    height: 30px;
+    width: text == "" ? 0px : t.preferred-width + 24px;
+    border-radius: 15px;
+    background: @linear-gradient(90deg, #e7b4ee 0%, #f7a055 100%);
+    accessible-role: AccessibleRole.text;
+    accessible-label: @tr("How much of the writing on this sheet is yours") + ": " + text;
+    t := Text { text: root.text; font-family: Theme.sans; font-size: 13px; font-weight: 900; color: Theme.ink; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+}

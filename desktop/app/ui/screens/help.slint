@@ -1,0 +1,203 @@
+// "Grown-up?" (client/src/components/bits.tsx's HelpSheet): always one tap away (the sidebar, "/grownup"),
+// and opens by itself when a turn asks for it (openHelp). Message your grown-up (they get it
+// straight away), and the helplines the server sends in /api/me (the parent can change them).
+//
+// The worry sheet (client/src/components/WorrySheet.tsx): something typed outside chat that sounded
+// like a worry was told to the grown-up (a 422 "told-grown-up"): Pip's kind words, the helplines,
+// and a way back to chat. Not an error: nothing is wrong with them.
+//
+// Both are the web's light sheets. The safety rules are in docs/safety.md.
+
+import { Theme } from "../theme.slint";
+
+export struct HelplineItem {
+    name: string,
+    number: string,
+    sub: string,
+    emergency: bool,
+}
+
+export global HelpStore {
+    in-out property <bool> open;
+    in property <[HelplineItem]> helplines;
+    /// What she calls her grown-up ("Mum").
+    in property <string> parent-label: "your grown-up";
+    in property <string> pip-name: "Pip";
+    /// Set when something opened it with words of its own.
+    in property <string> notice;
+    /// pick, write, sent, failed
+    in-out property <string> stage: "pick";
+    in-out property <string> message;
+    in property <bool> sending;
+    callback copy-number(string);
+    callback send-message(string);
+
+    // The worry sheet
+    in-out property <bool> worry-open;
+    in property <string> worry-message;
+    in property <string> worry-notice;
+    in property <[HelplineItem]> worry-helplines;
+    in property <bool> worry-chat;
+    callback go-to-chat();
+}
+
+global Light {
+    out property <color> paper: #fdf3fa;
+    out property <color> ink: #2a1d3a;
+    out property <color> ink-2: #5a4a63;
+    out property <color> line: #ecdcef;
+    out property <color> edge: #d9c2df;
+    out property <color> field: #8a6a88;
+}
+
+/// A tappable row (.helper): parent (ember), line (lilac paper), sos (red).
+component Helper inherits Rectangle {
+    in property <string> glyph;
+    in property <string> title;
+    in property <string> sub;
+    /// parent, line, sos
+    in property <string> tone: "line";
+    in property <bool> action: true;
+    in property <string> label: title + ". " + sub;
+    callback clicked;
+    min-height: lay.preferred-height;
+    border-radius: 16px;
+    background: tone == "parent" ? (ta.has-hover && action ? Theme.ember.brighter(0.08) : Theme.ember) : tone == "sos" ? Theme.danger : (ta.has-hover && action ? Light.edge : Light.line);
+    accessible-role: button;
+    accessible-enabled: action;
+    accessible-label: label;
+    accessible-action-default => { if (action) { root.clicked(); } }
+    lay := HorizontalLayout {
+        padding: 12px; padding-left: 14px; padding-right: 14px; spacing: 12px;
+        Text { text: root.glyph; font-size: 22px; vertical-alignment: center; color: tone == "sos" ? #fff4ec : tone == "parent" ? Theme.ember-ink : Light.ink; accessible-role: none; }
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 1;
+            Text { text: root.title; font-size: 16px; font-weight: 800; wrap: word-wrap; color: tone == "sos" ? #fff4ec : tone == "parent" ? Theme.ember-ink : Light.ink; accessible-role: none; }
+            if root.sub != "": Text { text: root.sub; font-size: 13px; wrap: word-wrap; opacity: 0.85; color: tone == "sos" ? #fff4ec : tone == "parent" ? Theme.ember-ink : Light.ink; accessible-role: none; }
+        }
+    }
+    ta := TouchArea { enabled: root.action; mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { enabled: root.action; key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px; border-radius: 19px; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.plum; }
+}
+
+/// The web's light buttons on the sheet: ember block, and the quiet Close.
+component SheetButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> ember: false;
+    in property <bool> enabled: true;
+    callback clicked;
+    min-height: ember ? 48px : 38px;
+    min-width: t.preferred-width + 28px;
+    border-radius: self.height / 2;
+    background: ember ? (enabled ? Theme.ember : Theme.ember.with-alpha(0.5)) : transparent;
+    border-width: ember ? 0px : 1px;
+    border-color: Light.edge;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (enabled) { root.clicked(); } }
+    t := Text { text: root.text; font-size: root.ember ? 16px : 14px; font-weight: 800; color: root.ember ? Theme.ember-ink : Light.ink-2; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { enabled: root.enabled; key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px; border-radius: self.height / 2; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.plum; }
+}
+
+/// The light sheet itself: dims the window, closes with Esc or a click outside.
+component LightSheet inherits Rectangle {
+    in property <string> title;
+    callback close;
+    background: #0a060999;
+    TouchArea { clicked => { root.close(); } }
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => { if (e.text == Key.Escape) { root.close(); return accept; } reject }
+        panel := Rectangle {
+            width: min(460px, root.width - 48px);
+            height: min(lay.preferred-height, root.height - 48px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: Light.paper;
+            border-radius: 26px;
+            drop-shadow-blur: 40px;
+            drop-shadow-color: #00000080;
+            accessible-role: groupbox;
+            accessible-label: root.title;
+            TouchArea {}
+            lay := VerticalLayout {
+                padding: 18px; padding-bottom: 22px;
+                spacing: 10px;
+                HorizontalLayout { alignment: center; Rectangle { width: 44px; height: 5px; border-radius: 3px; background: Light.edge; } }
+                Text { text: root.title; font-family: Theme.serif; font-size: 24px; font-weight: 600; color: Light.ink; wrap: word-wrap; accessible-role: text; }
+                @children
+            }
+        }
+    }
+}
+
+export component HelpSheet inherits LightSheet {
+    init => { if (HelpStore.stage != "write") { HelpStore.stage = "pick"; } }
+    title: @tr("You don’t have to sort this alone");
+    close => { HelpStore.open = false; }
+    Text { text: @tr("Whatever it is, a real person can help. You won’t be in trouble."); font-size: 15px; color: Light.ink-2; wrap: word-wrap; }
+    if HelpStore.notice != "": Text { text: HelpStore.notice; font-size: 14px; color: Light.ink-2; wrap: word-wrap; }
+    if HelpStore.stage == "pick": Helper {
+        tone: "parent"; glyph: "🧡";
+        title: @tr("Message {}", HelpStore.parent-label);
+        sub: @tr("They get it straight away");
+        clicked => { HelpStore.message = ""; HelpStore.stage = "write"; }
+    }
+    if HelpStore.stage == "write": VerticalLayout {
+        spacing: 10px;
+        Rectangle {
+            height: max(90px, msg.preferred-height + 24px);
+            background: #ffffff;
+            border-radius: 14px;
+            border-width: msg.has-focus ? 2px : 1.5px;
+            border-color: msg.has-focus ? Theme.plum : Light.field;
+            msg := TextInput {
+                x: 14px; y: 12px; width: parent.width - 28px; height: parent.height - 24px;
+                text <=> HelpStore.message;
+                single-line: false; wrap: word-wrap;
+                font-size: 15px; color: Light.ink;
+                accessible-label: @tr("Message to {}", HelpStore.parent-label);
+                accessible-placeholder-text: @tr("Anything you want to say? (optional)");
+                init => { self.focus(); }
+                edited => { if (self.text.character-count > 500) { self.text = HelpStore.message; } }
+            }
+            if HelpStore.message == "": Text { x: 14px; y: 12px; text: @tr("Anything you want to say? (optional)"); font-size: 15px; color: #8a7a93; accessible-role: none; }
+        }
+        SheetButton { ember: true; enabled: !HelpStore.sending; text: HelpStore.sending ? @tr("Sending…") : @tr("Send to {}", HelpStore.parent-label); clicked => { HelpStore.send-message(HelpStore.message); } }
+    }
+    VerticalLayout {
+        accessible-role: text;
+        accessible-live-region: polite;
+        accessible-label: HelpStore.stage == "sent" ? @tr("Sent. {} knows you’d like them.", HelpStore.parent-label) : HelpStore.stage == "failed" ? @tr("That didn’t send. Please go and find {}, or call someone below.", HelpStore.parent-label) : "";
+        if HelpStore.stage == "sent": Helper { tone: "parent"; action: false; glyph: "✓"; title: @tr("Sent"); sub: @tr("{} knows you’d like them.", HelpStore.parent-label); }
+        if HelpStore.stage == "failed": Helper { tone: "line"; action: false; glyph: "⚠"; title: @tr("That didn’t send"); sub: @tr("Please go and find {}, or call someone below.", HelpStore.parent-label); }
+    }
+    for h in HelpStore.helplines: Helper {
+        tone: h.emergency ? "sos" : "line";
+        glyph: h.emergency ? "🚨" : "📞";
+        title: h.name + " · " + h.number;
+        sub: h.sub;
+        label: h.name + ", " + h.number + ". " + h.sub + ". " + @tr("Copies the number.");
+        clicked => { HelpStore.copy-number(h.number); }
+    }
+    HorizontalLayout { alignment: start; SheetButton { text: @tr("Close"); clicked => { HelpStore.open = false; } } }
+}
+
+export component WorrySheet inherits LightSheet {
+    title: @tr("{} wants to check you’re okay", HelpStore.pip-name);
+    close => { HelpStore.worry-open = false; }
+    Text { text: HelpStore.worry-message; font-size: 16px; color: Light.ink; wrap: word-wrap; }
+    if HelpStore.worry-notice != "": Text { text: HelpStore.worry-notice; font-size: 14px; color: Light.ink-2; wrap: word-wrap; }
+    for h in HelpStore.worry-helplines: Helper {
+        tone: "line"; glyph: "📞";
+        title: h.name; sub: h.number;
+        label: h.name + ", " + h.number + ". " + @tr("Copies the number.");
+        clicked => { HelpStore.copy-number(h.number); }
+    }
+    if HelpStore.worry-chat: SheetButton { ember: true; text: @tr("Go to chat"); clicked => { HelpStore.worry-open = false; HelpStore.go-to-chat(); } }
+    HorizontalLayout { alignment: start; SheetButton { text: @tr("Close"); clicked => { HelpStore.worry-open = false; } } }
+}

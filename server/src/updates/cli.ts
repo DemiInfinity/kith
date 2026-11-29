@@ -27,7 +27,7 @@ export function main(argv = process.argv.slice(2)): number {
     },
   });
   if (a.help || !a.app) {
-    console.log("usage: publish-update --app child|parent|rn-desktop --version 1.2.3 --file BUILD [--sig BUILD.sig] [--target darwin] [--arch universal] [--notes …] [--dir …] [--pubkey … | --pubkey-file …]\n       publish-update --app child --list | --current 1.2.3");
+    console.log("usage: publish-update --app child|parent|desktop --version 1.2.3 --file BUILD [--sig BUILD.sig] [--target darwin] [--arch universal] [--notes …] [--dir …] [--pubkey … | --pubkey-file …]\n       publish-update --app child --list | --current 1.2.3");
     return a.help ? 0 : 2;
   }
   const root = path.resolve(a.dir ?? updatesDir());

@@ -1,0 +1,84 @@
+// Connectors and skills (the web's Connectors.tsx): only what the grown-up switched on, what each
+// one lets Pip do (look only, or can act), and the skills with their /commands. Two to a row on a
+// computer, like the web's card grid. Driven by features/settings.rs.
+
+import { Theme } from "../theme.slint";
+import { ShellStore } from "../shell-store.slint";
+import { Icon } from "../components/icons.slint";
+import { Page, PageHead, Label, Fine, WCard, Words, SecIcon } from "../components/kit.slint";
+
+export struct ConnCard { icon: string, name: string, act: bool, what: string, tools: [string], command: string }
+export struct ConnPair { a: ConnCard, b: ConnCard, has-b: bool }
+
+export global ConnectorsStore {
+    in property <bool> loaded;
+    in property <[ConnPair]> connectors;
+    in property <[ConnPair]> skills;
+    in property <string> example: "quiz";
+    in property <bool> has-skills;
+}
+
+component ConnView inherits WCard {
+    in property <ConnCard> c;
+    in property <bool> skill;
+    gap: 10px;
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout { alignment: center; SecIcon { icon: root.c.icon; } }
+        Text { text: root.c.name; font-family: Theme.serif; font-size: 18px; font-weight: 600; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+        if !root.skill: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 26px; width: lvl.preferred-width + 20px; border-radius: 13px;
+                background: root.c.act ? #d9a3e02e : #9cc2e829;
+                lvl := HorizontalLayout {
+                    alignment: center; spacing: 5px;
+                    VerticalLayout { alignment: center; Icon { name: root.c.act ? "sparkle" : "eye"; size: 13px; tint: root.c.act ? Theme.lilac : #B8D4F0; } }
+                    Text { text: root.c.act ? @tr("can act") : @tr("look only"); font-size: 12px; font-weight: 900; color: root.c.act ? Theme.lilac : #B8D4F0; vertical-alignment: center; }
+                }
+            }
+        }
+        if root.skill && root.c.command != "": VerticalLayout {
+            alignment: start;
+            Rectangle {
+                height: 20px; width: cmd.preferred-width + 16px; border-radius: 6px; background: #d9a3e024;
+                cmd := Text { text: "/" + root.c.command; font-family: "Menlo"; font-size: 12.5px; font-weight: 700; color: Theme.lilac; }
+            }
+        }
+    }
+    Words { text: root.c.what; }
+    if root.c.tools.length > 0: HorizontalLayout {
+        spacing: 8px; alignment: start;
+        for t in root.c.tools: Rectangle {
+            height: 28px; width: tt.preferred-width + 28px; border-radius: 14px; background: Theme.card; border-width: 1px; border-color: Theme.line;
+            tt := Text { text: t; font-size: 12px; font-weight: 800; color: Theme.text-2; }
+        }
+    }
+}
+
+export component ConnectorsScreen inherits Page {
+    widest: 1120px;
+    property <string> n: ShellStore.pip-name;
+    property <string> g: ShellStore.parent-label;
+    PageHead { title: @tr("Connectors and skills"); sub: @tr("what {} can use", root.n); }
+    Fine { text: @tr("{} chooses these. Each one is either look only or can act, and {} can see every time {} uses one. {} never spends money, messages anyone or posts online, whatever is connected.", root.g, root.g, root.n, root.n); }
+    if !ConnectorsStore.loaded: Fine { text: "…"; }
+    if ConnectorsStore.loaded && ConnectorsStore.connectors.length == 0: WCard {
+        Label { text: @tr("Nothing connected yet"); }
+        Fine { text: @tr("{} just chats, helps and makes things on its desk for now. Ask {} if there’s something you’d like {} to be able to use.", root.n, root.g, root.n); }
+    }
+    for p in ConnectorsStore.connectors: HorizontalLayout {
+        spacing: 20px;
+        ConnView { c: p.a; width: (root.inner-width - 20px) / 2; }
+        if p.has-b: ConnView { c: p.b; width: (root.inner-width - 20px) / 2; }
+        if !p.has-b: Rectangle { width: (root.inner-width - 20px) / 2; }
+    }
+    if ConnectorsStore.has-skills: Label { text: @tr("Skills"); }
+    if ConnectorsStore.has-skills: Fine { text: @tr("Ways of helping that {} wrote for {}. Type a command in chat (like /{}) to use one straight away.", root.g, root.n, ConnectorsStore.example); }
+    for p in ConnectorsStore.skills: HorizontalLayout {
+        spacing: 20px;
+        ConnView { c: p.a; skill: true; width: (root.inner-width - 20px) / 2; }
+        if p.has-b: ConnView { c: p.b; skill: true; width: (root.inner-width - 20px) / 2; }
+        if !p.has-b: Rectangle { width: (root.inner-width - 20px) / 2; }
+    }
+}

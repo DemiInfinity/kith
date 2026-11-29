@@ -1,0 +1,118 @@
+// The left column (the web's nav.sidebar, 240px): Kith's mark and name, the sections with the
+// web's icons, "Grown-up?" in ember, and the line at the foot saying Pip is an AI.
+
+import { Theme } from "../theme.slint";
+import { Icon } from "../components/icons.slint";
+import { ShellStore } from "../shell-store.slint";
+import { HelpStore } from "help.slint";
+
+component NavButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> sub;
+    in property <color> fg: on ? Theme.text : Theme.muted;
+    callback clicked;
+    // .navbtn: 44px (38 for Create's parts), 12px corners, 15px weight 800 (14 for parts)
+    height: sub ? 38px : 44px;
+    border-radius: 12px;
+    background: on ? Theme.card-hi : ta.has-hover ? #ffffff0a : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-item-selected: on;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: sub ? 30px : 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            width: 22px;
+            Icon { name: root.icon; on: root.on; size: root.sub ? 18px : 22px; tint: root.on ? Theme.lilac : root.fg; x: (22px - self.width) / 2; }
+        }
+        Text {
+            text: root.label;
+            font-family: Theme.sans; font-size: root.sub ? 14px : 15px; font-weight: 800;
+            color: root.fg;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            accessible-role: none;
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: 12px; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+}
+
+/// Settings stays lit on every one of its pages (the web's SETTINGS_PAGES).
+export global NavRules {
+    public pure function on(item: string, section: string) -> bool {
+        if (item == section) { return true; }
+        if (item == "settings") {
+            return section == "personality" || section == "memory" || section == "shared" || section == "google"
+                || section == "notifications" || section == "connectors" || section == "help-centre";
+        }
+        return false;
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    width: 240px;
+    background: Theme.side;
+    accessible-role: groupbox;
+    accessible-label: @tr("Sections");
+    // border-right: 1px --line-soft
+    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line-soft; }
+    VerticalLayout {
+        padding-top: 18px; padding-bottom: 18px; padding-left: 14px; padding-right: 15px;
+        spacing: 6px;
+        // .me.brand: the app icon (44px, 12px corners, a hairline) and "Kith"
+        brand := Rectangle {
+            height: 66px;
+            accessible-role: button;
+            accessible-label: @tr("Kith home");
+            accessible-action-default => { ShellStore.navigate(ShellStore.role == "parent" ? "parent" : "chat"); }
+            HorizontalLayout {
+                padding-left: 8px; padding-top: 6px; padding-bottom: 16px; padding-right: 8px;
+                spacing: 12px;
+                Rectangle {
+                    width: 44px; height: 44px;
+                    border-radius: 12px;
+                    clip: true;
+                    Image { width: 100%; height: 100%; source: @image-url("../../icons/icon-256.png"); accessible-role: none; }
+                    Rectangle { border-radius: 12px; border-width: 1px; border-color: Theme.line; }
+                }
+                Text { text: ShellStore.app-name; font-family: Theme.serif; font-size: 20px; font-weight: 600; color: Theme.text; vertical-alignment: center; accessible-role: none; }
+            }
+            TouchArea { mouse-cursor: pointer; clicked => { ShellStore.navigate(ShellStore.role == "parent" ? "parent" : "chat"); } }
+        }
+        for n in ShellStore.nav: NavButton {
+            icon: n.glyph;
+            label: n.label;
+            sub: n.sub;
+            on: NavRules.on(n.id, ShellStore.section);
+            clicked => { ShellStore.navigate(n.id); }
+        }
+        // Kith Parent: what the grown-up sees (Parent.tsx sidebar foot).
+        if ShellStore.role == "parent": Text {
+            text: @tr("You see money, reports, the weekly summary, the desk and the tools {} used. Never everyday chats.", ShellStore.pip-name);
+            font-family: Theme.sans; font-size: Theme.small; color: Theme.faint; wrap: word-wrap;
+        }
+        if ShellStore.role == "child": NavButton {
+            icon: "grownup";
+            label: @tr("Grown-up?");
+            fg: Theme.ember;
+            accessible-label: @tr("Grown-up? Get help from a grown-up or a helpline");
+            clicked => { HelpStore.open = true; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        // .foot
+        if ShellStore.role == "child": Text {
+            text: @tr("{} is an AI, not a person. It lives on your family’s home server.", ShellStore.pip-name);
+            font-family: Theme.sans; font-size: 12.5px;
+            color: Theme.faint;
+            wrap: word-wrap;
+        }
+    }
+}

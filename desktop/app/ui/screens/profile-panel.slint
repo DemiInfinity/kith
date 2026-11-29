@@ -1,0 +1,266 @@
+// Pip's profile in the panel on the right (the web's ProfilePanel and Profile in Profile.tsx):
+// who it is and what it's doing now, then four tabs: its Desk (the desk column), Today (what it
+// did, which the grown-up sees too), Scheduled (the heartbeat and everything coming up) and Who
+// Pip is (soul, personality, more about it, memory). Driven by app/src/features/profile.rs.
+
+import { Theme } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { ShellStore } from "../shell-store.slint";
+import { Icon } from "../components/icons.slint";
+import { PipOrb } from "../components/pip-orb.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { MarkdownView, MdRow } from "../components/markdown.slint";
+import { Hand, Chip, XButton, WCard, Fine, Words, Label, MemRow, TextBox, Field, SecIcon } from "../components/kit.slint";
+import { DeskPanel } from "desk-panel.slint";
+
+export struct ActivityRow { time: string, text: string, icon: string }
+export struct ComingRow { icon: string, title: string, when: string, dim: bool, mine: int, active: bool }
+export struct MemItem { id: int, icon: string, text: string, note: string }
+
+export global ProfileStore {
+    in property <string> traits: "warm";
+    in property <string> made-by;
+    // Today
+    in property <bool> today-loaded;
+    in property <[ActivityRow]> today;
+    // Scheduled
+    in property <string> beat-every: "Every 30 minutes · always on";
+    in property <string> beat-last;
+    in property <[ComingRow]> coming;
+    in property <string> checkins-line;
+    // Who Pip is
+    in property <bool> files-loaded;
+    in property <[MdRow]> soul-rows;
+    in-out property <string> soul;
+    in property <string> soul-hint;
+    in property <[MdRow]> identity-rows;
+    in property <[MdRow]> notes-rows;
+    in-out property <string> notes;
+    in property <[MemItem]> memories;
+    in property <string> summary;
+    in-out property <string> new-memory;
+    in-out property <bool> editing-soul;
+    in-out property <bool> editing-notes;
+    in property <string> soul-error;
+    in property <string> notes-error;
+    callback tab(string);
+    callback pause(int, bool);
+    callback delete-schedule(int);
+    callback save-soul(string);
+    callback save-notes(string);
+    callback cancel-edit();
+    callback forget(int);
+    callback add-memory(string);
+    callback open-link(string);
+}
+
+/// .mdfile: a card with a name bar on top (an icon and its name), and maybe an Edit button.
+component MdFile inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    in property <string> action;
+    callback act();
+    border-radius: 16px;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+    clip: true;
+    VerticalLayout {
+        Rectangle {
+            background: Theme.card-hi;
+            HorizontalLayout {
+                padding-left: 14px; padding-right: 14px; padding-top: 8px; padding-bottom: 8px;
+                spacing: 5px;
+                VerticalLayout { alignment: center; Icon { name: root.icon; size: 15px; tint: Theme.lilac-soft; } }
+                Text { text: root.name; font-family: Theme.sans; font-size: 13px; font-weight: 900; color: Theme.lilac-soft; vertical-alignment: center; horizontal-stretch: 1; }
+                if root.action != "": KButton { text: root.action; icon: root.action == "Edit" ? "pencil" : ""; kind: ButtonKind.secondary; small: true; min-height: 30px; clicked => { root.act(); } }
+            }
+        }
+        @children
+    }
+}
+
+component Tabs inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: start;
+    Chip { text: @tr("Desk"); icon: "desk"; on: ShellStore.profile-tab == "desk"; clicked => { ProfileStore.tab("desk"); } }
+    Chip { text: @tr("Today"); icon: "clock"; on: ShellStore.profile-tab == "today"; clicked => { ProfileStore.tab("today"); } }
+    Chip { text: @tr("Scheduled"); icon: "calendar"; on: ShellStore.profile-tab == "scheduled"; clicked => { ProfileStore.tab("scheduled"); } }
+    Chip { text: @tr("Who {} is", ShellStore.pip-name); icon: "heart"; on: ShellStore.profile-tab == "who"; clicked => { ProfileStore.tab("who"); } }
+}
+
+export component ProfilePanel inherits Rectangle {
+    width: 480px;
+    background: Theme.aside;
+    accessible-role: groupbox;
+    accessible-label: @tr("{}’s profile", ShellStore.pip-name);
+    Rectangle { width: 1px; x: 0; background: Theme.line-soft; }
+    FocusScope {
+        key-pressed(e) => { if (e.text == Key.Escape) { ShellStore.profile-open = false; return accept; } reject }
+    ScrollView {
+        VerticalLayout {
+            padding-left: 18px; padding-right: 18px; padding-top: 14px; padding-bottom: 24px;
+            spacing: 14px;
+            alignment: start;
+            HorizontalLayout {
+                Hand { text: @tr("{}’s profile", ShellStore.pip-name); vertical-alignment: center; horizontal-stretch: 1; }
+                XButton { label: @tr("Close profile"); icon-size: 24px; clicked => { ShellStore.profile-open = false; } }
+            }
+            // .profilehead
+            HorizontalLayout {
+                spacing: 16px;
+                VerticalLayout { alignment: center; PipOrb { size: 104px; variant: "ring"; look: ShellStore.look; mood: ShellStore.mood; laptop: ShellStore.working; } }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text { text: ShellStore.pip-name; font-family: Theme.serif; font-size: 32px; font-weight: 600; color: Theme.text; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        accessible-role: text;
+                        accessible-live-region: polite;
+                        VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: ShellStore.working ? Theme.ok : Theme.faint; } }
+                        Text { text: @tr("Now:"); font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; }
+                        Text { text: ShellStore.doing; font-family: Theme.sans; font-size: 14px; color: Theme.text-2; horizontal-stretch: 1; wrap: word-wrap; }
+                    }
+                    Text { text: @tr("AI companion, not a person · {}", ProfileStore.traits); font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.lilac-soft; wrap: word-wrap; }
+                    Text { text: ProfileStore.made-by; font-family: Theme.sans; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+                }
+            }
+            Tabs {}
+
+            if ShellStore.profile-tab == "desk": DeskPanel { look: ShellStore.look; min-height: 420px; border-radius: 18px; }
+
+            if ShellStore.profile-tab == "today": WCard {
+                pad-x: 16px; pad-y: 14px;
+                HorizontalLayout {
+                    Label { text: @tr("What {} did today", ShellStore.pip-name); horizontal-stretch: 1; }
+                    HorizontalLayout { spacing: 4px; VerticalLayout { alignment: center; Icon { name: "eye"; size: 14px; tint: Theme.faint; } } Fine { text: @tr("{} sees this too", ShellStore.parent-label); vertical-alignment: center; } }
+                }
+                if !ProfileStore.today-loaded: Fine { text: @tr("Loading…"); }
+                if ProfileStore.today-loaded && ProfileStore.today.length == 0: Fine { text: @tr("Nothing yet today."); }
+                for a in ProfileStore.today: VerticalLayout {
+                    spacing: 6px;
+                    Rectangle { height: 1px; background: Theme.line-soft; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text { text: a.time; width: 44px; font-family: Theme.sans; font-size: 13.5px; font-weight: 800; color: Theme.faint; }
+                        Text { text: a.text; font-family: Theme.sans; font-size: 13.5px; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; }
+                        Text { text: a.icon; font-size: 13.5px; }
+                    }
+                }
+            }
+
+            if ShellStore.profile-tab == "scheduled": VerticalLayout {
+                spacing: 12px;
+                // .hbcard: the heartbeat, always on
+                Rectangle {
+                    border-radius: 18px;
+                    background: Theme.card;
+                    Rectangle { border-radius: 18px; background: @radial-gradient(circle, #d9a3e01f 0%, #d9a3e000 60%); border-width: 1px; border-color: #d9a3e059; }
+                    VerticalLayout {
+                        padding-left: 16px; padding-right: 16px; padding-top: 14px; padding-bottom: 14px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Rectangle {
+                                width: 38px; height: 38px; border-radius: 12px; background: #d9a3e029;
+                                property <float> beat: Theme.reduce-motion ? 1 : 1 + 0.06 * max(0, Math.sin(animation-tick() / 1.6s * 360deg));
+                                Icon { name: "heart"; size: 20px; tint: Theme.lilac; x: 9px; y: 9px; transform-scale-x: parent.beat; transform-scale-y: parent.beat; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text { text: @tr("Heartbeat"); font-family: Theme.sans; font-size: 16px; font-weight: 800; color: Theme.text; }
+                                Fine { text: ProfileStore.beat-every; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle { width: 28px; height: 28px; border-radius: 8px; background: Theme.card-2; accessible-role: image; accessible-label: @tr("The heartbeat can’t be paused or deleted"); Icon { name: "lock"; size: 14px; tint: Theme.muted; x: 7px; y: 7px; } }
+                            }
+                        }
+                        Fine { text: @tr("Every half hour, {} quietly looks at what’s coming up (reminders, exams, things it made you) and decides if anything needs doing. Usually nothing does. It never messages in quiet hours or just to chat.", ShellStore.pip-name); }
+                        Fine { text: ProfileStore.beat-last; }
+                    }
+                }
+                WCard {
+                    pad-x: 16px; pad-y: 14px;
+                    Label { text: @tr("Coming up"); }
+                    if ProfileStore.coming.length == 0: Fine { text: @tr("Nothing yet. Ask {} in chat: “remind me at 7 to revise”, or “every Sunday make me a quiz”.", ShellStore.pip-name); }
+                    for it in ProfileStore.coming: VerticalLayout {
+                        spacing: 6px;
+                        opacity: it.dim ? 0.55 : 1;
+                        Rectangle { height: 1px; background: Theme.line-soft; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout { alignment: center; Icon { name: it.icon; size: 18px; tint: Theme.text-2; } }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text { text: it.title; font-family: Theme.sans; font-size: 14px; color: Theme.text; wrap: word-wrap; }
+                                Fine { text: it.when; }
+                            }
+                            if it.mine > 0: KButton { text: it.active ? @tr("Pause") : @tr("Resume"); kind: ButtonKind.secondary; small: true; clicked => { ProfileStore.pause(it.mine, !it.active); } }
+                            if it.mine > 0: XButton { label: @tr("Delete {}", it.title); clicked => { ProfileStore.delete-schedule(it.mine); } }
+                        }
+                    }
+                    if ProfileStore.checkins-line != "": Fine { text: ProfileStore.checkins-line; }
+                }
+            }
+
+            if ShellStore.profile-tab == "who" && !ProfileStore.files-loaded: Fine { text: "…"; }
+            if ShellStore.profile-tab == "who" && ProfileStore.files-loaded: VerticalLayout {
+                spacing: 14px;
+                Fine { text: @tr("This is {}, the way you’ve made it. You can change any of it. (Safety rules sit underneath all of this and don’t change, whatever’s written here.)", ShellStore.pip-name); }
+                MdFile {
+                    icon: "sparkle"; name: @tr("Soul");
+                    action: ProfileStore.editing-soul ? "" : @tr("Edit");
+                    act => { ProfileStore.editing-soul = true; }
+                    if ProfileStore.editing-soul: VerticalLayout {
+                        padding: 14px; spacing: 8px;
+                        TextBox { text <=> ProfileStore.soul; min-h: 160px; label: @tr("Soul"); placeholder: @tr("Who is {}? What does it care about?", ShellStore.pip-name); }
+                        if ProfileStore.soul-error != "": Fine { text: ProfileStore.soul-error; color: Theme.ember; }
+                        HorizontalLayout { spacing: 10px; alignment: start; KButton { text: @tr("Save"); small: true; clicked => { ProfileStore.save-soul(ProfileStore.soul); } } KButton { text: @tr("Cancel"); kind: ButtonKind.secondary; small: true; clicked => { ProfileStore.cancel-edit(); } } }
+                    }
+                    if !ProfileStore.editing-soul: VerticalLayout { padding-left: 18px; padding-right: 18px; padding-top: 4px; padding-bottom: 6px; MarkdownView { rows: ProfileStore.soul-rows; open-link(u) => { ProfileStore.open-link(u); } } }
+                    VerticalLayout { padding-left: 18px; padding-right: 18px; padding-bottom: 12px; Fine { text: ProfileStore.soul-hint; } }
+                }
+                MdFile {
+                    icon: "mask"; name: @tr("Personality");
+                    action: @tr("Change look, traits & voice");
+                    act => { ShellStore.profile-open = false; ShellStore.navigate("personality"); }
+                    VerticalLayout { padding-left: 18px; padding-right: 18px; padding-top: 4px; padding-bottom: 14px; MarkdownView { rows: ProfileStore.identity-rows; } }
+                }
+                MdFile {
+                    icon: "note"; name: @tr("More about its personality");
+                    action: ProfileStore.editing-notes ? "" : @tr("Edit");
+                    act => { ProfileStore.editing-notes = true; }
+                    if ProfileStore.editing-notes: VerticalLayout {
+                        padding: 14px; spacing: 8px;
+                        TextBox { text <=> ProfileStore.notes; min-h: 160px; label: @tr("More about its personality"); placeholder: @tr("e.g. {} says “brilliant!” a lot, loves rainy days and thinks owls are underrated.", ShellStore.pip-name); }
+                        if ProfileStore.notes-error != "": Fine { text: ProfileStore.notes-error; color: Theme.ember; }
+                        HorizontalLayout { spacing: 10px; alignment: start; KButton { text: @tr("Save"); small: true; clicked => { ProfileStore.save-notes(ProfileStore.notes); } } KButton { text: @tr("Cancel"); kind: ButtonKind.secondary; small: true; clicked => { ProfileStore.cancel-edit(); } } }
+                    }
+                    if !ProfileStore.editing-notes && ProfileStore.notes-rows.length > 0: VerticalLayout { padding-left: 18px; padding-right: 18px; padding-top: 4px; padding-bottom: 6px; MarkdownView { rows: ProfileStore.notes-rows; } }
+                    if !ProfileStore.editing-notes && ProfileStore.notes-rows.length == 0: VerticalLayout { padding-left: 22px; padding-right: 22px; padding-top: 22px; padding-bottom: 6px; Fine { text: @tr("e.g. {} says “brilliant!” a lot, loves rainy days and thinks owls are underrated.", ShellStore.pip-name); } }
+                    VerticalLayout { padding-left: 18px; padding-right: 18px; padding-bottom: 12px; Fine { text: @tr("Catchphrases, favourite things, how it talks… anything that makes it feel like yours."); } }
+                }
+                MdFile {
+                    icon: "brain"; name: @tr("Memory");
+                    VerticalLayout {
+                        padding: 14px; spacing: 8px;
+                        if ProfileStore.memories.length == 0: Fine { text: @tr("Nothing yet."); }
+                        for m in ProfileStore.memories: MemRow { icon: m.icon; text: m.text; note: m.note; forget => { ProfileStore.forget(m.id); } }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Field { text <=> ProfileStore.new-memory; horizontal-stretch: 1; placeholder: @tr("Tell {} something to remember", ShellStore.pip-name); accepted => { ProfileStore.add-memory(ProfileStore.new-memory); } }
+                            KButton { text: @tr("Add"); small: true; enabled: ProfileStore.new-memory != ""; clicked => { ProfileStore.add-memory(ProfileStore.new-memory); } }
+                        }
+                        if ProfileStore.summary != "": Text { text: @tr("Our recent chats, in short"); font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; }
+                        if ProfileStore.summary != "": Words { text: ProfileStore.summary; }
+                        Fine { text: @tr("You’re in charge: {} never keeps personal details like your address or school.", ShellStore.pip-name); }
+                    }
+                }
+            }
+        }
+    }
+    }
+}

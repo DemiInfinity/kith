@@ -1,0 +1,159 @@
+// Stories with a friend (client/src/screens/Stories.tsx): her stories, and one story's passages,
+// each credited (her, her co-writer, or Pip's suggestion she can use or turn down), Pip's ideas and
+// next bits, light edits, the story bible, and saving to Google Docs. Driven by
+// app/src/features/stories.rs through StoriesStore.
+
+import { Theme } from "../theme.slint";
+import { Page, PageHead, ScreenTitle, Eyebrow, SmallText, LCard, Pair, Half, LButton, LKind, Chip, Chips, Input, TextArea, Notice, CardButton } from "../components/learning.slint";
+
+export struct StoryItem { id: int, title: string, friend: string }
+export struct StoryCastItem { icon: string, name: string }
+export struct PassageItem { id: int, who: string, text: string, suggested: bool, accepted: bool }
+
+/// This area's state and callbacks, set and answered by app/src/features/stories.rs.
+export global StoriesStore {
+    in property <bool> loaded;
+    in property <string> pip-name: "Pip";
+    callback shown();
+    pure callback tlen(string) -> int;
+
+    // The list
+    in property <[StoryItem]> stories;
+    in-out property <string> new-title;
+    in-out property <string> new-friend;
+    callback start();
+    callback open(int);
+
+    // One story
+    in property <int> open-id;
+    in property <bool> story-loaded;
+    in property <string> title;
+    in property <string> friend;
+    in property <[StoryCastItem]> cast;
+    in property <string> voice: "light";
+    in property <[PassageItem]> passages;
+    in-out property <string> author: "child";
+    in-out property <string> text;
+    in property <string> busy;
+    in property <bool> can-export;
+    in property <string> bible;
+    in property <string> msg;
+    callback back();
+    callback set-voice(string);
+    callback add();
+    callback suggest(string, int);
+    callback decide(int, bool);
+    callback update-bible();
+    callback export-doc();
+}
+
+component StoryView inherits VerticalLayout {
+    spacing: 16px;
+    HorizontalLayout { alignment: start; LButton { kind: LKind.ghost; text: @tr("← All stories"); label: @tr("All stories"); clicked => { StoriesStore.back(); } } }
+    if !StoriesStore.story-loaded: SmallText { text: "…"; }
+    if StoriesStore.story-loaded: VerticalLayout {
+        spacing: 16px;
+        ScreenTitle { text: StoriesStore.title; }
+        SmallText { text: @tr("with {} · every part is credited · only what you accept goes in", StoriesStore.friend); }
+        if StoriesStore.cast.length > 0: HorizontalLayout {
+            spacing: 8px;
+            accessible-role: list;
+            accessible-label: @tr("Cast");
+            SmallText { text: @tr("Starring"); vertical-alignment: center; horizontal-stretch: 0; }
+            Chips {
+                horizontal-stretch: 1;
+                for c in StoriesStore.cast: Rectangle {
+                    height: 40px; width: ct.preferred-width + 24px;
+                    border-radius: 20px; background: Theme.card; border-width: 1px; border-color: Theme.line;
+                    ct := Text { text: c.icon + " " + c.name; font-size: 14px; font-weight: 800; color: Theme.text-2; horizontal-alignment: center; vertical-alignment: center; accessible-role: list-item; accessible-label: c.name; }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            SmallText { text: @tr("Edits from {}:", StoriesStore.pip-name); vertical-alignment: center; horizontal-stretch: 0; }
+            Chips {
+                horizontal-stretch: 1;
+                Chip { text: @tr("Very light (your voice)"); on: StoriesStore.voice == "light"; clicked => { StoriesStore.set-voice("light"); } }
+                Chip { text: @tr("A bit smoother"); on: StoriesStore.voice == "medium"; clicked => { StoriesStore.set-voice("medium"); } }
+            }
+        }
+        for p in StoriesStore.passages: LCard {
+            dashed: p.suggested;
+            accessible-role: groupbox;
+            accessible-label: p.who;
+            HorizontalLayout {
+                Eyebrow { text: p.who.to-uppercase(); vertical-alignment: center; horizontal-stretch: 1; }
+                if p.accepted: LButton { kind: LKind.ghost; text: @tr("Suggest light edit"); enabled: StoriesStore.busy == ""; clicked => { StoriesStore.suggest("edit", p.id); } }
+            }
+            Text { text: p.text; font-size: 15px; color: Theme.text; wrap: word-wrap; }
+            if p.suggested: HorizontalLayout {
+                alignment: start; spacing: 10px;
+                LButton { text: @tr("Use it"); clicked => { StoriesStore.decide(p.id, true); } }
+                LButton { kind: LKind.ghost; text: @tr("No thanks"); clicked => { StoriesStore.decide(p.id, false); } }
+            }
+        }
+        LCard {
+            Chips {
+                Chip { text: @tr("My part"); on: StoriesStore.author == "child"; clicked => { StoriesStore.author = "child"; } }
+                Chip { text: @tr("{}’s part (paste)", StoriesStore.friend); on: StoriesStore.author == "friend"; clicked => { StoriesStore.author = "friend"; } }
+            }
+            TextArea { text <=> StoriesStore.text; placeholder: StoriesStore.author == "child" ? @tr("Write the next bit…") : @tr("Paste {}’s part here", StoriesStore.friend); }
+            HorizontalLayout { alignment: start; LButton { text: @tr("Add"); enabled: StoriesStore.tlen(StoriesStore.text) > 0; clicked => { StoriesStore.add(); } } }
+        }
+        Chips {
+            LButton { kind: LKind.ghost; enabled: StoriesStore.busy == ""; text: StoriesStore.busy == "idea" ? @tr("Thinking…") : "💡 " + @tr("Ideas for what’s next"); label: @tr("Ideas for what’s next"); clicked => { StoriesStore.suggest("idea", 0); } }
+            LButton { kind: LKind.ghost; enabled: StoriesStore.busy == ""; text: StoriesStore.busy == "continue" ? @tr("Writing…") : "✏️ " + @tr("Suggest a next bit"); label: @tr("Suggest a next bit"); clicked => { StoriesStore.suggest("continue", 0); } }
+            LButton { kind: LKind.ghost; enabled: StoriesStore.busy == ""; text: StoriesStore.busy == "bible" ? @tr("Updating…") : "📖 " + @tr("Update story bible"); label: @tr("Update story bible"); clicked => { StoriesStore.update-bible(); } }
+            if StoriesStore.can-export: LButton { kind: LKind.ghost; text: @tr("Save to Google Docs"); clicked => { StoriesStore.export-doc(); } }
+        }
+        if StoriesStore.bible != "": LCard {
+            Text { text: @tr("Story bible"); font-weight: 800; font-size: 15px; color: Theme.text; }
+            Text { text: StoriesStore.bible; font-size: 14px; color: Theme.text-3; wrap: word-wrap; }
+        }
+        if StoriesStore.msg != "": Notice { text: StoriesStore.msg; }
+        SmallText { text: @tr("{} never contacts {}, doesn’t keep anything about them, and only uses their writing for this story. Sharing the story is up to you.", StoriesStore.pip-name, StoriesStore.friend); }
+    }
+}
+
+component List inherits VerticalLayout {
+    spacing: 16px;
+    PageHead { title: @tr("Stories with a friend"); sub: @tr("two writers, one story"); }
+    // The start card and the stories, two to a row (the web's desktop grid).
+    for i in ceil((StoriesStore.stories.length + 1) / 2): Pair {
+        Half {
+            if i == 0: LCard {
+                Text { text: @tr("Start a story"); font-weight: 800; font-size: 15px; color: Theme.text; }
+                Input { placeholder: @tr("Title"); text <=> StoriesStore.new-title; max-length: 80; }
+                Input { placeholder: @tr("What do you call your co-writer? (first name or nickname)"); text <=> StoriesStore.new-friend; max-length: 30; }
+                LButton { text: @tr("Start"); enabled: StoriesStore.tlen(StoriesStore.new-title) > 0; clicked => { StoriesStore.start(); } }
+            }
+            if i > 0: CardButton {
+                property <StoryItem> s: StoriesStore.stories[i * 2 - 1];
+                label: s.title + ", " + @tr("with {}", s.friend);
+                clicked => { StoriesStore.open(s.id); }
+                Text { text: s.title; font-family: Theme.serif; font-size: 18px; font-weight: 700; color: Theme.text; wrap: word-wrap; }
+                SmallText { text: @tr("with {}", s.friend); }
+            }
+        }
+        Half {
+            if i * 2 < StoriesStore.stories.length: CardButton {
+                property <StoryItem> s: StoriesStore.stories[i * 2];
+                label: s.title + ", " + @tr("with {}", s.friend);
+                clicked => { StoriesStore.open(s.id); }
+                Text { text: s.title; font-family: Theme.serif; font-size: 18px; font-weight: 700; color: Theme.text; wrap: word-wrap; }
+                SmallText { text: @tr("with {}", s.friend); }
+            }
+        }
+    }
+}
+
+export component StoriesScreen inherits Rectangle {
+    background: Theme.hearth;
+    init => { StoriesStore.shown(); }
+    Page {
+        max-content: StoriesStore.open-id == 0 ? 1120px : 820px;
+        if StoriesStore.open-id == 0: List {}
+        if StoriesStore.open-id != 0: StoryView {}
+    }
+}

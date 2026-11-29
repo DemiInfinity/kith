@@ -1,0 +1,186 @@
+// Kith for the desktop: the window. Three columns once signed in (the web app's desktop layout):
+// the sidebar (Pip, mood, energy, sections), the section in the middle, the desk on the right.
+//
+// Each feature area keeps its own screen file and its own global store under screens/; this file
+// only places them. To add a screen: docs/desktop.md › How to add a screen.
+
+import "../fonts/Nunito.ttf";
+import "../fonts/Nunito-Italic.ttf";
+import "../fonts/Fraunces.ttf";
+import "../fonts/Caveat.ttf";
+
+import { Theme } from "theme.slint";
+import { ShellStore, NavItem } from "shell-store.slint";
+import { KButton, ButtonKind } from "components/button.slint";
+import { Card, Heading, Body, Toast } from "components/bits.slint";
+import { SetupScreen, SetupStore } from "screens/setup.slint";
+import { SignInScreen, SignInStore } from "screens/signin.slint";
+import { ChatScreen, ChatStore, ChatMessage, ThreadItem } from "screens/chat.slint";
+import { HelpSheet, WorrySheet, HelpStore, HelplineItem } from "screens/help.slint";
+import { DeskPanel, DeskPanelStore, DeskItemRow, JobRow } from "screens/desk-panel.slint";
+import { UpdateSheet, UpdateStore } from "screens/updates.slint";
+import { Sidebar } from "screens/sidebar.slint";
+import { TopBar, TopBarWho } from "screens/topbar.slint";
+import { ProfilePanel, ProfileStore, ActivityRow, ComingRow, MemItem } from "screens/profile-panel.slint";
+import { MeetScreen, MeetStore, Pick } from "screens/meet.slint";
+import { LogoMark } from "components/pip-orb.slint";
+import { MdRow, MdCell } from "components/markdown.slint";
+
+import { TalkScreen, TalkStore } from "screens/talk.slint";
+import { StudyScreen, StudyStore } from "screens/study.slint";
+import { LanguagesScreen, LanguagesStore } from "screens/languages.slint";
+import { CreateScreen, CreateStore } from "screens/create.slint";
+import { StoriesScreen, StoriesStore } from "screens/stories.slint";
+import { ArtScreen, ArtStore } from "screens/art.slint";
+import { OcScreen, OcStore } from "screens/oc.slint";
+import { MyPipScreen, MyPipStore } from "screens/my-pip.slint";
+import { DeskScreen, DeskStore } from "screens/desk.slint";
+import { SettingsScreen, SettingsStore } from "screens/settings.slint";
+import { PersonalityScreen, PersonalityStore, ChangeItem } from "screens/personality.slint";
+import { MemoryScreen, MemoryStore } from "screens/memory.slint";
+import { SharedScreen, SharedStore, SharedRow, ToolRow } from "screens/shared.slint";
+import { GoogleScreen, GoogleStore, GFile, GLine, GPending } from "screens/google.slint";
+import { NotificationsScreen, NotificationsStore } from "screens/notifications.slint";
+import { ConnectorsScreen, ConnectorsStore, ConnCard, ConnPair } from "screens/connectors.slint";
+import { HelpCentreScreen, HelpCentreStore, HelpItem, HelpTopic } from "screens/help-centre.slint";
+import { ParentScreen, ParentStore } from "screens/parent.slint";
+
+export { Theme, ShellStore, NavItem, ProfileStore, ActivityRow, ComingRow, MemItem, MeetStore, Pick, ChangeItem, SharedRow, ToolRow, GFile, GLine, GPending, ConnCard, ConnPair, HelpItem, HelpTopic, SetupStore, SignInStore, ChatStore, ChatMessage, ThreadItem, HelpStore, HelplineItem, DeskPanelStore, DeskItemRow, JobRow, UpdateStore, MdRow, MdCell }
+// One store per feature area (screens/<area>.slint).
+export { TalkStore, StudyStore, LanguagesStore, CreateStore, StoriesStore, ArtStore, OcStore, MyPipStore, DeskStore, SettingsStore, PersonalityStore, MemoryStore, SharedStore, GoogleStore, NotificationsStore, ConnectorsStore, HelpCentreStore, ParentStore }
+
+component WrongApp inherits Rectangle {
+    background: Theme.hearth;
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Card {
+                width: 460px;
+                VerticalLayout {
+                    padding: 28px; spacing: 16px;
+                    Heading { text: @tr("Wrong app"); horizontal-alignment: center; }
+                    Body { text: ShellStore.wrong-words; horizontal-alignment: center; accessible-live-region: assertive; }
+                    HorizontalLayout { alignment: center; KButton { text: @tr("Sign out and switch"); clicked => { ShellStore.sign-out(); } } }
+                }
+            }
+        }
+    }
+}
+
+/// The web's .main background: a soft lilac glow from the top, over the hearth.
+component Glow inherits Rectangle {
+    background: Theme.hearth;
+    clip: true;
+    Rectangle {
+        // radial-gradient(ellipse 90% 30% at 50% 0%, lilac 14% to nothing at 70%): a circle squashed into the ellipse
+        width: root.width * 1.8;
+        height: self.width;
+        x: (root.width - self.width) / 2;
+        y: -self.height / 2;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale-y: (root.height * 0.3) / (root.width * 0.9);
+        background: @radial-gradient(circle, #d9a3e024 0%, #d9a3e000 70%);
+    }
+}
+
+/// Home couldn't be reached at start-up (the web's CantReach).
+component CantReach inherits Glow {
+    VerticalLayout {
+        alignment: center;
+        spacing: 16px;
+        HorizontalLayout { alignment: center; LogoMark { size: 72px; } }
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: min(520px, root.width - 48px);
+                border-radius: 14px;
+                background: #d9a3e014;
+                border-width: 1px; border-color: Theme.line;
+                accessible-role: text;
+                accessible-label: ShellStore.cant-reach-words;
+                accessible-live-region: assertive;
+                VerticalLayout { padding: 12px; Text { text: ShellStore.cant-reach-words; font-size: 13px; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; } }
+            }
+        }
+        HorizontalLayout { alignment: center; KButton { text: @tr("Try again"); clicked => { ShellStore.retry(); } } }
+        Text { text: @tr("Kith tries again by itself when the internet comes back."); font-size: 12.5px; color: Theme.faint; horizontal-alignment: center; }
+    }
+}
+
+component Screens inherits Rectangle {
+    property <string> s: ShellStore.section;
+    if s == "chat": ChatScreen {}
+    if s == "talk": TalkScreen {}
+    if s == "study": StudyScreen {}
+    if s == "languages": LanguagesScreen {}
+    if s == "create": CreateScreen {}
+    if s == "stories": StoriesScreen {}
+    if s == "art": ArtScreen {}
+    if s == "oc": OcScreen {}
+    if s == "my-pip": MyPipScreen {}
+    if s == "desk": DeskScreen {}
+    if s == "settings": SettingsScreen {}
+    if s == "personality": PersonalityScreen {}
+    if s == "memory": MemoryScreen {}
+    if s == "shared": SharedScreen {}
+    if s == "google": GoogleScreen {}
+    if s == "notifications": NotificationsScreen {}
+    if s == "connectors": ConnectorsScreen {}
+    if s == "help-centre": HelpCentreScreen {}
+    if s == "parent": ParentScreen {}
+    if s == "parent-reports": ParentScreen {}
+    if s == "parent-connectors": ParentScreen {}
+    if s == "parent-skills": ParentScreen {}
+    if s == "parent-settings": ParentScreen {}
+}
+
+component Main inherits Glow {
+    property <string> s: ShellStore.section;
+    property <bool> bar: s != "talk" && ShellStore.role == "child";
+    VerticalLayout {
+        if root.bar: TopBar {}
+        Screens { vertical-stretch: 1; }
+    }
+    if root.bar && s != "my-pip": TopBarWho { x: (parent.width - self.width) / 2; y: 22px; }
+}
+
+
+export component AppWindow inherits Window {
+    title: ShellStore.app-name;
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 1100px;
+    min-height: 640px;
+    background: Theme.hearth;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.body;
+    icon: @image-url("../icons/icon-256.png");
+
+    if ShellStore.phase == "loading": Glow {
+        accessible-role: text;
+        accessible-label: @tr("Getting ready…");
+    }
+    if ShellStore.phase == "cant-reach": CantReach {}
+    if ShellStore.phase == "meet": MeetScreen {}
+    if ShellStore.phase == "setup": SetupScreen {}
+    if ShellStore.phase == "signin": SignInScreen {}
+    if ShellStore.phase == "wrong-app": WrongApp {}
+    if ShellStore.phase == "app": HorizontalLayout {
+        Sidebar {}
+        Main { horizontal-stretch: 1; }
+        if ShellStore.role == "child" && ShellStore.profile-open && ShellStore.section != "talk": ProfilePanel {}
+    }
+
+    if HelpStore.worry-open: WorrySheet {}
+    if HelpStore.open: HelpSheet {}
+    if UpdateStore.offered: UpdateSheet {}
+
+    Toast {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 20px;
+        message: ShellStore.toast;
+        error: ShellStore.toast-error;
+        dismissed => { ShellStore.dismiss-toast(); }
+    }
+}

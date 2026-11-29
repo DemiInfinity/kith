@@ -1,0 +1,109 @@
+// Settings (the Settings component in the web's Profile.tsx): usage, Pip's desk rules, the pages
+// about her and Pip in an even two-column grid, then this app's own choices (updates), Sign out,
+// and the line saying Pip is an AI. Driven by app/src/features/settings.rs.
+
+import { Theme } from "../theme.slint";
+import { ShellStore } from "../shell-store.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { KToggle } from "../components/bits.slint";
+import { Page, PageHead, Label, Fine, WCard, SetRow, LimitBar } from "../components/kit.slint";
+import { UpdateStore } from "updates.slint";
+
+export global SettingsStore {
+    in property <bool> loaded;
+    /// The rolling few-hour limit, the week, and the desk's day.
+    in property <float> window-hours: 5;
+    in property <float> window-percent: 100;
+    in property <string> window-sub;
+    in property <float> week-percent: 100;
+    in property <string> week-sub;
+    in property <float> desk-percent: 100;
+    in property <bool> show-desk: true;
+    in property <string> mode: "full";
+    /// When Pip isn't on Full power: what that means.
+    in property <string> mode-line;
+    // This app
+    in-out property <bool> install-on-quit;
+    in property <bool> updater: true;
+    callback set-install-on-quit(bool);
+}
+
+component Rules inherits WCard {
+    Label { text: @tr("{}’s desk rules", ShellStore.pip-name); }
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            spacing: 3px; horizontal-stretch: 1; width: 50%;
+            Text { text: @tr("{} can", ShellStore.pip-name); font-size: 13px; font-weight: 800; color: Theme.ok; }
+            for w in [@tr("write, draw and build little things"), @tr("read websites that aren’t blocked"), @tr("save new files to Kith on Drive"), @tr("make flashcards and plans"), @tr("keep its own journal")]: Text { text: w; font-size: 13px; color: Theme.text; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            spacing: 3px; horizontal-stretch: 1; width: 50%;
+            Text { text: @tr("{} can’t", ShellStore.pip-name); font-size: 13px; font-weight: 800; color: Theme.ember; }
+            for w in [@tr("do coursework for you"), @tr("sign in, fill forms, download or pass robot checks"), @tr("share, email or post anything"), @tr("delete or overwrite your files"), @tr("contact your friends")]: Text { text: w; font-size: 13px; color: Theme.text; wrap: word-wrap; }
+        }
+    }
+    Fine { text: @tr("The desk is a locked-down container on your home server. It can’t touch the rest of the house."); }
+}
+
+export component SettingsScreen inherits Page {
+    widest: 1120px;
+    property <string> n: ShellStore.pip-name;
+    PageHead { title: @tr("Settings"); sub: @tr("yours"); }
+    Label { text: @tr("Usage"); }
+    VerticalLayout {
+        spacing: 8px;
+        accessible-role: groupbox;
+        accessible-label: @tr("Usage");
+        if SettingsStore.mode-line != "": Fine { text: SettingsStore.mode-line; }
+        LimitBar { icon: "timer"; title: @tr("{}-hour limit", SettingsStore.window-hours); percent: SettingsStore.window-percent; sub: SettingsStore.window-sub; tone: SettingsStore.mode == "resting" ? "resting" : SettingsStore.window-percent <= 15 ? "low" : "full"; }
+        LimitBar { icon: "calendar"; title: @tr("Weekly limit"); percent: SettingsStore.week-percent; sub: SettingsStore.week-sub; tone: SettingsStore.mode == "resting" ? "resting" : SettingsStore.week-percent <= 15 ? "low" : "full"; }
+        if SettingsStore.show-desk: LimitBar { icon: "desk"; title: @tr("Desk limit"); percent: SettingsStore.desk-percent; sub: @tr("{}’s desk, today · making things never uses up your chats", root.n); tone: SettingsStore.desk-percent <= 15 ? "low" : "full"; }
+    }
+    Label { text: @tr("{}’s desk", root.n); }
+    Rules {}
+    Label { text: @tr("You and {}", root.n); }
+    VerticalLayout {
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 16px;
+            SetRow { horizontal-stretch: 1; width: 50%; icon: "idcard"; title: @tr("{}’s profile", root.n); sub: @tr("Its desk, today, what’s scheduled, and who {} is (soul, personality, memory)", root.n); clicked => { ShellStore.open-profile("desk"); } }
+            SetRow { horizontal-stretch: 1; width: 50%; icon: "pencil"; title: @tr("Edit {}", root.n); sub: @tr("Name, look, personality and voice"); clicked => { ShellStore.navigate("personality"); } }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            SetRow { horizontal-stretch: 1; width: 50%; icon: "bell"; title: @tr("Notifications"); sub: @tr("Turn on, test, and choose what reaches your phone"); clicked => { ShellStore.navigate("notifications"); } }
+            SetRow { horizontal-stretch: 1; width: 50%; icon: "brain"; title: @tr("What {} remembers", root.n); sub: @tr("See and delete memories; see check-ins"); clicked => { ShellStore.navigate("memory"); } }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            SetRow { horizontal-stretch: 1; width: 50%; icon: "eye"; title: @tr("What {} sees", ShellStore.parent-label); sub: @tr("Nothing secret here"); clicked => { ShellStore.navigate("shared"); } }
+            SetRow { horizontal-stretch: 1; width: 50%; icon: "sparkle"; title: @tr("Connectors and skills"); sub: @tr("What {} has connected {} to, and its /commands", ShellStore.parent-label, root.n); clicked => { ShellStore.navigate("connectors"); } }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            SetRow { horizontal-stretch: 1; width: 50%; icon: "cloud"; title: @tr("Google"); sub: @tr("Connect your Google account: Drive, and more if your grown-up switches it on"); clicked => { ShellStore.navigate("google"); } }
+            SetRow { horizontal-stretch: 1; width: 50%; icon: "question"; title: @tr("Help"); sub: @tr("Answers about {}, privacy, energy and more", root.n); clicked => { ShellStore.navigate("help-centre"); } }
+        }
+    }
+    // The desktop app's own choices.
+    Label { text: @tr("This app"); }
+    WCard {
+        gap: 4px;
+        Fine { text: @tr("Kith {} · home is {}", ShellStore.version, ShellStore.server); }
+        if SettingsStore.updater: KToggle {
+            label: @tr("Install updates when I quit Kith, instead of asking");
+            checked <=> SettingsStore.install-on-quit;
+            toggled(v) => { SettingsStore.set-install-on-quit(v); }
+        }
+        if SettingsStore.updater: HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            KButton { text: @tr("Check for updates"); kind: ButtonKind.secondary; small: true; clicked => { UpdateStore.check-now(); } }
+            if UpdateStore.status != "": Fine { text: UpdateStore.status; vertical-alignment: center; accessible-live-region: polite; }
+        }
+        if !SettingsStore.updater: Fine { text: @tr("Updates come with this copy of Kith from your grown-up."); }
+    }
+    KButton { text: @tr("Sign out"); kind: ButtonKind.secondary; small: true; horizontal-stretch: 1; clicked => { ShellStore.sign-out(); } }
+    Fine { text: @tr("{} is an AI, not a person. It lives on your family’s home server.", root.n); }
+}
