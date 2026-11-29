@@ -1339,13 +1339,15 @@ dialog.sheet h3:focus { outline: none; }
 @media (max-width: 1299px) { .bd-act-w { display: none; } .bd-rand .bd-act-w { display: inline; } .mk-stagebtns { flex-direction: column; align-items: flex-start; } }
 @media (max-width: 899px) {
   /* Phone: the preview stays at the top (sticky), the options flow below like a sheet, the action bar sits at the bottom. */
-  .maker { --stage-h: min(36dvh, 320px); }
+  /* Only the preview and the action bar stay put on a phone; the search, categories and tiles scroll
+     between them, so there's always room to see the tiles. */
+  .maker { --stage-h: min(30dvh, 260px); }
   .maker .mk-stage { position: sticky; top: calc(8px - (10px + var(--safe-top) + var(--hang, 14px))); height: var(--stage-h); min-height: 0; z-index: 3; box-shadow: inset 0 0 0 1px var(--line), 0 8px 16px var(--hearth); }
   .maker .mk-tabs { position: static; box-shadow: inset 0 0 0 1px var(--line-soft); }
   .mk-body:has(> .bd) { overflow: visible; }
-  .bd-top { position: sticky; top: calc(8px - (10px + var(--safe-top) + var(--hang, 14px)) + var(--stage-h) + 8px); z-index: 2; padding: 8px; }
+  .bd-top { position: static; padding: 8px; }
   .bd-panel { overflow: visible; padding: 8px 8px 16px; }
-  .bd-actions { position: sticky; bottom: 0; z-index: 2; padding: 8px; }
+  .bd-actions { position: sticky; bottom: 0; z-index: 2; padding: 8px; box-shadow: 0 -8px 16px var(--hearth); }
   .bd-cards { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
   .bd-cats button { flex-basis: 60px; min-width: 60px; }
   .mk-name { display: none; }
