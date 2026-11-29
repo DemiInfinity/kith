@@ -50,7 +50,6 @@ pub const ROUTES: &[&str] = &[
     "POST /api/parent/photos/:id/decide",
     "POST /api/parent/photos/test",
     // The read-only line in Settings (the child changes it in her Settings).
-    "GET /api/pip/remark/status",
 ];
 
 use super::enc;
