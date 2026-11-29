@@ -41,6 +41,10 @@ export interface Actor {
   react(kind: Reaction): void;
   /** A gesture from the reply, from the closed list (reactions.ts GESTURES: nod, wave, clap, dance, cheer, bow…). Anything else is ignored. */
   gesture(name: Gesture): void;
+  /** A new outfit with the wardrobe and "poof" show (about 2.6 s); `animate: false` (or Still, reduced motion, a blob) just changes it. */
+  changeOutfit(look: Look, opts?: { animate?: boolean }): void;
+  /** The outfit change held at a point (0 to 1), drawn once: for frame strips. */
+  poofAt(look: Look, p: number): void;
   /** An idle animation now (the maker's preview): one of catalogue.json's idles. */
   idle(name: string): void;
   /** A gesture or idle held at a point in it (0 to 1), drawn once: for frame strips. */

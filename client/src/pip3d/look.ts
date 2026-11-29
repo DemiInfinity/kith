@@ -22,19 +22,26 @@ export const TUNE = {
   eyeShape: { min: 0, max: 1, label: "Eye shape (round to almond)" },
   hair: { min: 0.8, max: 1.25, label: "Hair length" },
   ears: { min: 0.75, max: 1.3, label: "Ear size" },
+  // overall size only (catalogue.json ranges.body): never chest, hip or waist shaping
+  height: { min: CAT.ranges.body.height[0], max: CAT.ranges.body.height[1], label: "Height (short to tall)" },
+  round: { min: CAT.ranges.body.round[0], max: CAT.ranges.body.round[1], label: "Build (slim to round)" },
 } as const;
 export type Tune = { [K in keyof typeof TUNE]: number };
-export const DEFAULT_TUNE: Tune = { head: 1, eyes: 1, eyeShape: 0, hair: 1, ears: 1 };
+export const DEFAULT_TUNE: Tune = { head: 1, eyes: 1, eyeShape: 0, hair: 1, ears: 1, height: 1, round: 1 };
 /** A free colour (from the colour wheel), as #RRGGBB. */
 export const HEX = /^#[0-9A-F]{6}$/;
-export const HAIR_STYLES = ["short", "long", "twin", "bob", "ponytail", "buns", "curly", "braids"] as const;
+/** Every hairstyle, from the catalogue (the first eight are version 1's, so old looks keep their hair). */
+export const HAIR_STYLES = CAT.hairStyles.map((h) => h.id);
 export const OUTFIT_STYLES = ["hoodie", "dress", "dungarees", "tracksuit", "pyjamas"] as const;
 /** The moods: version 1's eleven, then the builder's (the same list as catalogue.json; a test keeps them in step). */
 export const MOODS = ["listening", "happy", "excited", "thinking", "surprised", "shy", "proud", "loving", "cheeky", "sad", "sleepy",
   "confused", "determined", "cosy", "curious", "silly", "focused", "worried"] as const;
 /** What each mood is called on screen and in the expression sheet. */
 export const MOOD_NAMES = Object.fromEntries(CAT.moods.map((m) => [m.id, m.name])) as Record<(typeof MOODS)[number], string>;
-export const ACTIVITIES =["none", "study", "art", "writing", "cocoa", "sleepy"] as const;
+/** What it's doing: version 1's six, then the rest (the same as catalogue.json; a test keeps them in step). */
+export const ACTIVITIES = ["none", "study", "art", "writing", "cocoa", "sleepy", "reading", "laptop", "tablet", "sketchpad", "notebook", "flashcards", "handheld", "music", "guitar", "ukulele", "keyboard", "singing", "dancing", "baking", "gardening", "yoga", "skipping", "football", "blocks", "knitting", "stargazing", "napping", "waking", "idea", "potion", "spell", "map", "packing"] as const;
+/** What each activity says under Pip's name ("reading", "baking something"). */
+export const ACTIVITY_STATUS = Object.fromEntries(CAT.activities.map((a) => [a.id, a.status])) as Record<(typeof ACTIVITIES)[number], string>;
 export const BEANIES = ["#E3A91C", "#E25C6E", "#6C8FE6", "#7FD0C9"] as const;
 
 export const PALETTES = {
@@ -64,7 +71,7 @@ export interface Look {
   ears: (typeof EARS)[number];
   wear: (typeof WEAR)[number][];
   hair: keyof typeof HAIR;
-  hairStyle: (typeof HAIR_STYLES)[number];
+  hairStyle: string;
   ahoge: boolean;
   eyesC: keyof typeof IRIS;
   skin: keyof typeof SKIN;
@@ -95,7 +102,12 @@ export interface Look {
   tail?: TailOpts;
   /** The idle animations it plays now and then while it's awake. */
   idles?: string[];
+  /** Hair options: fringe on or off, the parting, and a second colour (streak, tips or ombre). */
+  hairOpts?: HairOpts;
+  /** Pip's hobbies: when it's free, now and then it does one of these. */
+  hobbies?: string[];
 }
+export interface HairOpts { fringe?: boolean; part?: string; hl?: string; hlMode?: string }
 /** A piece of clothing: which, its colour and its pattern. */
 export interface Piece { id: string; c?: string; p?: string }
 export interface EyeOpts { shape?: string; pupil?: string; iris?: string; shine?: string; lashes?: string; glow?: string; left?: string; right?: string }
@@ -182,7 +194,8 @@ function optionalExtras(r: Record<string, unknown>, base: Look): Partial<Look> {
   if (t) {
     const tune = { ...DEFAULT_TUNE };
     for (const k of Object.keys(TUNE) as (keyof Tune)[]) { const v = Number(t[k]); if (Number.isFinite(v)) tune[k] = Math.round(Math.max(TUNE[k].min, Math.min(TUNE[k].max, v)) * 100) / 100; }
-    if ((Object.keys(TUNE) as (keyof Tune)[]).some((k) => tune[k] !== DEFAULT_TUNE[k])) out.tune = tune;
+    // height and build are left out at the middle, so an older look's sliders stay exactly as they were saved
+    if ((Object.keys(TUNE) as (keyof Tune)[]).some((k) => tune[k] !== DEFAULT_TUNE[k])) { const { height, round, ...rest } = tune; out.tune = { ...rest, ...(height !== 1 ? { height } : {}), ...(round !== 1 ? { round } : {}) } as Tune; }
   }
   const decal = r.decal !== undefined ? normaliseDecal(r.decal) : base.decal;
   if (decal) out.decal = decal;
@@ -218,6 +231,11 @@ function builderExtras(r: Record<string, unknown>, base: Look): Partial<Look> {
     const n = typeof t.n === "number" && Number.isFinite(t.n) ? Math.round(Math.max(lo, Math.min(hi, t.n))) : undefined;
     return tidy({ id: t.id, c: hexIn(t.c), tip: hexIn(t.tip), n, len: clampIn(t.len, R.len), thick: clampIn(t.thick, R.thick), curl: clampIn(t.curl, R.curl), fluff: clampIn(t.fluff, R.fluff), angle: clampIn(t.angle, R.angle) }); });
   pick("idles", (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => has(CAT.idles, x)))].slice(0, CAT.limits.idles) as string[] : undefined));
+  pick("hobbies", (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => has(CAT.hobbies, x)))] as string[] : undefined));
+  pick("hairOpts", (v) => { const h = obj(v); if (!h) return undefined;
+    const o = tidy({ fringe: typeof h.fringe === "boolean" ? h.fringe : undefined, part: CAT.hairOptions.part.includes(h.part as string) ? h.part as string : undefined,
+      hl: hexIn(h.hl), hlMode: CAT.hairOptions.highlight.includes(h.hlMode as string) ? h.hlMode as string : undefined });
+    return Object.keys(o).length ? o : undefined; });
   return out;
 }
 
@@ -235,6 +253,7 @@ export interface Resolved {
   ear: (Required<Pick<EarOpts, "id">> & { c: string | null; inner: string | null; tip: string | null; size: number; angle: number; droop: number }) | null;
   tail: { id: string; c: string | null; tip: string | null; n: number; len: number; thick: number; curl: number; fluff: number | null; angle: number; custom: boolean } | null;
   idles: string[];
+  hair: { fringe?: boolean; part?: string; hl?: string; hlMode: string };
 }
 /** The clothes a version 1 outfit style stands for (drawn exactly as it was). */
 export function legacyClothes(l: Pick<Look, "outfitStyle" | "outfit" | "outfitHex" | "outfitPattern" | "activity">): Record<Slot, Piece> {
@@ -289,6 +308,7 @@ export function resolveLook(l: Look): Resolved {
     eyes: { shape: l.eyes?.shape ?? "round", pupil: l.eyes?.pupil ?? "round", iris: l.eyes?.iris ?? "gradient", shine: l.eyes?.shine ?? "classic", lashes: l.eyes?.lashes ?? "classic",
       glow: l.eyes?.glow ?? "none", left: l.eyes?.left ?? eyeC, right: l.eyes?.right ?? eyeC },
     brows: l.brows ?? "soft", face: l.face ?? [], clothes, hat, acc, ear, tail, idles: l.idles ?? [],
+    hair: { ...l.hairOpts, hlMode: l.hairOpts?.hlMode ?? "streak" },
   };
 }
 
@@ -432,4 +452,21 @@ export function surpriseLook(base: Look, rnd: () => number = Math.random): Look 
     ahoge: rnd() < 0.3, eyesC: any(Object.keys(IRIS) as Look["eyesC"][]), outfit: any(Object.keys(OUTFIT) as Look["outfit"][]), outfitStyle: any(OUTFIT_STYLES),
     skin: any(Object.keys(SKIN) as Look["skin"][]), wear: wear ? [wear] : [], mood: "happy", beanie: any(BEANIES),
   };
+}
+
+// ── outfits (the wardrobe): only clothes, a hat and accessories, never who the character is ──────
+
+export interface Outfit { clothes: Partial<Record<Slot, Piece>>; hat?: { id: string; c?: string }; acc?: { id: string; c?: string }[] }
+export interface SavedOutfit { id: string; name: string; outfit: Outfit; thumb?: string; uniform?: boolean }
+export interface CurrentOutfit { id: string; name: string; outfit: Outfit; reason: string; holiday?: string }
+/** What a look is wearing now, as an outfit (the builder's fields made explicit). */
+export function outfitOf(l: Look): Outfit {
+  const b = toBuilder(l);
+  return { clothes: b.clothes ?? {}, ...(b.hat ? { hat: b.hat } : {}), acc: b.acc ?? [] };
+}
+/** The look wearing an outfit: its clothes, hat and accessories change; nothing else does. */
+export function wearOutfit(l: Look, o: Outfit | null | undefined): Look {
+  if (!o) return l;
+  const b = toBuilder(l);
+  return syncLegacy(normaliseLook({ ...b, clothes: { ...b.clothes, ...o.clothes }, hat: o.hat ?? { id: "none" }, acc: o.acc ?? [] }, b));
 }

@@ -84,7 +84,14 @@ applied.
 (`server/src/pip/catalogue.json`, see `docs/pip-builder.md`); anything else is refused. Every part is modest and
 age-appropriate: there are no body-shape options, no revealing or fetish styles, no hearts in the eyes, props are
 cartoon or fantasy only (no real weapons), and the gestures and idle animations never touch anyone. Styles (girl,
-boy, any) are presets for the face and clothes, not locks, and pronouns are kept separate. "Describe it" asks the small
+boy, any) are presets for the face and clothes, not locks, and pronouns are kept separate. Height and build are
+overall size only (never chest, hip or waist shaping), with kind labels.
+
+**Pip's wardrobe and routine.** Outfits hold only clothes, a hat and extras. Their names are checked like other text, a
+school's name is refused, and school uniforms have nowhere to put text (no names, crests, badges or logos). Her
+routine is hers to set; the parent can look. For UK bank holidays the home server asks `https://www.gov.uk/bank-holidays.json`
+at most once a day with a plain GET: it goes to gov.uk only and sends no data (no cookies, nothing about the family).
+If that fails, it uses the last list it had, or none. "Describe it" asks the small
 model to pick from those lists only (its answer is checked again), and turns down romantic or grown-up looks before
 asking; when the model can't be used, simple word matching does the same. Pictures are made in the browser from the
 3D look and only accepted as small PNGs. "Help me write it" drafts a short, kind backstory and gets the output check

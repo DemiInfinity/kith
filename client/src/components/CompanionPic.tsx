@@ -5,10 +5,10 @@
 //   rate; the profile panel), `live="hover"` only while a mouse is over it. Never with reduced motion.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { api, type Look, type Mood } from "../api";
+import { api, type AppState, type Look, type Mood } from "../api";
 import { Avatar } from "./Avatar";
 import type { PipStage } from "../pip3d/engine";
-import { normaliseLook, type Look as Look3D, type Mood3D } from "../pip3d/look";
+import { type Activity, normaliseLook, type Look as Look3D, type Mood3D, type Outfit, wearOutfit } from "../pip3d/look";
 import { useMusic } from "../lib/music";
 import { GESTURE_EVENT, isGesture } from "../pip3d/reactions";
 
@@ -42,8 +42,12 @@ export const savedLook = () => (look3d ??= api<{ look: unknown }>("/api/pip/look
 
 const reducedMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
 
-export function CompanionPic({ look, mood = "happy", size = 52, variant = "plain", laptop = false, alt = "", live = "off" }: {
-  look: Look; mood?: Mood; size?: number; variant?: "plain" | "ring" | "halo" | "side"; laptop?: boolean; alt?: string; live?: "off" | "hover" | "on";
+export function CompanionPic({ look, mood = "happy", size = 52, variant = "plain", laptop = false, alt = "", live = "off", outfit = null, activity = null }: {
+  look: Look; mood?: Mood;
+  /** What Pip is wearing now (its wardrobe routine): the live picture changes into it with the "poof". */
+  outfit?: AppState["outfit"] | null;
+  /** What Pip is really doing (lib/activity.ts): the live picture does it. */
+  activity?: string | null; size?: number; variant?: "plain" | "ring" | "halo" | "side"; laptop?: boolean; alt?: string; live?: "off" | "hover" | "on";
 }) {
   const v = usePipPicture();
   const [hover, setHover] = useState(false);
@@ -56,13 +60,19 @@ export function CompanionPic({ look, mood = "happy", size = 52, variant = "plain
       onPointerLeave={live === "hover" ? () => setHover(false) : undefined}>
       <img key={pm} className="pic-mood" src={pipPictureUrl(v, pm)} alt={alt} width={size} height={size} draggable={false}
         onError={() => setPipPicture(null)} />
-      {alive && !reducedMotion() && <LivePic mood={pm} version={v} fps={size <= 72 ? 24 : 0} />}
+      {alive && !reducedMotion() && <LivePic mood={pm} version={v} fps={size <= 72 ? 24 : 0} outfit={outfit ?? null} activity={activity ?? null} />}
     </span>
   );
 }
 
 /** The live 3D Pip over the still picture: loads the engine on first use and fades in when ready. */
-function LivePic({ mood, version: v, fps }: { mood: Mood3D; version: number; fps: number }) {
+const SEEN = "kith-outfit-seen";
+const seenOutfit = () => { try { return localStorage.getItem(SEEN); } catch { return null; } };
+const markSeen = (id: string) => { try { localStorage.setItem(SEEN, id); } catch { /* fine */ } };
+function LivePic({ mood, version: v, fps, outfit, activity }: { mood: Mood3D; version: number; fps: number; outfit: AppState["outfit"] | null; activity: string | null }) {
+  const activityRef = useRef(activity); activityRef.current = activity;
+  const base = useRef<Look3D | null>(null);
+  const outfitRef = useRef(outfit); outfitRef.current = outfit;
   const ref = useRef<HTMLCanvasElement>(null);
   const stage = useRef<PipStage | null>(null);
   const [ready, setReady] = useState(false);
@@ -77,9 +87,17 @@ function LivePic({ mood, version: v, fps }: { mood: Mood3D; version: number; fps
     void (async () => {
       const l = await savedLook();
       if (gone || !l || !ref.current) return;
+      base.current = l;
       const { createPipStage, webglAvailable } = await import("../pip3d/engine");
       if (gone || !ref.current || !webglAvailable()) return;
-      try { stage.current = createPipStage(ref.current, l, { framing: "portrait", mood: first.current, maxFps: fps, active: false, music: firstMusic.current }); setReady(true); } catch { /* the still stays */ return; }
+      // Starts in the outfit she last saw; if it has changed since (the routine moved on while she was
+      // away), the change plays once now.
+      const now = outfitRef.current, nowId = now?.id ?? "own", seen = seenOutfit();
+      const startLook = seen === nowId || seen === null ? wearOutfit(l, now?.outfit as Outfit | undefined) : l;
+      try { stage.current = createPipStage(ref.current, startLook, { framing: "portrait", mood: first.current, maxFps: fps, active: false, music: firstMusic.current }); setReady(true); } catch { /* the still stays */ return; }
+      if (seen !== null && seen !== nowId) setTimeout(() => stage.current?.changeOutfit(wearOutfit(l, now?.outfit as Outfit | undefined)), 600);
+      markSeen(nowId); shownId.current = nowId;
+      if (activityRef.current) stage.current.setActivity(activityRef.current as Activity);
       // Only moves while it can be seen (the phone and computer headers are both on the page; one is hidden).
       io = new IntersectionObserver(([e]) => stage.current?.setActive(!!e?.isIntersecting));
       io.observe(ref.current);
@@ -88,6 +106,15 @@ function LivePic({ mood, version: v, fps }: { mood: Mood3D; version: number; fps
   }, [v]);
   useEffect(() => { stage.current?.setMood(mood); }, [mood]);
   useEffect(() => { stage.current?.setMusic(music); }, [music]);
+  useEffect(() => { if (activity) stage.current?.setActivity(activity as Activity); }, [activity]);
+  // the outfit changes while she's here (scheduled, picked or "wear this today"): the wardrobe and the poof
+  const shownId = useRef<string | null>(null);
+  useEffect(() => {
+    const id = outfit?.id ?? "own";
+    if (!stage.current || !base.current || shownId.current === null || shownId.current === id) return;
+    shownId.current = id; markSeen(id);
+    stage.current.changeOutfit(wearOutfit(base.current, outfit?.outfit as Outfit | undefined));
+  }, [outfit]);
   // a reply's gesture (an emote in chat) plays here too
   useEffect(() => {
     const on = (e: Event) => { const g = (e as CustomEvent).detail; if (isGesture(g)) stage.current?.gesture(g); };

@@ -204,6 +204,7 @@ export function Settings({ me, go, state, onSaved }: { me: Me; go: (to: string) 
   const rows: [string, IconName, string, string][] = [
     ["/pip", "idcard", `${name}’s profile`, `Its desk, today, what’s scheduled, and who ${name} is (soul, personality, memory)`],
     ["/me", "pencil", `Edit ${name}`, "Name, look, personality and voice"],
+    ["/routine", "sparkle", `${name}’s routine`, "Which outfit it wears when: school days, weekends, holidays"],
     ["/notifications", "bell", "Notifications", "Turn on, test, and choose what reaches your phone"],
     ["/memory", "brain", `What ${name} remembers`, "See and delete memories; see check-ins"],
     ["/shared", "eye", `What ${me.parentLabel} sees`, "Nothing secret here"],

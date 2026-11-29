@@ -14,7 +14,7 @@ import { pipCard } from "../pip3d/pipCard";
 import { useMusic } from "../lib/music";
 import { lookParts, reportRemark } from "../lib/remarks";
 
-type Tab = "describe" | "build" | "chat";
+type Tab = "look" | "chat";
 
 const ROOM_KEY = "kith-pip-room";
 /** Up to two comic panels from the desk, newest first, as pictures for the room's wall. */
@@ -40,7 +40,7 @@ export function MyPip({ me, onSaved, lowPower = false }: { me: Me; onSaved?: (p:
   const [peek, setPeek] = useState<Look | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [tab, setTab] = useState<Tab>("describe");
+  const [tab, setTab] = useState<Tab>("look");
   const [still, setStill] = useStill();
   const [stage, setStage] = useState<PipStage | null>(null);
   const [say, setSay] = useSay();
@@ -112,15 +112,16 @@ export function MyPip({ me, onSaved, lowPower = false }: { me: Me; onSaved?: (p:
       <div className="mk-head"><h2 className="screen-title">My {companion}</h2><span className="hand">there’s only one {companion}: the friend you chat with. Make it look however you like.</span></div>
       <div className="maker">
         <MakerStage look={peek ?? look} still={still} onStage={setStage} music={music} title={look.name || companion} say={say} fallback={fallback}
-          room={{ spec: roomOn ? { lowPower, pictures } : null, toggle: toggleRoom }}
+          room={{ spec: roomOn ? { lowPower, pictures } : null, toggle: toggleRoom }} before={{ peek: (on) => setPeek(on && before ? before : null) }}
 
           menu={<SnapMenu stage={stage} name={look.name || companion} fallbackName="pip" cardLabel={`${companion} card`} card={stage ? () => pipCard(stage, stage.getLook(), look.name || companion) : undefined} />} />
         <section className="mk-panel" aria-label={`Make your ${companion}`}>
-          <MakerTabs label="Maker sections" tab={tab} setTab={setTab} tabs={[["describe", "Describe"], ["build", "Build"], ["chat", "Chat picture"]]} />
+          <MakerTabs label="Maker sections" tab={tab} setTab={setTab} tabs={[["look", "Look"], ["chat", "Chat picture"]]} />
           <div className="mk-body" role="tabpanel">
-            {tab === "describe" && <DescribePanel forWhat="pip" look={look} setLook={change} say={setSay} companion={companion} />}
-            {tab === "build" && <Builder forWhat="pip" look={look} setLook={change} companion={companion} stage={stage} still={still} setStill={setStill} peek={setPeek} before={before ?? look}
-              room={{ on: roomOn, toggle: toggleRoom }} pronouns={me.profile.pronouns} />}
+            {tab === "look" && <Builder forWhat="pip" look={look} setLook={change} companion={companion} stage={stage} still={still} setStill={setStill}
+              name={{ value: look.name, set: (v) => change({ ...look, name: v }) }} pronouns={me.profile.pronouns} owner="pip"
+              describe={<DescribePanel forWhat="pip" look={look} setLook={change} say={setSay} companion={companion} />}
+              save={{ label: `Save my ${companion}`, onSave: save, dirty, busy, status }} />}
             {tab === "chat" && (
               <div className="mk-pane">
                 <h2>Chat picture</h2>
@@ -139,10 +140,10 @@ export function MyPip({ me, onSaved, lowPower = false }: { me: Me; onSaved?: (p:
               </div>
             )}
           </div>
-          <div className="mk-foot">
+          {tab !== "look" && <div className="mk-foot">
             <span className="mk-status" role="status">{status}<span className="mk-long"> · only one {companion}, saving replaces the old look</span></span>
             <button className="btn primary" disabled={busy} onClick={save}>{busy ? "Saving…" : `Save as my ${companion}`}</button>
-          </div>
+          </div>}
         </section>
       </div>
     </div>

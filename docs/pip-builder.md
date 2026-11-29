@@ -177,6 +177,43 @@ the tail root's y axis by `amp · along · sin(t·rate + phase − along·1.6)` 
 `lift · along²`. Rate and amplitude follow the mood (a fast wag when excited or cheering, slow and low
 when sleepy or worried); springs add the lag behind head turns.
 
+### Hair (`hairStyles`, `hairOptions`)
+
+83 styles tagged `boy`, `girl`, `any` and `fantasy` (several tags each). The first eight are version
+1's (`short long twin bob ponytail buns curly braids`) with `draw.legacy`: they keep their exact old
+shapes, so an old look keeps its exact hair. Every other style is built from parts (`client/src/pip3d/hair.js`):
+
+- `crown`: `locks`, `fluffy`, `slick`, `undercut`, `spiky`, `quiff`, `afro`, `twistout`, `coils`,
+  `twists`, `cornrows`, `buzz` (the scalp shell alone).
+- `fringe`: `full`, `short`, `blunt`, `side`, `emo` (a modest side sweep), `curtain`, `spiky`,
+  `curly`, `none`. The look's `hairOpts.fringe` turns it off or on; `hairOpts.part` (`left`, `middle`,
+  `right`) mirrors side sweeps and side ponytails.
+- `sides`: how far the face-framing locks fall (θ/π).
+- `back`: `short`, `nape`, `bob`, `lob`, `shoulder`, `long`, `verylong`, `straight`, `waves`,
+  `mediumwaves`, `layers`, `curls`, `ringlets`, `wolf`, `wolflong`, `mullet`, `shag`, `locs`,
+  `boxbraids` (with `beads`), `hime`; `backLen` scales it.
+- `tails`: `{ kind, at, style, n }` with kinds `pony` (`at`: high, low, side, top; `style`: bubble,
+  scrunchie, small), `twin` (`style`: ribbon, drill, star), `bun` (`at`: top, low, back, space;
+  `style`: messy, small), `bantu`, `puffs`, `braid` (`at`: twin, side, back; `style`: fishtail,
+  flowers), `dutch`, `halfup`.
+- `wraps`: `crownbraid`, `halo`, `flowers`, `elfbraids`, `tufts`. `tips`: `stars`, `crystal`,
+  `feathers`, `flowers`. `gradient`: two colours (root to tip) for fantasy styles. `float`: the back
+  lifts and drifts (magic hair). `stiff`: nothing sways (spikes). `ahoge`: always has one.
+
+A second colour (`hairOpts.hl` with `hlMode` `streak`, `tips` or `ombre`) and the fantasy gradients
+are baked into the hair locks' vertex colours over a white material, so they cost no draws. Locks
+sway in groups (front, back, each tail, `float`) on the springs; stiff parts merge with the head.
+
+### Overall size (`tune.height`, `tune.round`)
+
+Two optional sliders, clamped to `ranges.body` (height 0.85–1.2, build 0.85–1.3), left out at 1 so
+old looks are unchanged. Height scales the body group's y (the legs and torso; the feet stay on the
+floor: `body.y = 0.04 + 0.648·(h − 1)`), and the head rides up with the neck (`+0.78·(h − 1)`) but
+keeps its size. Build scales the body's x and z (torso, arms and legs evenly). It is overall size only:
+no chest, hip or waist shaping exists, and the UI says "Build: slim · medium · round" and "Height: short
+· tall". Describe maps kind words (chubby, round, cuddly, stocky; slim, slender; tall; tiny or little
+with a noun) to the sliders. The draw count doesn't change (it's scaling).
+
 ### Eyes, brows, face
 
 `eyes.shapes`: `w`, `h` (scale the eye), `tilt` (outer corner up), `lid` (a resting lid), `sparkle`,
@@ -214,3 +251,58 @@ cloak, crown and dragon tail 37. Idle runs at 30 fps and stops after the quiet t
 The builder shows each part as a small picture of a plain chibi wearing it (`partThumbs.ts`): drawn
 off screen on one still stage, only when on screen, and kept in localStorage under
 `kith-part:v<version>.<n>:<kind>:<id>` (WebP). The desktop app can make its own the same way.
+
+## Wardrobe and routine
+
+- **Outfits** (`server/src/pip/wardrobe.ts`, `catalogue.wardrobe`): `{ id, name, outfit: { clothes, hat?, acc? }, thumb?, uniform? }`,
+  up to `wardrobe.max` (20) for Pip (`settings.pip_wardrobe`) and each character (`oc_wardrobe_<id>`), stored as
+  `{ v: 1, outfits }`. An outfit holds **only** clothes, a hat and accessories (the schema is strict), never face,
+  hair, body or species: wearing one is `wearOutfit(look, outfit)` in `look.ts`, which replaces those three fields
+  and nothing else. Names are checked like other text, and `SCHOOL_NAME` refuses a school's name. A uniform
+  (`uniform: true`) may only use `wardrobe.uniform` pieces and has nowhere to put text (no names, crests or badges).
+- **Routine** (`settings.pip_routine`, `{ v: 1, on, schoolDays, schoolStart, schoolEnd, school, home, bedtime, pyjamas,
+  weekend[], holidays[{ name, from, to, outfits[] }], bankHolidays{ region, outfits[] }, seasonal{ summer, winter },
+  override{ outfit, date } }`). Hers to edit; the parent can read it.
+- **Today's outfit**: `todaysOutfit(now, tz, routine, outfitIds, bankHolidayDates, quietStart)`, pure, in the family's
+  time zone. Order: today's override (until midnight), bedtime pyjamas (from quiet hours' start until 06:00, if
+  chosen), a term holiday, a bank holiday, the weekend (one outfit a day in turn: `days since 1970 mod n`), school
+  hours (from an hour before the start until the end), after school. Summer (June to August) and winter (December
+  to February) variants replace the home and weekend outfits. Missing outfits are skipped. The result is in
+  `/api/state` as `outfit` and mentioned lightly in the prompt.
+- **Bank holidays**: `https://www.gov.uk/bank-holidays.json`, fetched by the server with a plain GET (no cookies, no
+  data) at most once a day, cached in `settings.bank_holidays`; on failure the cache (or nothing) is used.
+- **The change**: `changeOutfit(look)` plays the wardrobe and "poof" (about 2.6 s): a wardrobe pops in behind, its
+  doors open, Pip turns and rummages, two or three clothes fly out, a cloud of puffs and sparkles grows over Pip
+  (the look swaps under it at 1.75 s), it clears and Pip spins. The puffs and the clothes are two `THREE.Points`
+  (one draw each); the wardrobe is merged. Still or reduced motion just changes the look. The live header picture
+  plays it when today's outfit changes while she's looking, or once the next time she opens Kith (it remembers
+  the last outfit she saw in `localStorage`).
+
+## Activities ("doing")
+
+- **List** (`catalogue.activities`, 34): version 1's `none study art writing cocoa sleepy` first, then `reading laptop
+  tablet sketchpad notebook flashcards handheld music guitar ukulele keyboard singing dancing baking gardening yoga
+  skipping football blocks knitting stargazing napping waking idea potion spell map packing`. Each has a `name`, the
+  `status` words shown under Pip's name ("baking something") and an optional `hobby`. `catalogue.hobbies` (music,
+  games, cooking, gardening, sport, magic, books, art, crafts, stars, adventure) are what she can pick for Pip
+  (`look.hobbies`).
+- **Drawing** (`client/src/pip3d/activities.js`): `buildActivity` makes small toon props (scaled 1.3, held ones 1.35)
+  in their own nodes, marked `userData.actProps`: one in the body's space, one on each hand pivot (so held props move
+  with the hands) and one on the head (headphones). Each node merges into one mesh and one outline (about two draws
+  each), and is never merged away into the body. The blob has no hands: it holds the same prop sets in front of it
+  (`BLOB_ACTIVITY` maps the version 1 chibi-only activities to the nearest set). Version 1's own props, the easel and
+  the bed are marked too. `actor.activityCheck()` lists each prop node with its meshes, whether it's drawn and
+  whether it's in the camera's view, for automated checks. With an activity on, head-and-shoulders pictures (the
+  header) frame down to the hands so the held prop shows. `poseFor(activity, t)` gives arm targets, head turns, a bob, a sway and sometimes a mouth shape;
+  the engine eases towards them. Effects reuse the pooled sprites (notes, Zs, sparkles, a lightbulb). A gesture
+  interrupts any activity, and talking makes Pip look up. A new activity's props appear in a small puff (the
+  wardrobe's pooled points). Loops run at the idle rate and the stage still sleeps after the quiet time.
+- **Mapping** (`server/src/pip/activity.ts`, pure, shared with the app): quiet hours → `sleepy`; resting → `napping`;
+  a desk job → by kind (`story adventure notes timeline` → `notebook`, `comic sketch poster card palette` →
+  `sketchpad`, `map` → `map`, `flashcards` → `flashcards`, `playlist` → `music`, anything else → `laptop`; a magical
+  title → `potion` or `spell`, chosen by a hash of kind and title); browsing → `tablet`; music on her Mac → `music`
+  (or `dancing` one day in three); study → `flashcards`; languages → `reading`; art → `sketchpad`; Low power →
+  `napping`; school days from 75 minutes before school → `packing`; 06:00–08:30 → `waking`; 18:00–22:00 → `cocoa`,
+  `reading` or `stargazing` (by day); otherwise, one ten-minute slot in three, one of her hobbies' activities;
+  else `none`. The server's answer (with `why`) is in `/api/state` as `activity`; the app adds music and the screen
+  she's on (`client/src/lib/activity.ts`) and the header's live picture does it.

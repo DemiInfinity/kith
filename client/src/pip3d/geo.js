@@ -51,7 +51,7 @@ export function taperTube(points, r0, r1, seg = 16, radial = 18) {
 
 
 // a hair lock: tapered, flattened, with vertex colours for darker roots, lighter tips and an "angel ring" shine band
-export function hairLockGeo(points, rMax, flat, center, offset, ring = true, seg = 30, radial = 10) {
+export function hairLockGeo(points, rMax, flat, center, offset, ring = true, seg = 30, radial = 10, colourFn = null) {
   const curve = new THREE.CatmullRomCurve3(points, false, "centripetal");
   const pos = [], col = [], idx = [];
   for (let i = 0; i <= seg; i++) {
@@ -67,7 +67,8 @@ export function hairLockGeo(points, rMax, flat, center, offset, ring = true, seg
       // middle and tinted cool lilac (it rides in the vertex colours, so it survives the merge)
       let tint = 0;
       if (ring && Math.sin(a) > -.2) { const band = .5 + .04 * Math.sin(ang * 13); const d = Math.abs(W.y - band); if (d < .04) { k = 1.62; tint = 1; } else if (d < .075) { k = 1.26; tint = .5; } }
-      col.push(k * (1 - .05 * tint), k * (1 - .03 * tint), k * (1 + .06 * tint)); }
+      const cf = colourFn ? colourFn(t) : null; // a second colour along the lock (streak, tips, ombre), over a white material
+      col.push(k * (1 - .05 * tint) * (cf ? cf[0] : 1), k * (1 - .03 * tint) * (cf ? cf[1] : 1), k * (1 + .06 * tint) * (cf ? cf[2] : 1)); }
 
   }
   for (let i = 0; i < seg; i++) for (let j = 0; j < radial; j++) { const a = i * radial + j, b = i * radial + (j + 1) % radial, c = a + radial, d = b + radial; idx.push(a, c, b, b, c, d); }

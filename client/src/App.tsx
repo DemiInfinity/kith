@@ -2,6 +2,7 @@ import { appHint, withApp, wrongAppWords } from "./lib/appHint";
 import { doneWords, handoffDevice, handoffWords, isInstalledApp, signinWords, prepareSignIn, preparedFresh, startHandoff, waitForHandoff, type Handoff, type PreparedSignIn } from "./lib/signin";
 import { checkNativeActions, startNative } from "./lib/native";
 import { useMusic } from "./lib/music";
+import { liveActivity } from "./lib/activity";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, OFFLINE_WORDS, type AppState, type Me, type Mood, type Profile, type Turn } from "./api";
 import { LogoMark } from "./components/Avatar";
@@ -39,6 +40,7 @@ const Parent = lazy(() => import("./screens/Parent").then((m) => ({ default: m.P
 const Languages = lazy(() => import("./screens/Languages").then((m) => ({ default: m.Languages })));
 const Study = lazy(() => import("./screens/Study").then((m) => ({ default: m.Study })));
 const MyPip = lazy(() => import("./screens/MyPip").then((m) => ({ default: m.MyPip })));
+const RoutinePanel = lazy(() => import("./pip3d/Wardrobe").then((m) => ({ default: m.RoutinePanel })));
 const Scene = lazy(() => import("./screens/Scene").then((m) => ({ default: m.Scene })));
 // The Mac app's own small call window (only ever opened by the Mac app).
 const CallMiniWindow = lazy(() => import("./screens/CallMiniWindow").then((m) => ({ default: m.CallMiniWindow })));
@@ -208,7 +210,7 @@ const TABS: { to: string; icon: IconName; label: string }[] = [
   { to: "/create", icon: "create", label: "Create" },
   { to: "/settings", icon: "settings", label: "Settings" },
 ];
-const SETTINGS_PAGES = ["/settings", "/me", "/memory", "/shared", "/google", "/notifications", "/connectors", "/help"];
+const SETTINGS_PAGES = ["/settings", "/me", "/memory", "/shared", "/google", "/notifications", "/connectors", "/help", "/routine"];
 
 function CreateMenu({ me, go }: { me: Me; go: (to: string) => void }) {
   return (
@@ -343,7 +345,9 @@ function ChildApp({ me: initialMe }: { me: Me }) {
   };
   const name = me.profile.name;
   const working = state?.desk.working;
-  const doing = doingText(state, baseMood, music);
+  // what Pip is really doing: the server's answer, with what only the app knows (music, the screen she's on)
+  const activity = liveActivity(state?.activity ?? null, !!music.playing, path);
+  const doing = doingText(state, baseMood, music, activity);
   const onProfile = false;
   // The 3D makers: the title sits right under the header (no room left for the hanging picture).
   const makerPage = path === "/my-pip" || path === "/oc" || path === "/scene";
@@ -370,6 +374,7 @@ function ChildApp({ me: initialMe }: { me: Me }) {
   else if (path === "/create") screen = <CreateMenu me={me} go={go} />;
   else if (path === "/lab" && AvatarLab) screen = <AvatarLab />;
   else if (path === "/help") screen = <KidHelp me={me} go={go} />;
+  else if (path === "/routine") screen = <div className="screen narrow"><RoutinePanel companion={me.profile.name} /></div>;
   else if (path === "/connectors") screen = <Connectors me={me} />;
   else if (path === "/notifications") screen = <Notifications me={me} onSaved={onSaved} />;
   else screen = (
@@ -429,7 +434,7 @@ function ChildApp({ me: initialMe }: { me: Me }) {
             {/* My Pip shows Pip itself in 3D, so its picture isn't repeated up here. */}
             {path !== "/my-pip" && <button className={`tb-who ${profileOpen ? "gone" : ""}`} onClick={() => setProfileOpen(true)} tabIndex={profileOpen ? -1 : 0} aria-hidden={profileOpen}
               aria-label={`Open ${name}’s profile. ${name} is ${doing}.`}>
-              <span className="tb-dp"><CompanionPic look={me.profile.look} mood={baseMood} size={64} variant="side" laptop={!!working} live={profileOpen || mini ? "off" : "on"} /></span>
+              <span className="tb-dp"><CompanionPic look={me.profile.look} outfit={state?.outfit ?? null} activity={activity} mood={baseMood} size={64} variant="side" laptop={!!working} live={profileOpen || mini ? "off" : "on"} /></span>
               <span className="tb-label"><b>{name}</b><span>{doing}</span></span>
             </button>}
             {!profileOpen && bubble(path === "/my-pip")}
@@ -444,7 +449,7 @@ function ChildApp({ me: initialMe }: { me: Me }) {
             {/* On a phone the 3D makers need the room: no picture up here on My Pip or the OC workshop. */}
             {!onProfile && !makerPage && (
               <button className={`tb-who ${profileOpen ? "gone" : ""}`} onClick={() => setProfileOpen(true)} aria-label={`Open ${name}’s profile. ${name} is ${doing}.`}>
-                <span className="tb-dp"><CompanionPic look={me.profile.look} mood={baseMood} size={58} variant="side" laptop={!!working} live={profileOpen || mini ? "off" : "on"} /></span>
+                <span className="tb-dp"><CompanionPic look={me.profile.look} outfit={state?.outfit ?? null} activity={activity} mood={baseMood} size={58} variant="side" laptop={!!working} live={profileOpen || mini ? "off" : "on"} /></span>
                 <span className="tb-label"><b>{name}</b><span>{doing}</span></span>
               </button>
             )}

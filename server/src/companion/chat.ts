@@ -46,6 +46,7 @@ import { turnBriefing } from "./briefing.js";
 import { claudeWebTools, webNote, webPlan, WebTurn } from "./webTools.js";
 import { WEB_RULES } from "../desk/browse.js";
 import { gestureFor, type Gesture } from "../pip/gesture.js";
+import { currentOutfit, outfitLine } from "../pip/wardrobe.js";
 export type { Mode } from "./modes.js";
 
 export type Mood = "happy" | "thinking" | "sleepy" | "resting" | "concerned";
@@ -390,6 +391,7 @@ async function generateReply(
         web.plan.kind === "off" ? "" : WEB_RULES,
         cal ? `<untrusted_calendar source="their Mac">\n${calendarNote(db).replace(/<\/?untrusted_[a-z_]*[^>]*>/gi, "")}\n</untrusted_calendar>` : "",
         musicNote(a.music),
+        outfitLine(currentOutfit(db, config.timezone, settings.quietHours.start), profile.name),
         "Older conversations are archived. Your summary covers the gist; only if they ask you to remember something specific from before that isn't in it, use recall_history to look it up (don't use it otherwise).",
       ].filter(Boolean).join("\n\n"),
     },
