@@ -1245,3 +1245,5 @@ dialog.sheet h3:focus { outline: none; }
 /* Where a chat reply's facts came from (web pages), under the bubble. */
 .sources { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; max-width: 100%; }
 .sources .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; }
+/* A reply's emote reaction (its gesture), under the bubble */
+.emote { display: inline-block; margin: 2px 0 0 6px; padding: 3px 10px; border-radius: 999px; background: rgba(231,180,238,0.12); color: var(--lilac-soft); font-weight: 800; }

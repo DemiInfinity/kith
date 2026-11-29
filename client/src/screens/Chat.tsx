@@ -12,6 +12,7 @@ import { hasKana, parseLesson, say, voiceFor } from "../lib/kana";
 import { CharacterCard } from "../components/CharacterCard";
 import { refreshCharacters } from "../lib/characters";
 import { clickOpensMenu, keyOpensMenu } from "../lib/bubble";
+import { EMOTES, isGesture, playGesture } from "../pip3d/reactions";
 
 /** What the chat is about right now (set by "Ask Pip" buttons in Study, Art, the OC workshop…). */
 export interface ChatContext { mode: Mode; ctx: ModeCtx; label: string; voice?: string }
@@ -78,6 +79,8 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
   useEffect(() => { void loadChanges(); }, []);
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [made, setMade] = useState<Record<number, Turn["effects"]>>({});
+  // emote reactions: the reply's gesture, shown under it (and played by the live picture in the header)
+  const [emotes, setEmotes] = useState<Record<number, string>>({});
   // Only one character preview animates at a time ("message id:character id"); the newest by default.
   const [liveCard, setLiveCard] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -305,6 +308,7 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
       if (turn.effects.characters.length) { refreshCharacters(); setLiveCard(`${turn.reply.id}:${turn.effects.characters[0]}`); }
       onTurn(turn);
       onMood(turn.mood);
+      if (isGesture(turn.gesture)) { setEmotes((e) => ({ ...e, [turn.reply.id]: EMOTES[turn.gesture as keyof typeof EMOTES] })); playGesture(turn.gesture); }
       setAnnounce(`${name}: ${turn.reply.text}`);
       if (turn.openHelp) openHelp();
     } catch (e) {
@@ -400,6 +404,7 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
                   ))}
                 </div>
               )}
+              {emotes[m.id] && <span className="emote small" aria-label={`${name} ${emotes[m.id].replace(/^\S+ /, "")}`}>{emotes[m.id]}</span>}
               {made[m.id]?.confirms?.map((p) => <ConfirmCard key={p.id} p={p} />)}
               {made[m.id]?.jobs.map((j) => (
                 <button key={j.id} className="filecard" onClick={() => go("/pip")}>

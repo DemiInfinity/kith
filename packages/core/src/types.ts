@@ -39,8 +39,8 @@ export interface Turn {
   child: Message; reply: Message; mood: Mood; energy: Energy; report: ReportInfo | null; openHelp: boolean;
   /** A voice call: the companion said goodbye and hangs up once the reply has been spoken. */
   endCall?: boolean;
-  /** The 3D companion's gesture for this reply (nod, wave, clap, shrug or think), if any. */
-  gesture?: "nod" | "wave" | "clap" | "shrug" | "think" | null;
+  /** The 3D companion's gesture for this reply, from the closed list in catalogue.json (nod, wave, clap, dance, cheer, bow…), if any. */
+  gesture?: "nod" | "wave" | "clap" | "shrug" | "think" | "dance" | "cheer" | "thumbsup" | "facepalm" | "peek" | "spin" | "bow" | "salute" | null;
   effects: { memories: string[]; jobs: { id: number; title: string; kind: string }[]; characters: number[]; confirms?: GooglePending[]; changes?: number[] };
 }
 /**

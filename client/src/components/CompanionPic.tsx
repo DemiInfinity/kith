@@ -10,6 +10,7 @@ import { Avatar } from "./Avatar";
 import type { PipStage } from "../pip3d/engine";
 import { normaliseLook, type Look as Look3D, type Mood3D } from "../pip3d/look";
 import { useMusic } from "../lib/music";
+import { GESTURE_EVENT, isGesture } from "../pip3d/reactions";
 
 // When the saved picture last changed (null: there isn't one). Set from /api/me and /api/state,
 // and straight away when My Pip saves.
@@ -87,5 +88,11 @@ function LivePic({ mood, version: v, fps }: { mood: Mood3D; version: number; fps
   }, [v]);
   useEffect(() => { stage.current?.setMood(mood); }, [mood]);
   useEffect(() => { stage.current?.setMusic(music); }, [music]);
+  // a reply's gesture (an emote in chat) plays here too
+  useEffect(() => {
+    const on = (e: Event) => { const g = (e as CustomEvent).detail; if (isGesture(g)) stage.current?.gesture(g); };
+    window.addEventListener(GESTURE_EVENT, on);
+    return () => window.removeEventListener(GESTURE_EVENT, on);
+  }, []);
   return <canvas ref={ref} className={`pic-live ${ready ? "on" : ""}`} aria-hidden="true" />;
 }
