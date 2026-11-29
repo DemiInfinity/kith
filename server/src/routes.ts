@@ -580,6 +580,11 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
     const job = studio.enqueue({ kind: "edit", title: "A change", brief: change, fileId: (req.params as { id: string }).id });
     return job.ok ? job.job : reply.code(409).send({ error: job.error });
   });
+  // "Remake for this app": an HTML item from before, made again as a structured one (studio.remake).
+  app.post("/api/desk/items/:id/remake", { preHandler: child, config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const job = await studio.remake((req.params as { id: string }).id);
+    return job.ok ? job.job : reply.code(409).send({ error: job.error });
+  });
 
   // ── OC workshop ───────────────────────────────────────────────────────────────────────
   // Everything at once (the workshop filters by world): characters carry their worlds, entries theirs.

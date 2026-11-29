@@ -82,12 +82,14 @@ describe("the desk safety check", () => {
     throw new Error("job didn't finish");
   };
 
-  it("finds bad words that are only in a game's JavaScript strings", async () => {
+  it("finds bad words that are only in a game's JavaScript strings (changing an HTML game from before)", async () => {
     const safety = new MarkerSafety();
     const game = `<!doctype html><html><body><h1>Space Hop</h1><button onclick="say('hi')">Go</button>
       <script>const lines = ["Hop over the rocks!", 'You found a FORBIDDEN thing'];</script></body></html>`;
     const { studio, items } = deskStudio([{ title: "Space Hop", summary: "a game", content: game }], safety);
-    const r = studio.enqueue({ kind: "game", title: "Space Hop", brief: "a space game" });
+    const old = "<!doctype html><html><body><h1>Space Hop</h1></body></html>";
+    (studio.desk as unknown as { read: unknown }).read = async () => ({ meta: { id: "d9", kind: "game", title: "Space Hop", format: "html", characterIds: [], version: 1 }, content: old, versions: [1] });
+    const r = studio.enqueue({ kind: "edit", title: "A change", brief: "more rocks", fileId: "d9" });
     expect(r.ok).toBe(true);
     const job = await waitFor(studio, (r as { job: { id: number } }).job.id);
     expect(job.status).toBe("failed");

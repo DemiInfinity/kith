@@ -376,6 +376,10 @@ export async function saveToDrive(drive: GoogleDrive, it: MirrorInput): Promise<
     return { url: (await drive.upload({ name, folder, body: markdownToHtml(it.content), bodyType: "text/html", convertTo: MIME.doc })).url };
   }
   if (it.format === "json") {
+    // A structured quiz, set of flashcards or timeline goes over as a Sheet of its rows.
+    if (it.rows?.length && ["flashcards", "quiz", "timeline"].includes(it.kind)) {
+      return { url: (await drive.upload({ name, folder, body: rowsToCsv(it.rows), bodyType: "text/csv", convertTo: MIME.sheet })).url };
+    }
     return { url: (await drive.upload({ name: `${name}.json`, folder, body: it.content, bodyType: "application/json" })).url };
   }
   // Interactive things and drawings: the file itself, plus a Sheet for flashcards/quizzes when there are rows.
