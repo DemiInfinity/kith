@@ -77,7 +77,8 @@ const Chips = <T extends string>({ label, items, on, pick }: { label: string; it
   </div>
 );
 /** A row of colour swatches, plus any colour from the wheel. */
-function Colour({ label, value, pick, swatches = SWATCHES }: { label: string; value: string | undefined; pick: (hex: string | undefined) => void; swatches?: string[] }) {
+function Colour({ label, value, pick, swatches: list = SWATCHES }: { label: string; value: string | undefined; pick: (hex: string | undefined) => void; swatches?: string[] }) {
+  const swatches = [...new Set(list.map((s) => s.toUpperCase()))];
   return (
     <div className="mk-row" role="group" aria-label={label}>
       <span className="mk-lbl">{label.toUpperCase()}</span>
