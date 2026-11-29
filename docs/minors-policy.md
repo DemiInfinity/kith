@@ -85,6 +85,8 @@ From the Usage Policy and the guidelines for organisations serving minors. Each 
    linked from the pages read. Check again before launch.
 4. **Follow the law and state that you do.**
    - Comply with child-safety and data-privacy law, and say so on a public website or in public documentation.
+     (Kith's browser defaults by age band aim to match the UK Online Safety Act's children's codes: see
+     [safety.md](safety.md#age-bands). That's a starting point for each family, not legal advice.)
    - For a UK family this means UK GDPR and the ICO Age Appropriate Design Code (Children's Code). Those come from general
      knowledge, not from Anthropic's pages.
    - Kith's README will carry the compliance statement and the open-source docs will explain the safeguards.

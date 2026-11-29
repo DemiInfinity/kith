@@ -207,16 +207,28 @@ instead". For an MCP server:
 The desk's browser reads web pages only for tasks the child asked for:
 
 - It looks things up before making revision notes or flashcards.
-- By default it can open **the whole web, minus a block list**. You choose what's blocked in the parent view ›
+- By default it can open **the whole web, minus blocked categories**. You choose what's blocked in the parent view ›
   Settings › The desk's browser:
-  - **Categories** (all on by default): adult and explicit; gambling; dating; social media and stranger chat; weapons,
-    drugs, gore and self-harm; proxies, VPNs and ways around filters. Each blocks known domains and host names
-    containing tell-tale words (whole words only, so "alphabet" isn't caught by "bet").
-  - **Your own blocked sites**, one per line (subdomains are blocked too).
-  - **Public block lists** in hosts-file format, fetched once a day. The default is StevenBlack's
-    [gambling + porn list](https://github.com/StevenBlack/hosts). If a download fails, the last good copy is kept.
-  - **Favourite sites** (Wikipedia, BBC Bitesize, Oak and similar by default) are searched first and are never blocked
-    by a public list, only by your own list.
+  - **Your child's birth year and month** (or a band: 8–10, 11–12, 13–15, 16–17). The band sets the default
+    categories, which aim to match the UK Online Safety Act's children's codes (not legal advice; see
+    [safety.md](safety.md#age-bands)). **Set this first**: until it's set, every category is blocked.
+  - **Categories**, as switches. Pornography and suicide, self-harm and eating-disorder promotion are always blocked
+    and can't be switched off or allowed. Each category uses public lists (UT1, StevenBlack, HaGeZi, OISD and the Block
+    List Project), built-in domains and tell-tale host words (whole words only, so "alphabet" isn't caught by "bet").
+  - **Your own blocked sites**, one per line (subdomains are blocked too), and up to five **extra lists** of your own,
+    each tagged with a category.
+  - **Favourite sites** (Wikipedia, BBC Bitesize, Oak and similar by default) are searched first and beat every
+    category except the always-blocked ones; only your own list blocks them.
+  - **Test a site** tells you which category blocks a domain.
+- **Asking.** When your child hits a blocked site, she can ask you (the button says "Ask" and your
+  `KITH_PARENT_LABEL`). You'll get a notification and the ask under Asks, with a safe preview, and can allow it once,
+  for a week or always, or say not this one. Pip can ask too when something it reads is blocked. See
+  [safety.md](safety.md#asking-to-visit-a-site) for the settings.
+- **The lists are fetched by the Kith server** (once a day, from raw.githubusercontent.com and nsfw.oisd.nl),
+  verified, and cached in `/data/blocklists` (about 30 MB); if a download fails, the cached copy is used. The first
+  start needs the internet to fetch them. The egress proxy gets them from Kith as compact hashes, so its 128 MB limit
+  is plenty. It also fetches the parent's safe previews (`KITH_EGRESS_URL`, default `http://egress:3128`; leave it
+  unless you renamed the service).
 - If you'd rather keep it to a fixed list, switch "What it can reach" to "Only the favourite sites below".
 - **Robot checks stop it.** If a site puts up a CAPTCHA or an "are you human?" page, Pip stops there, logs
   "stopped: robot check", and moves on. It never tries to get past one. (A person who has taken over can do the check

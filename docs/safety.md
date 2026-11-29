@@ -270,8 +270,10 @@ always kept (added back if it's removed). If the list were ever empty, the safet
 - **Three locks on where it can go** (the whole web minus the block list by default, or a fixed safe list):
   - The Kith server checks search results and pages before asking the desk to open them.
   - The desk browser checks every request again (https only; blocked domains, blocked host words, internal names).
-  - The egress proxy holds the full block list (categories, the parent's own list and the public lists) and never
-    connects to private addresses. The desk itself has no other way to the internet.
+  - The egress proxy holds the full block list (the category lists, the parent's own list and the allowed sites) and
+    never connects to private addresses. The desk itself has no other way to the internet.
+- **Categories by age band, and asking.** What's blocked follows the child's age band, and she can ask her grown-up
+  about a blocked site: see [Age bands](#age-bands) and [Asking to visit a site](#asking-to-visit-a-site) below.
 - **Robot checks stop it.** CAPTCHAs and "are you human?" pages are recognised (by page text and by challenge frames
   such as reCAPTCHA, hCaptcha and Cloudflare); Pip stops, logs it and moves on, and never tries to get past one.
 - **A block list isn't perfect.** New sites appear all the time, so every page still goes through the safety check,
@@ -300,6 +302,102 @@ always kept (added back if it's removed). If the list were ever empty, the safet
   still refuses password boxes (in the page and in frames inside it), blocked pages and anything sent with a
   password. Pages a person opens by clicking are logged like any other. Watching sends nothing to the page. See
   [desk.md](desk.md).
+
+## Age bands
+
+The parent sets the child's birth year and month (parent view › Settings › The desk's browser), or picks a band. Kith
+works out the band from the birth date unless a band is picked: **8–10, 11–12, 13–15, 16–17**. For now the band sets
+the **browser's** defaults only. Picking a band (or a birthday moving her into the next one) resets the category
+switches to that band's defaults; the parent can change them after. Until an age is set, every category is blocked.
+
+These defaults **aim to match** the UK Online Safety Act's children's safety duties and Ofcom's Protection of Children
+Codes. **This isn't legal advice**: each family is responsible for its own setup, and the codes are written for
+online services, not for a family's home server.
+
+| Category | Tier | 8–10 | 11–12 | 13–15 | 16–17 |
+| --- | --- | --- | --- | --- | --- |
+| Pornography and sexual content | primary priority (locked) | ✔ | ✔ | ✔ | ✔ |
+| Suicide, self-harm and eating-disorder promotion | primary priority (locked) | ✔ | ✔ | ✔ | ✔ |
+| Violent and gory content | priority | ✔ | ✔ | ✔ | |
+| Dangerous stunts and challenges | priority | ✔ | ✔ | | |
+| Drugs, alcohol and vape sales | priority | ✔ | ✔ | ✔ | ✔ |
+| Hate and abuse | priority | ✔ | ✔ | ✔ | ✔ |
+| Gambling and betting | priority | ✔ | ✔ | ✔ | ✔ |
+| Dating and adult chat | safeguard | ✔ | ✔ | ✔ | ✔ |
+| Weapons sales | safeguard | ✔ | ✔ | ✔ | ✔ |
+| Anonymous chat and meeting strangers | safeguard | ✔ | ✔ | ✔ | ✔ |
+| Social media (13+ sites) | safeguard | ✔ | ✔ | | |
+| Proxies, VPNs and ways around filters | safeguard | ✔ | ✔ | ✔ | ✔ |
+
+(✔ = blocked by default.) For 13–15, everything else is open: social news, forums, YouTube, gaming sites, Wikipedia,
+fandom wikis and so on. Hate and abuse is on for 13–15 and 16–17 too, because Ofcom treats it as priority content;
+the parent can switch it off. Dangerous stunts has almost no sites of its own, so it's caught mostly by the page check
+below. The browser stays read-only at every age: no signing in, no forms sent by Pip.
+
+- **Primary priority categories are locked on.** They can't be switched off, can't be asked about, and can't be put
+  on the allowed sites, even by the parent. The parent view shows them as locked, with the reason.
+- **Each category is matched three ways:** public lists (below), a few built-in domains, and tell-tale words in host
+  names (whole parts only, so "bet" doesn't catch "alphabet"; there's deliberately no "suicide" word, so support
+  services aren't caught). Big general sites (Wikipedia, YouTube, Reddit, Discord, Fandom and the like) are never
+  blocked by a public list, only by Kith's own categories or the family. Support services (Samaritans, Childline,
+  Papyrus, Beat, YoungMinds, Shout, NHS and others) are always reachable, in either mode.
+- **The lists** live on the Kith server: fetched once a day, each one verified (mostly domains, within the size caps:
+  40 MB and a million domains a list, and not suddenly less than half of the last good copy) and cached under
+  `/data/blocklists`. A failed or odd download keeps the cached copy. The egress proxy gets them from Kith as compact
+  hashes (9 bytes a domain), so the whole set fits in its small container. The lists and their licences are in
+  [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md); the parent can add up to five more, each tagged with a category.
+- **The order the rules apply in** (the same on the server, the desk browser and the egress proxy): internal names
+  never; support services always; primary priority categories never; in safe-list mode, the safe list (plus allowed
+  sites); sites the parent allowed; the family's own blocked list; favourites; the other enabled categories.
+- **Page by page.** Every page Pip reads (desk jobs and in-chat web) passes the fixed rules and then the safety check.
+  A page that promotes suicide, self-harm or disordered eating (methods, "pro-ana", "thinspiration", hiding it) is
+  **withheld**: Pip never sees its text and is told to be gentle and mention support (Samaritans on 116 123, plus the
+  family's own helplines). Pages the child opens herself are checked the same way: one like that is replaced by a
+  kind page with the support lines, and it's reported the usual tell-first way (she's told in her chat first, then the
+  parent). Support services' own pages are only checked for sexual content, since they talk about these things. A
+  page can show for a moment before its check finishes; the egress lists block the known sites outright.
+- **Search:** SafeSearch stays locked strict, results in blocked categories are dropped, and results whose own words
+  promote self-harm are dropped too.
+- **"Test a site"** in the parent view says which category (and which kind of rule) blocks a domain.
+
+Other things in Kith that could follow the band later (not yet): how much the safety check lets through in stories
+and roleplay, Study's default subjects and reading level, how often check-ins happen and quiet hours, which
+connectors are offered, photo approval, the companion's wording, and how much the child can change Pip.
+
+## Asking to visit a site
+
+When the desk browser stops her at a blocked page while she's driving, it says **"That site's blocked (category: X)"**
+and why. Unless it's a primary priority category, there's an **"Ask &lt;grown-up&gt;"** button (labelled with the
+parent's own label, `KITH_PARENT_LABEL`: "Ask Mum", "Ask Dad", "Ask Grandma"), with a short reason (optional unless
+the parent wants one). The reason runs through the safety rules first; a worry in it is reported the tell-first way.
+
+- **The parent** gets a notification (push, report or both, as they choose) and the ask in the parent view's Asks
+  list: the site, its category, her reason, when, and a **safe preview** (the page's title and description, fetched
+  on the server through the egress proxy, checked by the safety rules, and never shown to her). Their answers:
+  **Allow once** (15 minutes, an hour or a day, as set), **Allow for a week**, **Always allow this site**, or
+  **Not this one** (she's told kindly, and thanked for asking first).
+- **Approved sites go on the allowed sites**, which beat every category and the family's own list, but never a primary
+  priority category. In safe-list mode, an allowed site is added to what can be reached. The parent can remove a site
+  from the list at any time.
+- **Pip can ask too**, if the parent allows it: when a desk job or an in-chat lookup hits a blocked (askable) site, it
+  raises an ask, says it has asked, and carries on without that page. The job doesn't wait. Pip doesn't ask again
+  about a site the parent said no to in the last day.
+- **Limits:** at most 10 open asks (the parent can change this), one open ask per site (asking again just adds her
+  reason), and asks expire after 7 days. Only the parent can answer.
+- **Everything is logged** in the browsing log and today's activity, so she sees her asks and what happened: "Asked
+  Mum about example.com, allowed for a week".
+
+The parent's settings for asking (Settings › The desk's browser › Asking to visit a site), with their defaults:
+
+| Setting | Default |
+| --- | --- |
+| Asking (off: blocked pages just say blocked, with no button) | on |
+| Which categories she may ask about (one switch each; primary priority ones never) | all of the others, and the family's own list |
+| Pip may ask too | on |
+| How long "Allow once" lasts | 1 hour (or 15 minutes, or 1 day) |
+| The most open asks at once | 10 (1 to 20) |
+| A reason is required | off |
+| Notify me by | push (or report, or both) |
 
 ## Looking things up in chat
 

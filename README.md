@@ -117,7 +117,7 @@ Kith is **young software, made with love and in daily use by its author's family
 
 **Coming next:**
 - **More than one child.** Today, one install looks after one child. Next up: a companion, chats and allowance for each child, with siblings' things kept private from each other.
-- **Age bands:** Kith adjusts to the child's age (8–17), with safeguards for each age that the grown-up can review.
+- **Age bands, beyond the browser:** the browser already follows the child's age band (8–10, 11–12, 13–15, 16–17, with defaults that aim to match the UK Online Safety Act's children's codes). Next, the rest of Kith adjusts too (stories, Study, check-ins, connectors), with safeguards for each age that the grown-up can review.
 - **A 3D Pip** that looks around, lip-syncs in calls and can be designed from a description.
 
 Kith is self-hosted only: each family runs its own copy and is responsible for it (see the [terms](https://ai.hearthstream.xyz/terms)). Nobody hosts it for you.
