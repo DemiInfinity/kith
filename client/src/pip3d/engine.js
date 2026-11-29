@@ -20,6 +20,7 @@ import { DEFAULT_LOOK, PALETTES, SKIN, eyeColour, hairColour, musicWear, normali
 import { mergeRigid, mergedOutlineMaterial, mergeWag } from "./merge";
 import { buildAccessories, buildClothes, buildEars, buildHat, buildTail } from "./parts";
 import { buildHair, floatHair } from "./hair";
+import { buildActivity, NEW_ACTIVITIES, poseFor } from "./activities";
 import { faceStep, frameDelay, QUIET_MS, wakeAt } from "./frameBudget";
 import { drawDecal } from "./decal";
 import { makeRamp, SKIN_STEPS, TOON_STEPS, toonMat, wagOutlineMaterial, wagUniforms } from "./toon";
@@ -835,6 +836,8 @@ function buildChibi() {
     add(head, new THREE.SphereGeometry(.17, 16, 12), toon("#FFF6EE"), [.94, .88, -.12], [0, 0, 0], [1, 1, 1], "thin");
   }
   if (R.idles.includes("read")) { P.idleBook = book("#8E6CC9"); P.idleBook.userData.anim = true; P.idleBook.visible = false; propRoot.add(P.idleBook); }
+  // the newer activities' props and moving parts (activities.js)
+  const PA = NEW_ACTIVITIES.has(act) ? buildActivity({ add, toon, lighten, darken, M, body, head, arms }, act) : null;
   // put body and head in an "actor" group so we can move the whole character (turn to the easel, climb into bed)
   const actor = new THREE.Group(); chibiRoot.add(actor); actor.add(body); actor.add(head);
   const stage = {};
@@ -876,7 +879,7 @@ function buildChibi() {
   popped.forEach((g, i) => g.scale.copy(was[i]));
   // hair length: the hanging groups stretch from where they hang (the fringe only a little)
   for (const l of locks) l.pivot.scale.y = l.name === "front" ? 1 + (tune.hair - 1) * .35 : tune.hair;
-  CH = { actor, stage, t0: performance.now() / 1000, body, head, headY: C.headY + (bodyH - 1) * .78, bodyS: [1.2 * bodyR, 1.2 * bodyH], hair, locks, ears, tail, wagTail, arms, P, act, R, fang: e === "wolf" || e === "cat" || e === "fox" || ["kitsune", "catfluffy", "dogpointy", "husky", "tiger", "lion"].includes(R.ear?.id ?? ""), last: 0, hop: 0 };
+  CH = { actor, stage, t0: performance.now() / 1000, PA, body, head, headY: C.headY + (bodyH - 1) * .78, bodyS: [1.2 * bodyR, 1.2 * bodyH], hair, locks, ears, tail, wagTail, arms, P, act, R, fang: e === "wolf" || e === "cat" || e === "fox" || ["kitsune", "catfluffy", "dogpointy", "husky", "tiger", "lion"].includes(R.ear?.id ?? ""), last: 0, hop: 0 };
 
   for (const a of arms) a.rest = a.hand.position.clone().normalize();
 }
@@ -903,18 +906,19 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   if (CH.mood !== mood) { CH.mood = mood; CH.moodT = t; } const ms = t - (CH.moodT ?? 0);
   let faceMood = mood; if (sipping) faceMood = "happy";
   // the move playing now (a gesture from the reply, or a reaction to a sentence)
+  const AP = CH.PA ? poseFor(act, t, CH.PA, (x, y, z) => new THREE.Vector3(x, y, z), still) : null;
   const pTilt = moveAt(t, "tilt"), pThink = moveAt(t, "think"), pBounce = moveAt(t, "bounce"), pNod = moveAt(t, "nod");
   const pWave = moveAt(t, "wave"), pClap = moveAt(t, "clap"), pShrug = moveAt(t, "shrug"), env = (p) => p < 0 ? 0 : Math.sin(Math.PI * p);
   const brow = env(pTilt) > .25 || env(pThink) > .2 || env(pShrug) > .3;
   const pDance = moveAt(t, "dance"), pCheer = moveAt(t, "cheer"), pThumb = moveAt(t, "thumbsup"), pPalm = moveAt(t, "facepalm"), pPeek = moveAt(t, "peek"), pSpin = moveAt(t, "spin"), pBow = moveAt(t, "bow"), pSalute = moveAt(t, "salute");
   const iStretch = moveAt(t, "stretch"), iLook = moveAt(t, "lookaround"), iTap = moveAt(t, "tapfoot"), iYawn = moveAt(t, "yawn"), iHum = moveAt(t, "hum"), iRead = moveAt(t, "read"), iFidget = moveAt(t, "fidget");
   const tn = tuneOf(state);
-  drawFace({ gx: sipping ? 0 : gaze.x, gy: sipping ? -.3 : gaze.y, lid, mood: faceMood, mouth: sipping ? "M" : mouth, mo: Math.ceil(talkOpen * 3) / 3, iris: eyeColour(state), fang: CH.fang, skin: state.skin, hairHex: hairColour(state), brow, eyeSize: tn.eyes, eyeShape: tn.eyeShape, E: CH.R.eyes, brows: CH.R.brows, marks: CH.R.face });
+  drawFace({ gx: sipping ? 0 : gaze.x, gy: sipping ? -.3 : gaze.y, lid, mood: faceMood, mouth: sipping ? "M" : (AP?.mouth && !talking ? AP.mouth : mouth), mo: Math.ceil(talkOpen * 3) / 3, iris: eyeColour(state), fang: CH.fang, skin: state.skin, hairHex: hairColour(state), brow, eyeSize: tn.eyes, eyeShape: tn.eyeShape, E: CH.R.eyes, brows: CH.R.brows, marks: CH.R.face });
   // body: breathing; a little hop when excited, a bounce when happy, slower deeper breaths when sleepy.
   // "surprised" crouches first (anticipation), then jumps.
   const breathRate = mood === "sleepy" || act === "sleepy" ? .9 : 1.6, br = still ? 0 : Math.sin(t * breathRate * Math.PI / 1.6);
   const ANT = .14, crouch = mood === "surprised" && ms < ANT && !still;
-  const hopT = still ? 0 : (mood === "excited" ? Math.abs(Math.sin(t * 5)) * 1.6 : mood === "surprised" ? (crouch ? -.25 * Math.sin(Math.PI * ms / ANT) : Math.sin(Math.min(1, (ms - ANT) / .4) * Math.PI) * 2.2) : mood === "cheeky" ? Math.abs(Math.sin(t * 2.5)) * .25 : 0) + env(pBounce) * 1.1 + (pDance >= 0 ? Math.abs(Math.sin(pDance * Math.PI * 6)) * env(pDance) * 1.2 : 0) + env(pCheer) * 1.6 + (iTap >= 0 ? Math.max(0, Math.sin(iTap * Math.PI * 8)) * .25 * env(iTap) : 0);
+  const hopT = (AP ? AP.bob : 0) + (still ? 0 : (mood === "excited" ? Math.abs(Math.sin(t * 5)) * 1.6 : mood === "surprised" ? (crouch ? -.25 * Math.sin(Math.PI * ms / ANT) : Math.sin(Math.min(1, (ms - ANT) / .4) * Math.PI) * 2.2) : mood === "cheeky" ? Math.abs(Math.sin(t * 2.5)) * .25 : 0) ) + env(pBounce) * 1.1 + (pDance >= 0 ? Math.abs(Math.sin(pDance * Math.PI * 6)) * env(pDance) * 1.2 : 0) + env(pCheer) * 1.6 + (iTap >= 0 ? Math.max(0, Math.sin(iTap * Math.PI * 8)) * .25 * env(iTap) : 0);
   const hop0 = CH.hop, vy0 = CH.vy ?? 0;
   CH.hop += ((hopT * .06) - CH.hop) * (mood === "surprised" || pBounce >= 0 ? 1 : k);
   // squash and stretch: taller in the air, squashed on landing and in the crouch
@@ -928,7 +932,7 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   const rummage = poof ? smooth(((now / 1000) - poof.t0 - .55) / .35) * (1 - smooth(((now / 1000) - poof.t0 - 1.45) / .3)) : 0;
   chibiRoot.position.y = CH.hop + feet * (1 - ss); chibiRoot.rotation.y = rummage * (Math.PI - yaw) + yaw + (still ? 0 : mood === "shy" ? -.25 + Math.sin(t * 1.2) * .08 : 0) + (pSpin >= 0 ? Math.PI * 2 * smooth(pSpin) : 0);
   // whole-body sway: content and gentle when happy or loving, a cheeky lean, a slump when sad, chest out when proud
-  const swayZ = (still ? 0 : mood === "happy" || mood === "loving" || mood === "cosy" ? Math.sin(t * (mood === "cosy" ? 1 : 1.6)) * .05 : mood === "silly" ? Math.sin(t * 4) * .08 : 0)
+  const swayZ = (AP ? AP.sway : 0) + (still ? 0 : mood === "happy" || mood === "loving" || mood === "cosy" ? Math.sin(t * (mood === "cosy" ? 1 : 1.6)) * .05 : mood === "silly" ? Math.sin(t * 4) * .08 : 0)
     + (pDance >= 0 ? Math.sin(pDance * Math.PI * 6) * .14 * env(pDance) : 0) + (iHum >= 0 ? Math.sin(iHum * Math.PI * 4) * .07 * env(iHum) : 0) + (iTap >= 0 ? .04 * env(iTap) : 0);
   CH.actor.rotation.x = (CH.act === "none" || CH.act === "cocoa") ? (mood === "sad" ? .07 : mood === "proud" ? -.05 : mood === "surprised" ? -.06 * Math.max(0, 1 - ms / 1.2) : 0) : CH.actor.rotation.x;
   if (CH.act !== "sleepy") CH.actor.rotation.z = swayZ + (mood === "cheeky" ? -.06 : 0);
@@ -967,6 +971,7 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     if (pWave >= 0) hz += Math.sin(t * 7) * .04 * env(pWave);
   }
   if ((mood === "sleepy" || act === "sleepy") && !(act === "sleepy" && t - CH.t0 > 1.3)) { hx += .16 + (still ? 0 : Math.max(0, Math.sin(t * .6)) * .12); hz += .18; }
+  if (AP) { hx += AP.hx * (talking ? .3 : 1); hy += AP.hy; hz += AP.hz; } // looks up to her when she talks
   if (act === "study" || act === "writing") hx += .22; // looking down at the page
   if (act === "art") { hx += .1; hy += .12; } // eyes on the canvas
   if (sipping) hx -= .18;
@@ -996,6 +1001,7 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     P.steam.forEach((m, i) => { const q = ((t * .45 + i / 3) % 1); m.position.set(Math.sin(q * 6 + i) * .02, .06 + q * .16, 0); m.material.opacity = .5 * (1 - q) * (1 - CH.sip); m.scale.setScalar(1 + q * 1.5); });
   }
   if (act === "sleepy") { tl = T(-.2, -.28, .08); tr = T(.2, -.28, .08); }
+  if (AP) { if (AP.tl) tl = AP.tl; if (AP.tr) tr = AP.tr; }
   // moods override the free arm(s)
   if (act === "none" || act === "cocoa" && false) {
     if (mood === "happy") { tl = T(-.06, -.17, .21); tr = T(.06, -.17, .21); } // calm: hands clasped in front
@@ -1017,7 +1023,7 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     if (mood === "focused") tr = T(.04, .1, .18);
     if (mood === "worried") { tl = T(-.04, -.03, .21); tr = T(.04, -.03, .21); }
   } else if (mood === "excited" || mood === "happy") { if (act !== "cocoa" && act !== "sleepy") tl = T(-.26, .3 + (still ? 0 : Math.sin(t * 9) * .03), .05); }
-  if ((!still || posing()) && act === "none") { // arm gestures, only when her hands are free
+  if ((!still || posing()) && (act === "none" || (move && !move.idle && CH.PA))) { // arm gestures, only when her hands are free
     if (pWave >= 0) tr = T(.3 + Math.sin(t * 14) * .05, .42, .12);
     if (pClap >= 0) { const c = .015 + Math.abs(Math.sin(t * 11)) * .085; tl = T(-c, .0, .24); tr = T(c, .0, .24); }
     if (pShrug >= 0) { tl = T(-.34, -.02 + env(pShrug) * .06, .14); tr = T(.34, -.02 + env(pShrug) * .06, .14); }
@@ -1126,8 +1132,18 @@ function makeWardrobe() {
   g.scale.setScalar(.001);
   return { g, doors };
 }
+// A smaller poof when an activity starts: its props appear in a little puff (the same pooled points).
+let actPuff = 0;
+function actPuffStep(t) {
+  const e = t - actPuff; if (!actPuff || e > .7) { if (actPuff && !poof) puffs.visible = false; actPuff = 0; return false; }
+  const c = clamp01(e / .25), f = 1 - clamp01((e - .3) / .4);
+  puffs.visible = true; puffs.material.opacity = f; puffs.material.size = .2 + .4 * easeBack(c);
+  const pp = puffGeo.attributes.position;
+  for (let i = 0; i < N_PUFF; i++) { const a = i / N_PUFF * Math.PI * 2 * 2.618, r = (.1 + (i % 4) * .06) * (.6 + c * .6); pp.setXYZ(i, Math.cos(a) * r, -.25 + (i % 5) * .07 + (1 - f) * .15, .3 + Math.sin(a) * r * .5); }
+  pp.needsUpdate = true; return true;
+}
 function poofStep(t) {
-  if (!poof) return false;
+  if (!poof) return actPuffStep(t);
   const e = t - poof.t0, P = poof;
   if (e >= POOF_SECS) { root.remove(P.w.g); P.w.g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); puffs.visible = cloths.visible = false; poof = null; move = { kind: "spin", t0: t }; return true; }
   // wardrobe: pops in, doors open, then shrinks away after the poof
@@ -1172,7 +1188,8 @@ const fxNotes = [0, 1, 2, 3].map(i => mkSprite(noteTex[i % 3]));
 const fxTear = mkSprite(tearTex), fxHearts = [0, 1, 2].map(() => mkSprite(heartTex)), fxSparks = [0, 1, 2, 3].map(() => mkSprite(sparkTex)), fxBang = mkSprite(bangTex);
 const qTex = glyphTex(g => { g.font = "900 54px Nunito, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 8; g.strokeText("?", 32, 34); g.fillStyle = "#8FD8CC"; g.fillText("?", 32, 34); });
 const dropTex = glyphTex(g => { g.lineWidth = 4; g.strokeStyle = "#5E9CD6"; g.beginPath(); g.moveTo(32, 8); g.quadraticCurveTo(50, 36, 32, 54); g.quadraticCurveTo(14, 36, 32, 8); g.fillStyle = "#CFEAFF"; g.fill(); g.stroke(); });
-const fxQ = mkSprite(qTex), fxDrop = mkSprite(dropTex);
+const bulbTex = glyphTex(g => { g.fillStyle = "#FFE27A"; g.beginPath(); g.arc(32, 26, 18, 0, Math.PI * 2); g.fill(); g.stroke(); g.fillStyle = "#B79CB0"; g.fillRect(24, 42, 16, 12); g.strokeRect(24, 42, 16, 12); });
+const fxQ = mkSprite(qTex), fxDrop = mkSprite(dropTex), fxBulb = mkSprite(bulbTex);
 const _fxv = new THREE.Vector3();
 function moodFx(t, still, m, ms = 9) {
   { const chibi = state.kind === "chibi", cx = 0, cy = chibi ? .62 + (CH ? CH.hop : 0) : .2, rad = chibi ? .72 : 1.15;
@@ -1180,23 +1197,24 @@ function moodFx(t, still, m, ms = 9) {
     fxHearts.forEach((h, i) => { h.visible = m === "loving"; if (!h.visible) return; const q = still ? (i + .5) / 3 : (t * .32 + i / 3) % 1, sx = i % 2 ? 1 : -1;
       h.position.set(cx + sx * (rad * .9 + q * .12) + (still ? 0 : Math.sin(q * 8 + i) * .04), cy + rad * .2 + q * .7, .45); h.material.opacity = still ? 1 : Math.sin(q * Math.PI); h.scale.setScalar(.14 + q * .08); });
     // excited and proud: sparkles twinkle around the head
-    fxSparks.forEach((sp, i) => { sp.visible = m === "excited" || m === "proud"; if (!sp.visible) return; const a = [.5, 2.5, 1.2, 2.0][i] + (m === "proud" ? .1 : 0), tw = still ? 1 : Math.max(0, Math.sin(t * (m === "excited" ? 7 : 3) + i * 1.7));
+    fxSparks.forEach((sp, i) => { sp.visible = m === "excited" || m === "proud" || CH?.PA?.fx === "sparkles"; if (!sp.visible) return; const a = [.5, 2.5, 1.2, 2.0][i] + (m === "proud" ? .1 : 0), tw = still ? 1 : Math.max(0, Math.sin(t * (m === "excited" ? 7 : 3) + i * 1.7));
       sp.position.set(cx + Math.cos(a) * rad * 1.15, cy + Math.sin(a) * rad * .95 + .1, .45); sp.scale.setScalar(.04 + tw * (m === "excited" ? .13 : .1)); sp.material.opacity = .3 + tw * .7; });
     // sad (blob): a tear rolls down from one eye, over and over
     fxTear.visible = m === "sad" && !chibi; if (fxTear.visible) { const q = still ? .3 : (t * .45) % 1; _fxv.set(-.24, -.14 - q * .22, .07); face.localToWorld(_fxv); moodFxG.worldToLocal(_fxv); fxTear.position.copy(_fxv); fxTear.scale.setScalar(.1 + Math.min(q, .2) * .3); fxTear.material.opacity = still ? 1 : 1 - Math.max(0, q - .7) / .3; }
     // headphones: music notes drift up from the ear cups
-    fxNotes.forEach((n, i) => { n.visible = state.wear.has("headphones") && !(chibi && state.activity === "sleepy"); if (!n.visible) return;
+    fxNotes.forEach((n, i) => { n.visible = (state.wear.has("headphones") || CH?.PA?.fx === "notes") && !(chibi && state.activity === "sleepy"); if (!n.visible) return;
       const sx = i % 2 ? 1 : -1, q = still ? (i + .5) / 4 : (t * .38 + i / 4) % 1;
       n.position.set(cx + sx * (rad * 1.02 + q * .28) + (still ? 0 : Math.sin(q * 9 + i) * .05), cy - rad * .05 + q * .75, .4); n.material.opacity = still ? 1 : Math.sin(q * Math.PI); n.scale.setScalar(.12 + q * .07); n.material.rotation = still ? 0 : Math.sin(t * 3 + i) * .25; });
     // surprised: a "!" pops above the head
     // confused: a "?" bobs by the head; worried: a little sweat drop
     fxQ.visible = m === "confused"; if (fxQ.visible) { fxQ.position.set(cx + rad * .7, cy + rad * 1.05 + (still ? 0 : Math.sin(t * 2.4) * .04), .45); fxQ.scale.setScalar(.22); }
+    fxBulb.visible = chibi && CH?.PA?.fx === "bulb"; if (fxBulb.visible) { const q = still ? .5 : (t * .4) % 1; const pop = q < .15 ? easeBack(q / .15) : q > .85 ? 1 - (q - .85) / .15 : 1; fxBulb.position.set(cx + rad * .5, cy + rad * 1.15, .45); fxBulb.scale.setScalar(Math.max(.001, .24 * pop)); }
     fxDrop.visible = m === "worried"; if (fxDrop.visible) { const q = still ? .3 : (t * .5) % 1; fxDrop.position.set(cx + rad * .72, cy + rad * .55 - q * .12, .5); fxDrop.scale.setScalar(.12); fxDrop.material.opacity = still ? 1 : 1 - Math.max(0, q - .7) / .3; }
     fxBang.visible = m === "surprised"; if (fxBang.visible) { const q = still ? 1 : easeBack(Math.min(1, ms / .35)); fxBang.position.set(cx + rad * .55, cy + rad * 1.1, .45); fxBang.scale.setScalar(Math.max(.001, q * .26)); }
   }
   const chibi = state.kind === "chibi", bedtime = chibi && state.activity === "sleepy";
   const hx = chibi ? .55 : .95, hy = chibi ? 1.22 + (CH ? CH.hop : 0) : 1.15; // just above and to the side of the head
-  fxZs.forEach((z, i) => { z.visible = m === "sleepy" && !bedtime; if (!z.visible) return;
+  fxZs.forEach((z, i) => { z.visible = (m === "sleepy" || (chibi && CH?.PA?.fx === "zzz")) && !bedtime; if (!z.visible) return;
     const q = still ? (i + .5) / 3 : (t * .3 + i / 3) % 1;
     z.position.set(hx + q * .35 + (still ? 0 : Math.sin(q * 7 + i) * .04), hy - .1 + q * .6, .4); z.material.opacity = still ? .9 : Math.sin(q * Math.PI); z.scale.setScalar(.12 + q * .14); });
   bubble.visible = m === "thinking";
@@ -1298,7 +1316,7 @@ const api = {
   setLook(l) { state = toState(l); ownWear = new Set(state.wear); state.wear = musicWear(ownWear, music); apply(); poke(); },
   setMusic(on) { on = !!on; if (on === music) return; music = on; state.wear = musicWear(ownWear, music); apply(); poke(); },
   setMood(m) { if (state.mood !== m) S.mark(performance.now()); state.mood = m; invalidate(); },
-  setActivity(a) { if (state.activity === a) return; state.activity = a; apply(); poke(); },
+  setActivity(a) { if (state.activity === a) return; state.activity = a; apply(); if (state.kind === "chibi" && !still && !S.reduced() && a !== "none") actPuff = performance.now() / 1000; poke(); },
   /** A little reaction to a sentence: "tilt" (a question), "bounce" (an exclamation), "nod" (a yes). */
   react(kind) { if (!MOVE_SECS[kind] || still || S.reduced()) return; move = { kind, t0: performance.now() / 1000 }; poke(); },
   /** A gesture from the reply (a closed list: nod, wave, clap, shrug, think). */

@@ -8,7 +8,7 @@ import { CAT } from "./catalogue";
 import { NEW_CHARACTER, normaliseLook, type Look } from "./look";
 import type { PipStage } from "./engine";
 
-export type ThumbKind = "top" | "bottom" | "outer" | "shoes" | "socks" | "hat" | "acc" | "ear" | "tail" | "mood" | "build" | "preset" | "hairStyle" | "eyeShape" | "pupil" | "brows" | "face";
+export type ThumbKind = "activity" | "top" | "bottom" | "outer" | "shoes" | "socks" | "hat" | "acc" | "ear" | "tail" | "mood" | "build" | "preset" | "hairStyle" | "eyeShape" | "pupil" | "brows" | "face";
 const PX = 112;
 const VERSION = `v${CAT.version}.4`;
 /** The plain chibi every picture starts from, so pictures don't depend on her own look (and can be kept). */
@@ -33,6 +33,7 @@ export function thumbLook(kind: ThumbKind, id: string): { look: Look; framing: "
     case "acc": { const slot = CAT.accessories.find((a) => a.id === id)?.slot; return { look: { ...b, acc: [{ id }] }, framing: slot === "held" || slot === "back" ? "full" : "portrait", yaw: slot === "back" ? 2.4 : -.3 }; }
     case "ear": return { look: { ...b, ear: { id }, tail: { id: "none" } }, framing: "portrait", yaw: -.3 };
     case "tail": return { look: { ...b, tail: { id, ...(id === "kitsune" ? { n: 5 } : {}) } }, framing: "full", yaw: 2.5 };
+    case "activity": return { look: { ...b, activity: id as Look["activity"] }, framing: "full", yaw: -.4 };
     case "mood": return { look: { ...b, mood: id as Look["mood"] }, framing: "face", yaw: 0 };
     case "build": { const d = CAT.builds.find((x) => x.id === id)?.defaults ?? {}; return { look: normaliseLook({ ...b, ...d, build: id }), framing: "full", yaw: -.2 }; }
     case "preset": { const p = CAT.presets.find((x) => x.id === id)?.look ?? {}; return { look: normaliseLook({ ...b, ...p }), framing: "full", yaw: -.2 }; }

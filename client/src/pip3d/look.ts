@@ -38,7 +38,10 @@ export const MOODS = ["listening", "happy", "excited", "thinking", "surprised", 
   "confused", "determined", "cosy", "curious", "silly", "focused", "worried"] as const;
 /** What each mood is called on screen and in the expression sheet. */
 export const MOOD_NAMES = Object.fromEntries(CAT.moods.map((m) => [m.id, m.name])) as Record<(typeof MOODS)[number], string>;
-export const ACTIVITIES =["none", "study", "art", "writing", "cocoa", "sleepy"] as const;
+/** What it's doing: version 1's six, then the rest (the same as catalogue.json; a test keeps them in step). */
+export const ACTIVITIES = ["none", "study", "art", "writing", "cocoa", "sleepy", "reading", "laptop", "tablet", "sketchpad", "notebook", "flashcards", "handheld", "music", "guitar", "ukulele", "keyboard", "singing", "dancing", "baking", "gardening", "yoga", "skipping", "football", "blocks", "knitting", "stargazing", "napping", "waking", "idea", "potion", "spell", "map", "packing"] as const;
+/** What each activity says under Pip's name ("reading", "baking something"). */
+export const ACTIVITY_STATUS = Object.fromEntries(CAT.activities.map((a) => [a.id, a.status])) as Record<(typeof ACTIVITIES)[number], string>;
 export const BEANIES = ["#E3A91C", "#E25C6E", "#6C8FE6", "#7FD0C9"] as const;
 
 export const PALETTES = {
@@ -101,6 +104,8 @@ export interface Look {
   idles?: string[];
   /** Hair options: fringe on or off, the parting, and a second colour (streak, tips or ombre). */
   hairOpts?: HairOpts;
+  /** Pip's hobbies: when it's free, now and then it does one of these. */
+  hobbies?: string[];
 }
 export interface HairOpts { fringe?: boolean; part?: string; hl?: string; hlMode?: string }
 /** A piece of clothing: which, its colour and its pattern. */
@@ -226,6 +231,7 @@ function builderExtras(r: Record<string, unknown>, base: Look): Partial<Look> {
     const n = typeof t.n === "number" && Number.isFinite(t.n) ? Math.round(Math.max(lo, Math.min(hi, t.n))) : undefined;
     return tidy({ id: t.id, c: hexIn(t.c), tip: hexIn(t.tip), n, len: clampIn(t.len, R.len), thick: clampIn(t.thick, R.thick), curl: clampIn(t.curl, R.curl), fluff: clampIn(t.fluff, R.fluff), angle: clampIn(t.angle, R.angle) }); });
   pick("idles", (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => has(CAT.idles, x)))].slice(0, CAT.limits.idles) as string[] : undefined));
+  pick("hobbies", (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => has(CAT.hobbies, x)))] as string[] : undefined));
   pick("hairOpts", (v) => { const h = obj(v); if (!h) return undefined;
     const o = tidy({ fringe: typeof h.fringe === "boolean" ? h.fringe : undefined, part: CAT.hairOptions.part.includes(h.part as string) ? h.part as string : undefined,
       hl: hexIn(h.hl), hlMode: CAT.hairOptions.highlight.includes(h.hlMode as string) ? h.hlMode as string : undefined });

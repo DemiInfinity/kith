@@ -277,3 +277,27 @@ off screen on one still stage, only when on screen, and kept in localStorage und
   (one draw each); the wardrobe is merged. Still or reduced motion just changes the look. The live header picture
   plays it when today's outfit changes while she's looking, or once the next time she opens Kith (it remembers
   the last outfit she saw in `localStorage`).
+
+## Activities ("doing")
+
+- **List** (`catalogue.activities`, 34): version 1's `none study art writing cocoa sleepy` first, then `reading laptop
+  tablet sketchpad notebook flashcards handheld music guitar ukulele keyboard singing dancing baking gardening yoga
+  skipping football blocks knitting stargazing napping waking idea potion spell map packing`. Each has a `name`, the
+  `status` words shown under Pip's name ("baking something") and an optional `hobby`. `catalogue.hobbies` (music,
+  games, cooking, gardening, sport, magic, books, art, crafts, stars, adventure) are what she can pick for Pip
+  (`look.hobbies`).
+- **Drawing** (`client/src/pip3d/activities.js`): `buildActivity` makes small toon props in the body's space (merged
+  with the body, so they cost no extra draws) or in a hand; at most one moving part (a page, a card, a ball, a rope)
+  gets its own node. `poseFor(activity, t)` gives arm targets, head turns, a bob, a sway and sometimes a mouth shape;
+  the engine eases towards them. Effects reuse the pooled sprites (notes, Zs, sparkles, a lightbulb). A gesture
+  interrupts any activity, and talking makes Pip look up. A new activity's props appear in a small puff (the
+  wardrobe's pooled points). Loops run at the idle rate and the stage still sleeps after the quiet time.
+- **Mapping** (`server/src/pip/activity.ts`, pure, shared with the app): quiet hours → `sleepy`; resting → `napping`;
+  a desk job → by kind (`story adventure notes timeline` → `notebook`, `comic sketch poster card palette` →
+  `sketchpad`, `map` → `map`, `flashcards` → `flashcards`, `playlist` → `music`, anything else → `laptop`; a magical
+  title → `potion` or `spell`, chosen by a hash of kind and title); browsing → `tablet`; music on her Mac → `music`
+  (or `dancing` one day in three); study → `flashcards`; languages → `reading`; art → `sketchpad`; Low power →
+  `napping`; school days from 75 minutes before school → `packing`; 06:00–08:30 → `waking`; 18:00–22:00 → `cocoa`,
+  `reading` or `stargazing` (by day); otherwise, one ten-minute slot in three, one of her hobbies' activities;
+  else `none`. The server's answer (with `why`) is in `/api/state` as `activity`; the app adds music and the screen
+  she's on (`client/src/lib/activity.ts`) and the header's live picture does it.

@@ -1,4 +1,5 @@
 import { Icon, type IconName } from "./Icons";
+import { ACTIVITY_STATUS } from "../pip3d/look";
 import { useEffect, useRef, useState } from "react";
 import { api, type Energy, type Helpline } from "../api";
 import { musicWords, type MusicNow } from "../lib/music";
@@ -209,7 +210,11 @@ export function Toggle({ label, checked, onChange }: { label: React.ReactNode; c
  * Pip's status line ("free to chat", "thinking…"). Busier things come first; music playing on her
  * Mac (the Mac app only) comes just above "free to chat".
  */
-export function doingText(state: { energy: Energy; desk: { working: { kind: string; title: string; status?: string } | null; browsing?: { title: string; by: string | null } | null } } | null, mood: string, music?: MusicNow | null): string {
+/**
+ * What Pip is doing, in a few words. The desk and browser come first (they name the thing); then the
+ * activity it's really doing (activity.ts: "reading", "baking something", "stargazing").
+ */
+export function doingText(state: { energy: Energy; desk: { working: { kind: string; title: string; status?: string } | null; browsing?: { title: string; by: string | null } | null } } | null, mood: string, music?: MusicNow | null, activity?: string | null): string {
   const w = state?.desk.working;
   const b = state?.desk.browsing;
   if (state?.energy.mode === "resting") return "resting until the energy tops up";
@@ -217,7 +222,9 @@ export function doingText(state: { energy: Energy; desk: { working: { kind: stri
   if (b?.by) return `${b.by} is using its browser`;
   if (b) return b.title ? `reading “${b.title}”` : "looking something up";
   if (mood === "thinking") return "thinking…";
+  if (activity === "sleepy") return "asleep (quiet hours)";
   if (music?.playing) return musicWords(music);
+  if (activity && activity !== "none" && activity !== "napping" && ACTIVITY_STATUS[activity as keyof typeof ACTIVITY_STATUS]) return `${ACTIVITY_STATUS[activity as keyof typeof ACTIVITY_STATUS]}, free to chat`;
   if (state?.energy.mode === "low") return "on low power, still here to chat";
   return "free to chat";
 }

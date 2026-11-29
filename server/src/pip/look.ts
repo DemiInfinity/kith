@@ -56,7 +56,9 @@ export const EYES = ["amber", "blue", "green", "violet", "red", "brown", "grey"]
 export const SKINS = ["porcelain", "light", "warm", "tan", "brown", "deep"] as const;
 export const OUTFITS = ["lilac", "mint", "peach", "navy", "cream", "charcoal"] as const;
 export const OUTFIT_STYLES = ["hoodie", "dress", "dungarees", "tracksuit", "pyjamas"] as const;
-export const ACTIVITIES = ["none", "study", "art", "writing", "cocoa", "sleepy"] as const;
+/** What Pip (or a character) is doing: version 1's six first, then the rest (catalogue.json). */
+export const ACTIVITIES = CATALOGUE.activities.map((a) => a.id) as [string, ...string[]];
+export const HOBBIES = CATALOGUE.hobbies.map((h) => h.id) as [string, ...string[]];
 export const BEANIES = ["#E3A91C", "#E25C6E", "#6C8FE6", "#7FD0C9"] as const;
 
 // ── The builder's parts (version 2): every list comes from catalogue.json, which the web client
@@ -148,6 +150,8 @@ export const LookV2 = z.object({
   ear: Ear.optional(),
   tail: Tail.optional(),
   idles: z.array(z.enum(IDLES)).max(CATALOGUE.limits.idles).transform(uniq).optional(),
+  /** Pip's hobbies: when it's free, it now and then does one of these. */
+  hobbies: z.array(z.enum(HOBBIES)).max(HOBBIES.length).transform(uniq).optional(),
   /** Hair options: fringe on or off, the parting side, and a second colour as a streak, tips or ombre. */
   hairOpts: z.object({ fringe: z.boolean(), part: z.enum(CATALOGUE.hairOptions.part as [string, ...string[]]), hl: hex,
     hlMode: z.enum(CATALOGUE.hairOptions.highlight as [string, ...string[]]) }).partial().strict().optional(),

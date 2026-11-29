@@ -31,7 +31,6 @@ const SLOT_NAMES: Record<Slot, string> = { top: "Top or dress", bottom: "Bottom"
 const GROUP_NAMES: Record<RandomGroup, string> = { style: "Style", face: "Face", hair: "Hair", clothes: "Clothes", accessories: "Extras", ears: "Ears and tail", colours: "Colours", mood: "Mood" };
 const ACC_SLOTS: [string, string][] = [["hair", "In the hair"], ["face", "On the face"], ["head", "On the head"], ["neck", "Round the neck"], ["back", "On the back"], ["held", "To hold (two at most)"]];
 const SWATCHES = ["#FFF6EE", "#F4E9D8", "#F2A2C4", "#E25C6E", "#C2473F", "#F7A055", "#F4C542", "#8FD8CC", "#4FB27A", "#6C8FE6", "#3E4A7A", "#8E6CC9", "#CDA4E8", "#B07A4F", "#8A8FA0", "#3A3340", "#2A1C27"];
-const ACTIVITY_NAMES: Record<Activity, string> = { none: "Nothing", study: "Studying", art: "Drawing", writing: "Writing", cocoa: "Cocoa break", sleepy: "Bedtime" };
 
 /** Undo and redo for the look (up to 60 steps), and the look from before this visit. */
 function useHistory(look: Look, setLook: (l: Look) => void) {
@@ -418,9 +417,11 @@ export function Builder(props: BuilderProps) {
     body = (<>
       <H>Mood</H>
       <Cards kind="mood" items={MOODS.map((m) => ({ id: m, name: MOOD_NAMES[m] }))} on={(id) => look.mood === id} pick={(id) => setLook({ ...look, mood: id as Mood3D })} label="Mood" />
+      <H>{chibi ? "Doing" : "Doing (anime chibi only)"}</H>
+      <Cards kind="activity" items={CAT.activities} on={(id) => look.activity === id} pick={(id) => setLook({ ...look, activity: id as Activity })} label="Doing" />
       <H>Try a move</H>
       <div className="chips">{CAT.gestures.map((g) => <button key={g.id} className="chip" disabled={!stage || still} onClick={() => stage?.gesture(g.id as never)}>▶ {g.name}</button>)}</div>
-      <More label="Idle animations, doing and Still">
+      <More label="Idle animations, hobbies and Still">
         <p className="small">Now and then, while it’s awake, it plays one of these ({CAT.limits.idles} at most). ▶ shows one now.</p>
         <div className="bd-anims">
           {CAT.idles.map((i) => { const on = (look.idles ?? []).includes(i.id); return (
@@ -429,7 +430,8 @@ export function Builder(props: BuilderProps) {
               <button className="chip" aria-label={`Play ${i.name}`} disabled={!stage || still} onClick={() => stage?.idle(i.id)}>▶</button>
             </span>); })}
         </div>
-        <Chips label={chibi ? "Doing" : "Doing (anime chibi only)"} items={(Object.keys(ACTIVITY_NAMES) as Activity[]).map((a) => ({ id: a, name: ACTIVITY_NAMES[a] }))} on={(v) => look.activity === v} pick={(v) => setLook({ ...look, activity: v })} />
+        {forWhat === "pip" && <div className="mk-row" role="group" aria-label="Hobbies"><span className="mk-lbl">{companion.toUpperCase()}’S HOBBIES (NOW AND THEN, WHEN IT’S FREE)</span>
+          <div className="chips">{CAT.hobbies.map((h) => { const on = (look.hobbies ?? []).includes(h.id); return <button key={h.id} className={`chip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => set((b) => ({ hobbies: on ? (b.hobbies ?? []).filter((x) => x !== h.id) : [...(b.hobbies ?? []), h.id] }))}>{h.name}</button>; })}</div></div>}
         <label className="mk-toggle"><input type="checkbox" checked={still} onChange={(e) => setStill(e.target.checked)} /> Still {forWhat === "pip" ? companion : "character"} (no movement)</label>
       </More>
       <p className="small">{forWhat === "pip" ? `In chat, ${companion}’s mood follows the conversation. None of the moves touch anyone.` : "None of the moves touch anyone."}</p>

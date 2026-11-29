@@ -34,7 +34,9 @@ export interface Energy { mode: "full" | "low" | "resting"; percent: number; ful
 export interface Job { id: number; ts: number; kind: string; title: string; status: "queued" | "working" | "done" | "failed"; progress: number; file_id: string | null; error: string | null }
 export interface AppState { energy: Energy; desk: { percent: number; working: Job | null; browsing?: { title: string; by: string | null } | null }; profile: Profile; pipPicture?: number | null;
   /** What Pip is wearing now (its wardrobe routine), or null for its own look. */
-  outfit?: { id: string; name: string; outfit: { clothes: Record<string, { id: string; c?: string; p?: string }>; hat?: { id: string; c?: string }; acc?: { id: string; c?: string }[] }; reason: string; holiday?: string } | null }
+  outfit?: { id: string; name: string; outfit: { clothes: Record<string, { id: string; c?: string; p?: string }>; hat?: { id: string; c?: string }; acc?: { id: string; c?: string }[] }; reason: string; holiday?: string } | null;
+  /** What Pip is doing now (the app adds music and the screen she's on). */
+  activity?: { activity: string; why: string } }
 export interface Message { id: number; ts: number; role: "child" | "companion"; text: string; mode: Mode; meta: string | null }
 export interface ReportInfo { level: "now" | "today" | "fyi"; childNotice: string; parentText: string }
 export interface Turn {

@@ -51,6 +51,8 @@ export interface Catalogue {
   idles: (Part & { secs: number })[];
   gestures: (Part & { secs: number })[];
   presets: Preset[];
+  activities: { id: string; name: string; status: string; hobby?: string }[];
+  hobbies: { id: string; name: string }[];
   wardrobe: { max: number; nameMax: number; suggestions: string[]; uniform: Record<"top" | "bottom" | "outer" | "shoes" | "socks", string[]>; seasons: { summer: number[]; winter: number[] } };
 }
 

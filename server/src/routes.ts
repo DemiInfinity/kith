@@ -29,6 +29,7 @@ import { registerOc } from "./routes-oc.js";
 import { decalWords } from "./pip/look.js";
 import { pipPictureVersion } from "./pip/look.js";
 import { currentOutfit } from "./pip/wardrobe.js";
+import { currentActivity } from "./pip/activityNow.js";
 import { createReport, deliverReport, listReports, type Reporter } from "./reporting/reporter.js";
 import { toolLog } from "./connections/connections.js";
 import { forgetRemoved } from "./connections/mcp.js";
@@ -123,6 +124,8 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
       pipPicture: pipPictureVersion(db),
       // what Pip is wearing now, from her wardrobe routine (null: its own look)
       outfit: currentOutfit(db, config.timezone, loadParentSettings(db).quietHours.start),
+      // what Pip is doing now (the app adds music and the screen she's on)
+      activity: currentActivity(db, { working: working ? { kind: working.kind, title: working.title } : null, browsing: !!browsing, mode: e.mode }),
     };
   });
 

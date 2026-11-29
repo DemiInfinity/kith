@@ -4,6 +4,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { api, type Described } from "../api";
 import { Icon } from "../components/Icons";
+import { CAT } from "./catalogue";
 import type { PipStage, RoomSpec } from "./engine";
 
 import {
@@ -30,7 +31,7 @@ const LABEL = {
   hairStyle: { short: "Short", long: "Long", twin: "Twin tails", bob: "Bob", ponytail: "Ponytail", buns: "Buns", curly: "Curly puff", braids: "Braids" },
   outfitStyle: { hoodie: "Hoodie", dress: "Dress", dungarees: "Dungarees", tracksuit: "Tracksuit", pyjamas: "Pyjamas" },
   mood: MOOD_NAMES,
-  activity: { none: "Nothing", study: "Studying", art: "Drawing", writing: "Writing", cocoa: "Cocoa break", sleepy: "Bedtime" },
+  activity: Object.fromEntries(CAT.activities.map((a) => [a.id, a.name])) as Record<Activity, string>,
   beanie: { "#E3A91C": "Yellow", "#E25C6E": "Red", "#6C8FE6": "Blue", "#7FD0C9": "Mint" },
 } as const;
 

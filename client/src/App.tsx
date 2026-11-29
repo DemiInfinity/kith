@@ -2,6 +2,7 @@ import { appHint, withApp, wrongAppWords } from "./lib/appHint";
 import { doneWords, handoffDevice, handoffWords, isInstalledApp, signinWords, prepareSignIn, preparedFresh, startHandoff, waitForHandoff, type Handoff, type PreparedSignIn } from "./lib/signin";
 import { checkNativeActions, startNative } from "./lib/native";
 import { useMusic } from "./lib/music";
+import { liveActivity } from "./lib/activity";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, OFFLINE_WORDS, type AppState, type Me, type Mood, type Profile, type Turn } from "./api";
 import { LogoMark } from "./components/Avatar";
@@ -327,7 +328,9 @@ function ChildApp({ me: initialMe }: { me: Me }) {
   };
   const name = me.profile.name;
   const working = state?.desk.working;
-  const doing = doingText(state, baseMood, music);
+  // what Pip is really doing: the server's answer, with what only the app knows (music, the screen she's on)
+  const activity = liveActivity(state?.activity ?? null, !!music.playing, path);
+  const doing = doingText(state, baseMood, music, activity);
   const onProfile = false;
   // The 3D makers: the title sits right under the header (no room left for the hanging picture).
   const makerPage = path === "/my-pip" || path === "/oc" || path === "/scene";
@@ -412,7 +415,7 @@ function ChildApp({ me: initialMe }: { me: Me }) {
             {/* My Pip shows Pip itself in 3D, so its picture isn't repeated up here. */}
             {path !== "/my-pip" && <button className={`tb-who ${profileOpen ? "gone" : ""}`} onClick={() => setProfileOpen(true)} tabIndex={profileOpen ? -1 : 0} aria-hidden={profileOpen}
               aria-label={`Open ${name}’s profile. ${name} is ${doing}.`}>
-              <span className="tb-dp"><CompanionPic look={me.profile.look} outfit={state?.outfit ?? null} mood={baseMood} size={64} variant="side" laptop={!!working} live={profileOpen || mini ? "off" : "on"} /></span>
+              <span className="tb-dp"><CompanionPic look={me.profile.look} outfit={state?.outfit ?? null} activity={activity} mood={baseMood} size={64} variant="side" laptop={!!working} live={profileOpen || mini ? "off" : "on"} /></span>
               <span className="tb-label"><b>{name}</b><span>{doing}</span></span>
             </button>}
             <span className="tb-right">
@@ -426,7 +429,7 @@ function ChildApp({ me: initialMe }: { me: Me }) {
             {/* On a phone the 3D makers need the room: no picture up here on My Pip or the OC workshop. */}
             {!onProfile && !makerPage && (
               <button className={`tb-who ${profileOpen ? "gone" : ""}`} onClick={() => setProfileOpen(true)} aria-label={`Open ${name}’s profile. ${name} is ${doing}.`}>
-                <span className="tb-dp"><CompanionPic look={me.profile.look} outfit={state?.outfit ?? null} mood={baseMood} size={58} variant="side" laptop={!!working} live={profileOpen || mini ? "off" : "on"} /></span>
+                <span className="tb-dp"><CompanionPic look={me.profile.look} outfit={state?.outfit ?? null} activity={activity} mood={baseMood} size={58} variant="side" laptop={!!working} live={profileOpen || mini ? "off" : "on"} /></span>
                 <span className="tb-label"><b>{name}</b><span>{doing}</span></span>
               </button>
             )}
