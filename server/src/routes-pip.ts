@@ -16,6 +16,7 @@ import { PanelBody, panelSvg } from "./pip/panel.js";
 import { decalWords } from "./pip/look.js";
 import { describe, Look, loadPipLook, PICTURE_MOODS, pipPicture, PICTURE_MAX_BYTES, pngFromDataUrl, savePipLook, type PictureMood } from "./pip/look.js";
 import type { AppDeps } from "./routes.js";
+import { decideRemark, RemarkBody, remarkStatus } from "./companion/remarks.js";
 
 const COSY = "Let's keep it cosy and friendly: no romance or grown-up stuff.";
 const child = requireRole("child");
@@ -149,6 +150,20 @@ export function registerPip(app: FastifyInstance, d: AppDeps) {
       throw err;
     }
   });
+
+  // ── Little comments while she creates (companion/remarks.ts) ─────────────────────────────
+  // Small events from the creative and study screens (never keystrokes). Usually the answer is
+  // nothing (204). Ephemeral: nothing goes into chat history, memory or the parent's reports.
+  app.post("/api/pip/remark", { preHandler: child, config: { rateLimit: { max: 12, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const b = RemarkBody.safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "That isn't something to comment on." });
+    const r = await decideRemark({ db, llm, safety, energyMode: () => energyNow(db).mode, deskCanWork: () => d.studio.deskEnergy().canWork }, b.data);
+    if (!r.said) return reply.code(204).send();
+    const { id, text, mood, gesture } = r.remark;
+    return { id, text, mood, gesture };
+  });
+  // Her setting and today's count (the parent view shows it, read-only).
+  app.get("/api/pip/remark/status", { preHandler: either }, async () => remarkStatus(db));
 
   // ── A comic panel from the scene composer, saved on the desk ──────────────────────────────
   // The picture is drawn in the app (procedural 3D, never photo-real); every word in it (the title

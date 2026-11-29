@@ -90,6 +90,13 @@ export const config = {
     token: env.KITH_DESK_TOKEN ?? "",
   },
 
+  // The companion's little comments while she creates (companion/remarks.ts). These are the
+  // ceilings for "Chatty"; "Now and then" is gentler. Never more than this, whatever the setting.
+  remarks: {
+    minGapSeconds: Math.max(60, num(env.KITH_REMARKS_MIN_GAP_S, 180)),
+    maxPerDay: Math.min(30, Math.max(0, num(env.KITH_REMARKS_MAX_PER_DAY, 12))),
+  },
+
   push: {
     publicKey: env.KITH_VAPID_PUBLIC_KEY ?? "",
     privateKey: env.KITH_VAPID_PRIVATE_KEY ?? "",

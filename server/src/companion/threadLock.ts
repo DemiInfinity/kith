@@ -19,3 +19,8 @@ export function withThreadLock<T>(key: number | string, fn: () => Promise<T>): P
 export function lockedThreads(): number {
   return tails.size;
 }
+
+/** Is any chat turn running or queued right now (in any thread)? */
+export function anyTurnPending(): boolean {
+  return tails.size > 0;
+}

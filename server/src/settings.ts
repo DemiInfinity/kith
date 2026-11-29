@@ -248,6 +248,9 @@ export const CompanionProfile = z.object({
   notifications: z
     .object({ checkins: z.boolean().default(true), reminders: z.boolean().default(true), deskReady: z.boolean().default(true) })
     .default({ checkins: true, reminders: true, deskReady: true }),
+  // Little comments while she creates (the speech bubble from the header picture): hers to set.
+  // "sometimes" is "Now and then"; the limits for each are in companion/remarks.ts.
+  remarks: z.enum(["off", "sometimes", "chatty"]).default("sometimes"),
   // soul.md and identity.md notes: the child's own words. No safeguards live here; they can't override them.
   soul: z.string().max(3000).default(""),
   identityNotes: z.string().max(2000).default(""),
