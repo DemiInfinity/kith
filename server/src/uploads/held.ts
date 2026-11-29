@@ -37,6 +37,12 @@ export function takeImage(sid: string, id: string): HeldImage | null {
   return { name: h.name, jpeg: h.jpeg, width: h.width, height: h.height };
 }
 
+/** Puts a taken photo back under its id (Claude's check couldn't run, so she can try again). */
+export function restoreImage(sid: string, id: string, img: HeldImage): void {
+  sweep();
+  held.set(id, { ...img, sid, at: Date.now() });
+}
+
 /** For tests. */
 export function heldCount(): number { sweep(); return held.size; }
 export function clearHeld(): void { held.clear(); }
