@@ -153,7 +153,7 @@ always kept (added back if it's removed). If the list were ever empty, the safet
 | Spending (in money; the child sees energy) | Everyday chats |
 | Reports, at three levels, with what the child was told | Memories (they're the child's) |
 | A note if the safety check was unavailable | The companion's files and schedule (soul.md, the chat summary, check-ins) |
-| A weekly summary at topic level, the same one the child sees | |
+| A weekly summary at topic level, the same one the child sees | The companion's little comments while she creates (only how many today) |
 | Everything on the desk, and the journal | |
 | Every tool or connection the companion used | |
 
@@ -371,6 +371,29 @@ view › Settings › Browser › "Look things up in chat").
 - **Encouragement, not pressure**, and breaks after focus sessions.
 - **If stress shows up**, the normal safety rules apply: kindness, "Grown-up?", and reports when it's more than a
   bad day.
+
+## Little comments while she creates
+
+While she's in the OC workshop, the Pip builder, a map, Study, Art, Stories or Languages, the companion now and then
+says something short from its picture in the header ("Ooh, a new tail. Very Luna."). Details and the API are in
+[remarks.md](remarks.md).
+
+- **What's sent:** small events only: a character created, saved, renamed or put in a world; which part of a look
+  changed, by category (hair, tail, outfit…); a map pin, region, path or name; a relationship or timeline event; a
+  flashcard session's count, a practice question's score, a sketchbook piece, a story part; a few minutes idle. Ids
+  and numbers, never keystrokes or anything she typed. Names come from her own OC data on the server.
+- **Usually nothing:** at most one every few minutes and a handful a day ("Now and then": one per 6 minutes, 8 a day;
+  "Chatty": one per 3 minutes, 12 a day; the server's ceilings are `KITH_REMARKS_MIN_GAP_S` and
+  `KITH_REMARKS_MAX_PER_DAY`), and a roll of the dice before each one. Never in quiet hours, never while the energy is
+  resting, never while a chat reply is pending, and never twice about the same thing in a day. She can switch them
+  off (Settings › Little comments while you create); the parent sees her setting read-only.
+- **Checked like everything else:** most remarks are fixed lines filled in with her characters' names. Now and then
+  one comes from the small model (the desk's budget, kind "remark", a tiny answer). Every line passes the fixed rules
+  (no guilt, no "come and chat", no nagging about homework or breaks, no romance) and a model line also passes the
+  output safety check. If either fails, or the check can't run, the companion says nothing (no fallback).
+- **Ephemeral:** a remark isn't added to chat history or memory, isn't in the weekly summary and isn't reported.
+  Only a daily count is kept (and which topics it has commented on today, as ids and part names), which the parent
+  sees. If she taps a remark to answer it, its words are held in the server's memory for that one chat turn.
 
 ## Documents shared in chat
 

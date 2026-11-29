@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Me, type Mood, type Turn } from "../api";
 import { Toggle } from "../components/bits";
 import { action } from "../lib/action";
+import { reportRemark } from "../lib/remarks";
 
 interface Sketch { id: number; ts: number; title: string; medium: string; minutes: number; notes: string; forCoursework: boolean; tags: string[] }
 interface MoodItem { id: number; kind: "colour" | "word" | "reference" | "note"; value: string; note: string }
@@ -83,7 +84,7 @@ export function Art({ me, onTurn, onMood, openHelp, go }: { me: Me; onTurn: (t: 
             </div>
             <textarea className="textarea" placeholder="Notes: what went well, what you'd try next" value={entry.notes} onChange={(e) => setEntry({ ...entry, notes: e.target.value })} maxLength={1000} />
             <Toggle label="For coursework" checked={entry.forCoursework} onChange={(x) => setEntry({ ...entry, forCoursework: x })} />
-            <button className="btn primary small" disabled={!entry.title.trim()} onClick={action(async () => { await api("/api/art/sketchbook", { body: entry }); setEntry({ title: "", medium: "", minutes: 20, notes: "", forCoursework: false }); void load(); }, "add it")}>Add to sketchbook</button>
+            <button className="btn primary small" disabled={!entry.title.trim()} onClick={action(async () => { await api("/api/art/sketchbook", { body: entry }); reportRemark("art", { kind: "art.piece" }); setEntry({ title: "", medium: "", minutes: 20, notes: "", forCoursework: false }); void load(); }, "add it")}>Add to sketchbook</button>
           </div>
           {removing && <div className="notice" role="status" style={{ display: "flex", gap: 10, alignItems: "center" }}><span>Removed “{removing.title}”.</span><button className="btn ghost small" onClick={undoRemove}>Undo</button></div>}
           {v.sketchbook.filter((s) => s.id !== removing?.id).map((s) => (

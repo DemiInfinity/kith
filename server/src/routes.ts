@@ -181,7 +181,7 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
   const ChatBody = z.object({
     text: z.string().trim().min(1).max(4000),
     mode: z.enum(MODES).default("chat"),
-    ctx: z.object({ subjectId: z.number().int().optional(), coursework: z.boolean().optional(), storyId: z.number().int().optional(), lang: LangCode.optional(), topic: z.string().max(120).optional() }).default({}),
+    ctx: z.object({ subjectId: z.number().int().optional(), coursework: z.boolean().optional(), storyId: z.number().int().optional(), lang: LangCode.optional(), topic: z.string().max(120).optional(), remarkId: z.string().regex(/^[A-Za-z0-9_-]{8,24}$/).optional() }).default({}),
     thread: z.number().int().optional(),
     // A document shared from the Mac app, or read by POST /api/uploads (its text only).
     file: z.object({ name: z.string().max(200), text: z.string().min(1).max(12_000) }).optional(),

@@ -33,6 +33,7 @@ import { modeNote, prefersLowPower, type Mode, type ModeCtx } from "./modes.js";
 import { conversationContext } from "./context.js";
 import { getThread, inThreadLanguage, MAIN_THREAD, threadNote, touchThread } from "./threads.js";
 import { withThreadLock } from "./threadLock.js";
+import { remarkNote, takeRemark } from "./remarks.js";
 import { enabledSkills, skillForCommand, skillsNote, skillText } from "./skills.js";
 import { calendarNote, nativeTools, sharedCalendar } from "../native.js";
 import { writeHistory } from "./history.js";
@@ -379,6 +380,8 @@ async function generateReply(
         `Now: ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][now.weekday]} ${now.year}-${String(now.month).padStart(2, "0")}-${String(now.day).padStart(2, "0")} ${String(now.hour).padStart(2, "0")}:${String(now.minute).padStart(2, "0")}.`,
         model === config.anthropic.lowModel ? "You're on Low power right now: keep replies simple and short." : "",
         modeNote(db, a.mode, a.ctx),
+        // She tapped a little comment to answer it: its words, for this turn only (then forgotten).
+        remarkNote(takeRemark(a.ctx.remarkId)),
         brief.now,
         threadNote(db, a.thread),
         skillsNote(db),

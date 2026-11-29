@@ -9,6 +9,7 @@ import { Icon, IL } from "../../components/Icons";
 import { action } from "../../lib/action";
 import { ago } from "../../pip3d/Maker";
 import "./oc.css";
+import { reportRemark } from "../../lib/remarks";
 
 export const WORLD_COLOURS = ["#7FB3D5", "#D9A3E0", "#F59646", "#7FD8A4", "#E8C547", "#E2557A", "#9C8FE0", "#8A6A4F"];
 export const WORLD_ICONS = ["🌍", "🏰", "🌙", "🌊", "🌲", "🚀", "🐉", "🏫", "🏙️", "❄️", "🌋", "✨"];
@@ -132,6 +133,7 @@ export function CharacterWorlds({ character, worlds, onChanged }: { character: C
     const c = await api<Character>(`/api/oc/characters/${character.id}/worlds`, { body });
     setMsg(said);
     onChanged(body.action === "duplicate" ? character : c);
+    if (body.action !== "remove") reportRemark("oc", { kind: "oc.world", characterId: character.id, worldId: body.worldId });
   }, "change that");
   const pick = (verb: "add" | "move" | "duplicate") => (e: React.ChangeEvent<HTMLSelectElement>) => {
     const w = worlds.find((x) => x.id === Number(e.target.value));

@@ -22,6 +22,7 @@ import { SortCharacters } from "./oc/Sort";
 import { openStory } from "./Stories";
 import { openSceneFor } from "../lib/sceneFor";
 import type { CreditField } from "../lib/authorship";
+import { lookParts, reportRemark } from "../lib/remarks";
 
 const EMPTY: Sheet = { name: "", icon: "⭐", look: "", personality: "", powers: "", backstory: "", likes: "", dislikes: "", palette: [], themeSong: "", relationships: [] };
 const REL = ["friend", "best friend", "rival", "family", "mentor", "teammate", "nemesis", "pet", "sidekick"];
@@ -89,6 +90,13 @@ function CharacterMaker({ me, initial, all, worlds, newIn, onSaved, onDeleted, o
   const title = sheet.name.trim() || "New character";
 
   useEffect(() => { setSay(initial ? `Hi! I’m ${initial.sheet.name}.` : `Tell me how they look, and I’ll make them!`); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Little comments (lib/remarks.ts): which part of the look changed, by category only.
+  const lastLook = useRef(look);
+  useEffect(() => {
+    for (const part of lookParts(lastLook.current, look)) reportRemark("oc", { kind: "oc.look", part, characterId: initial?.id });
+    lastLook.current = look;
+  }, [look]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lastSaved = useRef<Sheet | null>(initial?.sheet ?? null);
 
   const save = async () => {
     if (!sheet.name.trim()) { setErr("Give them a name first (it’s in Build, under Style)."); setTab("build"); return; }
@@ -106,6 +114,16 @@ function CharacterMaker({ me, initial, all, worlds, newIn, onSaved, onDeleted, o
       setDirty(false);
       onSaved(c);
       setSay(`Saved ${c.sheet.name}!`);
+      // What happened, for the companion's little comments (ids only, never the words).
+      const was = lastSaved.current;
+      lastSaved.current = c.sheet;
+      const characterId = c.id;
+      if (!was) reportRemark("oc", { kind: "oc.created", characterId });
+      else {
+        if (was.name !== c.sheet.name) reportRemark("oc", { kind: "oc.renamed", characterId });
+        if (c.sheet.relationships.length > was.relationships.length) reportRemark("oc", { kind: "oc.relationship", characterId });
+        reportRemark("oc", { kind: "oc.saved", characterId });
+      }
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -335,7 +353,7 @@ function WorldView({ id, me, all, thumbs, worlds, onPick, onNew, onBack, onChang
     const s = await api<{ id: number }>(`/api/oc/worlds/${w.id}/story`, { body: {} });
     openStory(s.id, go);
   }, "start that story");
-  const bring = action(async (cid: number) => { await api(`/api/oc/characters/${cid}/worlds`, { body: { action: "add", worldId: w.id } }); setAdding(false); changed(); refreshCharacters(); }, "add them");
+  const bring = action(async (cid: number) => { await api(`/api/oc/characters/${cid}/worlds`, { body: { action: "add", worldId: w.id } }); setAdding(false); changed(); refreshCharacters(); reportRemark("oc", { kind: "oc.world", characterId: cid, worldId: w.id }); }, "add them");
   return (
     <div className="stack ocw-view" style={{ ["--ocw" as string]: w.colour }}>
       <div className="row" style={{ flexWrap: "wrap" }}>

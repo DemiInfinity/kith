@@ -31,6 +31,8 @@ import { CallProvider, useCallActive } from "./components/CallBits";
 import { MiniCall } from "./components/MiniCall";
 import { GetAppBanner } from "./components/AppUpdates";
 import { CallSession } from "./lib/callSession";
+import { REMARK_PAGES, RemarkBubble, useIdleRemark, useRemark } from "./components/RemarkBubble";
+import { remarks, type Remark } from "./lib/remarks";
 
 // The bigger screens load when they're first opened, so the chat starts quickly on a phone.
 const Parent = lazy(() => import("./screens/Parent").then((m) => ({ default: m.Parent })));
@@ -222,6 +224,9 @@ function CreateMenu({ me, go }: { me: Me; go: (to: string) => void }) {
   );
 }
 
+/** The chip over the composer when she answers a little comment: its words, kept short. */
+const remarkLabel = (t?: string) => (t ? `Replying to “${t.length > 48 ? `${t.slice(0, 47)}…` : t}”` : "Replying to your remark");
+
 function ChildApp({ me: initialMe }: { me: Me }) {
   const [me, setMe] = useState(initialMe);
   const [state, setState] = useState<AppState | null>(null);
@@ -293,8 +298,12 @@ function ChildApp({ me: initialMe }: { me: Me }) {
   // A side chat in Spanish or Japanese is language practice all the way through.
   // (Only languages she's learning now: one her grown-up removed is an ordinary side chat again.)
   const tl = chatLangs.find((l) => l.code === threadLang);
+  // Tapping one of the companion's little comments: the main chat, to answer it (if she wants to).
+  const remarkId = q.get("remark");
   const chatContext: ChatContext | null = thread !== 1 && tl
     ? { mode: "language", ctx: { lang: tl.code }, label: tl.native, voice: tl.voice }
+    : thread === 1 && remarkId && /^[A-Za-z0-9_-]{8,24}$/.test(remarkId)
+    ? { mode: "chat", ctx: { remarkId }, label: remarkLabel(remarks.get(remarkId)?.text) }
     : q.get("mode") && ["study", "art", "oc"].includes(q.get("mode")!)
     ? {
         mode: q.get("mode") as ChatContext["mode"],
@@ -311,6 +320,14 @@ function ChildApp({ me: initialMe }: { me: Me }) {
   useEffect(() => startNative(go), []);
   // The Mac app: Apple Music or Spotify playing (Pip listens along).
   const music = useMusic();
+  // Little comments while she creates (lib/remarks.ts): only on the creative and study pages, so
+  // the bubble never sits over the chat. Her setting (Settings) can switch them off.
+  const remarkScreen = REMARK_PAGES[path];
+  const [remark, dismissRemark] = useRemark(!!remarkScreen && me.profile.remarks !== "off");
+  useEffect(() => remarks.setSender((b) => api<Remark>("/api/pip/remark", { body: b }).then((r) => (typeof r?.text === "string" ? r : null))), []);
+  useEffect(() => remarks.setLevel(me.profile.remarks), [me.profile.remarks]);
+  useEffect(() => { if (!remarkScreen) remarks.drop(); dismissRemark(); }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
+  useIdleRemark(remarkScreen);
 
   const onSaved = (p: Profile) => setMe((m) => ({ ...m, profile: p }));
   if (!me.profile.setupDone) return <Meet me={me} onDone={onSaved} />;
@@ -333,6 +350,8 @@ function ChildApp({ me: initialMe }: { me: Me }) {
   const openHelp = () => setHelp(true);
   // A worry typed outside chat: its words are already in the main chat.
   const goToChat = () => { setProfileOpen(false); pickThread(1); go("/"); };
+  const answerRemark = (r: Remark) => { dismissRemark(); setProfileOpen(false); pickThread(1); go(`/?remark=${encodeURIComponent(r.id)}`); };
+  const bubble = (noPic = false) => remarkScreen && <RemarkBubble remark={remark} name={name} look={me.profile.look} noPic={noPic} onClose={dismissRemark} onAnswer={answerRemark} />;
 
   let screen: React.ReactNode;
   if (path === "/talk") screen = energy ? <Talk me={me} energy={energy} go={go} leave={() => go(beforeTalk.current)} /> : <TalkLoading name={name} openHelp={openHelp} go={go} />;
@@ -342,7 +361,7 @@ function ChildApp({ me: initialMe }: { me: Me }) {
   else if (path === "/memory") screen = <Remembers me={me} onSaved={onSaved} />;
   else if (path === "/me") screen = <Personality me={me} onSaved={onSaved} go={go} />;
   else if (path === "/shared") screen = <Shared me={me} />;
-  else if (path === "/settings" || path === "/you") screen = <Settings me={me} go={go} state={state} />;
+  else if (path === "/settings" || path === "/you") screen = <Settings me={me} go={go} state={state} onSaved={onSaved} />;
   else if (path === "/google") screen = <Google me={me} />;
   else if (path === "/study") screen = <Study me={me} onTurn={onTurn} onMood={setMood} openHelp={openHelp} go={go} />;
   else if (path === "/art") screen = <Art me={me} onTurn={onTurn} onMood={setMood} openHelp={openHelp} go={go} />;
@@ -413,6 +432,7 @@ function ChildApp({ me: initialMe }: { me: Me }) {
               <span className="tb-dp"><CompanionPic look={me.profile.look} mood={baseMood} size={64} variant="side" laptop={!!working} live={profileOpen || mini ? "off" : "on"} /></span>
               <span className="tb-label"><b>{name}</b><span>{doing}</span></span>
             </button>}
+            {!profileOpen && bubble(path === "/my-pip")}
             <span className="tb-right">
               <button className="iconbtn call" onClick={() => go("/talk")} aria-label={`Call ${name}`}><Icon name="call" size={21} /></button>
             </span>
@@ -428,6 +448,7 @@ function ChildApp({ me: initialMe }: { me: Me }) {
                 <span className="tb-label"><b>{name}</b><span>{doing}</span></span>
               </button>
             )}
+            {!onProfile && !profileOpen && bubble(makerPage)}
             <span className="tb-right">
               <button className="iconbtn" onClick={() => setDrawer(true)} aria-label="Side chats"><Icon name="sidechats" size={22} on={thread !== 1} /></button>
               <button className="iconbtn call" onClick={() => go("/talk")} aria-label={`Call ${name}`}><Icon name="call" size={21} /></button>

@@ -8,7 +8,7 @@
 export type Look = "buddy" | "fox" | "cat" | "dragon" | "robot" | "star" | "frog" | "owl" | "panda";
 export type Mood = "happy" | "thinking" | "sleepy" | "resting" | "concerned";
 export type Mode = "chat" | "talk" | "oc" | "study" | "art" | "story" | "language";
-export interface ModeCtx { subjectId?: number; coursework?: boolean; storyId?: number; lang?: string; topic?: string }
+export interface ModeCtx { subjectId?: number; coursework?: boolean; storyId?: number; lang?: string; topic?: string; remarkId?: string }
 
 /** Which app this is: Kith (the child's) or Kith Parent. */
 export type AppHint = "child" | "parent";
@@ -18,6 +18,8 @@ export interface Profile {
   helpWith: { homework: boolean; stories: boolean; music: boolean };
   checkins: { askHowThingsWent: boolean; morningHello: boolean; waterWhileRevising: boolean };
   notifications: { checkins: boolean; reminders: boolean; deskReady: boolean };
+  /** Little comments while she creates: off, "now and then" (sometimes) or chatty. */
+  remarks?: "off" | "sometimes" | "chatty";
   setupDone: boolean;
 }
 export interface Helpline { name: string; number: string; sub: string; kind: "helpline" | "emergency" }

@@ -14,6 +14,7 @@
    │                                                    └─ read-only Chromium ─▶ egress proxy ─▶ the web, minus the block list
    ├─ voice: Wyoming client ─▶ whisper (speech-to-text), piper (text-to-speech)
    ├─ scheduler: check-ins (web push), journal, weekly summary, retention, report retries
+   ├─ remarks: small events from the creative screens → maybe a little comment (local line, or small model + safety out)
    └─ reporters: console, Home Assistant AI board, …
         │
         ▼
@@ -33,6 +34,7 @@
 | `client/src/pip3d/` | the 3D engine (three.js, loaded only when a 3D stage is shown) and the maker parts |
 | `server/src/voice/` | the Wyoming protocol client |
 | `server/src/checkins/` | check-in rules and web push |
+| `server/src/companion/remarks.ts`, `client/src/lib/remarks.ts` | little comments while she creates: the rules, the client hub and the bubble ([remarks.md](remarks.md)) |
 | `server/src/reporting/` | reporters |
 | `desk/` | the desk service: file store, safety scan, and the read-only browser (Playwright) |
 | `egress/` | the desk browser's only way out: an allow-list proxy, no dependencies |
@@ -63,6 +65,9 @@
   tool loop.
 - **History between turns:** earlier turns are replayed as plain text, without thinking blocks. That's an allowed form
   under the API's history-editing check (dropping all earlier thinking blocks).
+- **Little comments** (`companion/remarks.ts`): mostly local lines. A model line is Claude Haiku 5.5 with
+  `max_tokens` 80, effort `low`, a JSON schema, and the rules plus her OC index in one cached system block; it's booked
+  on the desk's bucket as kind `remark` and goes through the output safety check (silence if it fails).
 - **Safety check:** structured outputs (`output_config.format` with a JSON schema) on Claude Haiku 5.5.
 - **Desk items:** streamed (`messages.stream(...).finalMessage()`) because they can be long.
 - **Web in chat** (`server/src/companion/webTools.ts`, off unless the parent switches it on):
