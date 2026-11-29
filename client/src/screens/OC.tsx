@@ -18,7 +18,7 @@ import { RelationshipWeb, Timeline } from "./oc/World";
 import { MapEditor, PrintMap } from "./oc/MapEditor";
 import { CharacterWorlds, countsLine, DeleteWorld, WorldForm, WorldsHome } from "./oc/Worlds";
 import { openStory } from "./Stories";
-import { openSceneFor } from "./Scene";
+import { openSceneFor } from "../lib/sceneFor";
 import type { CreditField } from "../lib/authorship";
 
 const EMPTY: Sheet = { name: "", icon: "⭐", look: "", personality: "", powers: "", backstory: "", likes: "", dislikes: "", palette: [], themeSong: "", relationships: [] };

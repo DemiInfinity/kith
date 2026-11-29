@@ -16,15 +16,9 @@ import {
   SCENE_GESTURES, SCENE_MOODS, type SceneGesture, type SceneMood, slots, svgUrl,
 } from "../pip3d/comic";
 import { refreshCharacters } from "../lib/characters";
+import { takeSceneWorld } from "../lib/sceneFor";
 
 const W = 1200, H = 800;
-
-// "Make a scene" from a world in the OC workshop: the character picker starts on that world.
-let pendingWorld: number | null = null;
-export function openSceneFor(worldId: number, go: (to: string) => void) {
-  pendingWorld = worldId;
-  go("/scene");
-}
 const GESTURE_NAMES: Record<SceneGesture, string> = { none: "None", wave: "Wave", nod: "Nod", clap: "Clap", shrug: "Shrug", think: "Think" };
 
 interface Cast { key: string; name: string; look: Look; characterId: number | null; mood: SceneMood; gesture: SceneGesture; facing: Facing; say: string; thought: boolean }
@@ -40,7 +34,7 @@ export function Scene({ me }: { me: Me }) {
   const [chars, setChars] = useState<Character[]>([]);
   const [worlds, setWorlds] = useState<OcWorld[]>([]);
   // Which world's characters to pick from: all, one world, or the unsorted ones (0).
-  const [worldFilter, setWorldFilter] = useState<number | null>(() => { const w = pendingWorld; pendingWorld = null; return w; });
+  const [worldFilter, setWorldFilter] = useState<number | null>(takeSceneWorld);
   const [cast, setCast] = useState<Cast[]>([]);
   const [angle, setAngle] = useState<ViewAngle>("front");
   const [backdrop, setBackdrop] = useState<Backdrop>("park");

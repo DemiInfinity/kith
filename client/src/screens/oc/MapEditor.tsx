@@ -76,7 +76,7 @@ export function MapArt({ doc, name, places, uid, view = FULL, svgRef, selected, 
       aria-label={label ?? `${title}: ${places.map((p) => p.name).join(", ") || "no places yet"}`} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onWheel={onWheel}>
       <defs>
         <radialGradient id={`${uid}-vig`} cx="50%" cy="50%" r="70%"><stop offset="60%" stopColor="#000" stopOpacity="0" /><stop offset="100%" stopColor="#6B4A22" stopOpacity="0.35" /></radialGradient>
-        <filter id={`${uid}-goo`} x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="7" /><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -10" /></filter>
+        <filter id={`${uid}-goo`} x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="11" /><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 30 -14" /></filter>
       </defs>
       <Backdrop style={doc.style} uid={uid} />
       {L.terrain && t && painted(t) && (
