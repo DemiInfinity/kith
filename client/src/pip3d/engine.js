@@ -1030,9 +1030,9 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     if (iYawn >= 0) hx -= .18 * env(iYawn);
     if (iRead >= 0) hx += .25 * env(iRead);
     if (iHum >= 0) hz += Math.sin(iHum * Math.PI * 4) * .08;
-    if (pPalm >= 0) hx += .25 * env(pPalm);
+    if (pPalm >= 0) { hx += .35 * env(pPalm); hz -= .2 * env(pPalm); }
     if (pBow >= 0) hx += .2 * env(pBow);
-    if (pPeek >= 0) hz += .15 * env(pPeek);
+    if (pPeek >= 0) { hz += .15 * env(pPeek); hx += .12 * env(pPeek); }
   }
   if (state.wear.has("headphones") && !still && act !== "sleepy") { hx += Math.max(0, Math.sin(t * 6.4)) * .06; hz += Math.sin(t * 3.2) * .04; } // bopping along to the music
   if (mood === "loving") { hz += .14 + (still ? 0 : Math.sin(t * 1.6) * .04); }
@@ -1102,12 +1102,12 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     if (pDance >= 0) { const s1 = Math.sin(pDance * Math.PI * 6); tl = T(-.3, .2 + s1 * .2, .1); tr = T(.3, .2 - s1 * .2, .1); }
     if (pCheer >= 0) { const pump = Math.abs(Math.sin(t * 8)) * .06; tl = T(-.28, .46 + pump, .06); tr = T(.28, .46 + pump, .06); }
     if (pThumb >= 0) tr = T(.18, .08, .3);
-    if (pPalm >= 0) tr = T(.04, .44, .3);
-    if (pPeek >= 0) { const open = Math.max(0, Math.sin(pPeek * Math.PI * 2)) * .12; tl = T(-.06 - open, .44, .3); tr = T(.06 + open, .44, .3); }
+    if (pPalm >= 0) tr = T(.18, .42, .3); // chibi arms are short: the hand goes to the cheek and the head drops into it
+    if (pPeek >= 0) { const open = Math.max(0, Math.sin(pPeek * Math.PI * 2)) * .14; tl = T(-.18 - open, .42, .32); tr = T(.18 + open, .42, .32); }
     if (pBow >= 0) { tl = T(-.12, -.2, .14); tr = T(.12, -.2, .14); }
-    if (pSalute >= 0) tr = T(.14, .52, .22);
-    if (iStretch >= 0) { tl = T(-.16, .5, -.02); tr = T(.16, .5, -.02); }
-    if (iYawn >= 0) tr = T(.04, .38, .28);
+    if (pSalute >= 0) tr = T(.3, .44, .2);
+    if (iStretch >= 0) { tl = T(-.3, .52, -.04); tr = T(.3, .52, -.04); }
+    if (iYawn >= 0) tr = T(.16, .4, .32);
     if (iRead >= 0) { tl = T(-.1, -.06, .24); tr = T(.1, -.06, .24); }
     if (iFidget >= 0) { const j = Math.sin(t * 10) * .015; tl = T(-.04, -.14, .2); tr = T(-.08 + j, -.16, .22); }
   }
@@ -1405,7 +1405,7 @@ return {
     const moodMouth = { happy: "smile", excited: "grin", thinking: "smirk", sleepy: "O-small", surprised: "O", shy: "wavy", sad: "frown", proud: "smirk", loving: "smile", cheeky: "tongue", confused: "wavy", determined: "smile-small", cosy: "smile", curious: "O-small", silly: "tongue", focused: "M", worried: "wavy" }[m] || "smile-small";
     // while talking, the voice picks the shape: a closed "M", then "E", "O" and a wide "A" as it gets louder
     // while talking, the voice picks the shape (a viseme: audio.ts and visemes.ts); loudness alone if there's none
-    const mouth = talkOpen <= 0 ? moodMouth : talkShape && talkShape !== "rest" ? talkShape : talkOpen < .3 ? "MBP" : talkOpen < .55 ? "E" : talkOpen < .8 ? "O" : "A";
+    const mouth = talkOpen <= 0 ? (move?.kind === "yawn" ? "O" : move?.kind === "hum" ? "U" : moodMouth) : talkShape && talkShape !== "rest" ? talkShape : talkOpen < .3 ? "MBP" : talkOpen < .55 ? "E" : talkOpen < .8 ? "O" : "A";
     if (mouth === "smile") { smile.visible = true; smile.scale.set(1.25, 1.25, 1); }
     else if (mouth === "smile-small") { smile.visible = true; smile.scale.set(.85, .7, 1); }
     else if (mouth === "smirk") smirk.visible = true;

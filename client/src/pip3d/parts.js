@@ -443,8 +443,8 @@ export function buildEars(ctx) {
 export function tailSpine(len, rise, curl, n = 7) {
   const pts = [];
   for (let i = 0; i <= n; i++) {
-    const t = i / n, back = .45 * len * t, a = curl * Math.PI * 1.2 * t * t;
-    pts.push(V(.06 * t * len, rise * len * t * t * .9 - .04 * Math.sin(Math.PI * t) + Math.sin(a) * .12 * len * t, -back * Math.cos(a * .6) - .02));
+    const t = i / n, back = .58 * len * t, a = curl * Math.PI * 1.2 * t * t;
+    pts.push(V(.06 * t * len, rise * len * (t * t * .75 + t * .2) - .03 * Math.sin(Math.PI * t) + Math.sin(a) * .12 * len * t, -back * Math.cos(a * .6) - .02));
   }
   return pts;
 }
