@@ -85,6 +85,8 @@ pub fn start(ui: &AppWindow) {
                     "full" => d.invoke_set_full(!d.get_full()),
                     "sleep" => d.invoke_sleep(),
                     "make" => d.invoke_make(),
+                    // The sheet itself, even when the desk can't work today (to look at it).
+                    "make!" => d.set_making(true),
                     "visits" => d.invoke_toggle_visits(),
                     "list" => d.set_list_view(!d.get_list_view()),
                     app => d.invoke_open_app(app.into()),

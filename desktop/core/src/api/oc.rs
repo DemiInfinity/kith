@@ -35,6 +35,18 @@ pub const ROUTES: &[&str] = &[
     "GET /api/oc/characters/:id/versions",
     "POST /api/oc/characters/:id/versions/:vid/restore",
     "DELETE /api/oc/world/:id",
+    // The worlds and their maps (client/src/screens/oc/Worlds.tsx, MapEditor.tsx): listed so the
+    // parity check knows them; not built in the desktop app yet (parity: oc.worlds).
+    "GET /api/oc/worlds",
+    "POST /api/oc/worlds",
+    "PUT /api/oc/worlds/:id",
+    "DELETE /api/oc/worlds/:id",
+    "GET /api/oc/worlds/:id/cover.svg",
+    "POST /api/oc/worlds/:id/maps",
+    "GET /api/oc/worlds/:id/story",
+    "GET /api/oc/characters/:id/worlds",
+    "PUT /api/oc/maps/:id",
+    "DELETE /api/oc/maps/:id",
 ];
 
 /// The personality chips (OC_TRAITS in packages/core/src/types.ts).

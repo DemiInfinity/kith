@@ -732,10 +732,10 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         }
     });
     let c = ctx.clone();
-    st.on_open_item(move |_id| {
-        // The desk's own viewer shows it.
+    st.on_open_item(move |id| {
+        // The desk's own window shows it.
         if let Some(ui) = c.ui.upgrade() {
-            crate::features::shell::navigate(&ui, &c, "desk");
+            crate::features::desk::open_item(&ui, &c, &id);
         }
     });
 
@@ -968,9 +968,10 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
     });
     let c = ctx.clone();
     st.on_make_with(move || {
-        // The desk's Make sheet does the making.
+        // The desk's Make sheet does the making, with this character starring.
         if let Some(ui) = c.ui.upgrade() {
-            crate::features::shell::navigate(&ui, &c, "desk");
+            let starring = with(|s| current(s)).map(|ch| vec![ch.id]).unwrap_or_default();
+            crate::features::desk::make_with(&ui, &c, starring);
         }
     });
     let c = ctx.clone();

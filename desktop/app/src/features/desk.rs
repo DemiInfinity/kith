@@ -80,6 +80,14 @@ struct State {
     room_w: f64,
     win: (f64, f64),
     full: bool,
+    /// Asked for from elsewhere (the OC workshop) before the desk was on screen.
+    pending: Option<Pending>,
+}
+
+#[derive(Clone)]
+enum Pending {
+    Item(String),
+    Make(Vec<i64>),
 }
 
 impl Default for State {
@@ -124,6 +132,7 @@ impl Default for State {
             room_w: 444.0,
             win: (1440.0, 900.0),
             full: false,
+            pending: None,
         }
     }
 }
@@ -318,7 +327,9 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
     d.on_make(move || {
         let Some(ui) = c.ui.upgrade() else { return };
         ui.global::<DeskStore>().set_start_open(false);
-        open_make(&ui, &c);
+        if with(|s| s.view.as_ref().is_some_and(|v| v.energy.can_work)) {
+            open_make(&ui, &c, vec![]);
+        }
     });
     let c = ctx.clone();
     d.on_toast_open(move |id| {
@@ -640,6 +651,37 @@ pub fn signed_in(ui: &AppWindow, ctx: &Ctx, me: &Me) {
     TICK.with(|x| *x.borrow_mut() = Some(t));
 }
 
+/// Opens one of Pip's things on the desk (the OC workshop's gallery): the desk comes up, then its window.
+pub fn open_item(ui: &AppWindow, ctx: &Ctx, id: &str) {
+    ask_desk(ui, ctx, Pending::Item(id.to_string()));
+}
+
+/// The Make sheet with these characters starring (the OC workshop's "Make something with …").
+pub fn make_with(ui: &AppWindow, ctx: &Ctx, characters: Vec<i64>) {
+    ask_desk(ui, ctx, Pending::Make(characters));
+}
+
+fn ask_desk(ui: &AppWindow, ctx: &Ctx, p: Pending) {
+    with(|s| s.pending = Some(p));
+    crate::features::shell::navigate(ui, ctx, "desk");
+    if with(|s| s.shown && s.layout_loaded) {
+        run_pending(ui, ctx);
+    }
+}
+
+fn run_pending(ui: &AppWindow, ctx: &Ctx) {
+    match with(|s| s.pending.take()) {
+        Some(Pending::Item(id)) => {
+            let title = with(|s| s.view.as_ref().and_then(|v| v.items.iter().find(|i| i.id == id)).map(|i| i.title.clone()));
+            open(ui, ctx, "item", Some(&id), title.as_deref());
+        }
+        Some(Pending::Make(chars)) => {
+            open_make(ui, ctx, chars);
+        }
+        None => {}
+    }
+}
+
 // ── Coming and going ───────────────────────────────────────────────────────────────────────
 
 fn tick(ui: &AppWindow, ctx: &Ctx) {
@@ -747,7 +789,7 @@ fn start(ui: &AppWindow, ctx: &Ctx) {
     d.set_bell_open(false);
     start_link(ui, ctx);
     load_desk(ctx);
-    ctx.api(api::desktop, |ui, _ctx, r| {
+    ctx.api(api::desktop, |ui, ctx, r| {
         with(|s| {
             let b = s.bounds;
             let loaded = match &r {
@@ -762,6 +804,7 @@ fn start(ui: &AppWindow, ctx: &Ctx) {
         });
         render_windows(ui);
         update_watch(ui);
+        run_pending(ui, ctx);
     });
     // A source link from a chat reply opens here, in Pip's browser (under the family's rules).
     if with(|s| s.can_edit)
@@ -1100,8 +1143,8 @@ fn load_activity(ctx: &Ctx) {
     });
 }
 
-fn open_make(ui: &AppWindow, ctx: &Ctx) {
-    if !with(|s| s.can_edit && s.view.as_ref().is_some_and(|v| v.energy.can_work)) {
+fn open_make(ui: &AppWindow, ctx: &Ctx, starring: Vec<i64>) {
+    if !with(|s| s.can_edit) {
         return;
     }
     let d = ui.global::<DeskStore>();
@@ -1110,7 +1153,7 @@ fn open_make(ui: &AppWindow, ctx: &Ctx) {
         s.kind = s.kinds.iter().position(|k| k == "quiz").unwrap_or(0);
         s.chapters = 1;
         for c in s.chars.iter_mut() {
-            c.2 = false;
+            c.2 = starring.contains(&c.0);
         }
     });
     d.set_make_title("".into());
@@ -1118,10 +1161,11 @@ fn open_make(ui: &AppWindow, ctx: &Ctx) {
     d.set_make_error("".into());
     d.set_making(true);
     render_make(ui);
-    ctx.api(kith_core::api::oc::view, |ui, _ctx, r| {
+    ctx.api(kith_core::api::oc::view, move |ui, _ctx, r| {
         if let Ok(v) = r {
             with(|s| {
-                let on: Vec<i64> = s.chars.iter().filter(|c| c.2).map(|c| c.0).collect();
+                let mut on: Vec<i64> = s.chars.iter().filter(|c| c.2).map(|c| c.0).collect();
+                on.extend(starring);
                 s.chars = v.characters.iter().map(|c| (c.id, format!("{} {}", c.sheet.icon, c.sheet.name).trim().to_string(), on.contains(&c.id))).collect();
             });
             render_make(ui);

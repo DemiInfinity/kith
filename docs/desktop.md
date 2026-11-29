@@ -79,7 +79,7 @@ desktop/
 | Study, Languages, Stories | `study`, `languages`, `stories` | `study.rs`, `languages.rs`, `stories.rs` | same names | stub |
 | Create, Art, OC workshop | `create`, `art`, `oc` | `create.rs`, `art.rs`, `oc.rs` | same names | stub |
 | My Pip (3D) | `my-pip.slint` | `my_pip.rs` | `profile.rs` | stub |
-| The desk | `desk.slint` | `desk.rs` | `desk.rs` | stub |
+| The desk (live: profile panel › Desk, Kith Parent's desk) | `desk.slint`, `desk-computer`, `desk-apps`, `desk-make`, `desk-store` | `desk.rs` | `desk.rs` (+ `desk_stream`, `desk_live`, `desk_wm`, `desk_svg`) | built (HTML items: open decision) |
 | Settings and its pages | `settings`, `personality`, `memory`, `shared`, `google`, `notifications`, `connectors` | `settings.rs`, `profile.rs` | `settings.rs`, `profile.rs`, `google.rs` | stub |
 | Help centre | `help-centre.slint` | `help_centre.rs` | `help.rs` | stub |
 | Kith Parent | `parent.slint` | `parent.rs` | `parent.rs` | stub |
