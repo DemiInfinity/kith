@@ -17,6 +17,7 @@
 pub mod api;
 pub mod auth;
 pub mod chat;
+pub mod desk_stream;
 pub mod http;
 pub mod inbox;
 pub mod install;
