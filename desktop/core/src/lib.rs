@@ -17,6 +17,7 @@
 pub mod api;
 pub mod auth;
 pub mod chat;
+pub mod desk_live;
 pub mod desk_stream;
 pub mod desk_svg;
 pub mod desk_wm;
