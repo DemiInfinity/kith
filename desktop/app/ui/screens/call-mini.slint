@@ -1,0 +1,47 @@
+// The mini call window (client/src/screens/CallMiniWindow.tsx, mac/src-tauri/src/mini.rs): a small
+// always-on-top window with Pip, shown during a call when she switches to another app. It only
+// shows the call and has its buttons; the voice, the microphone and the turns stay with the main
+// window (app/src/features/talk.rs sets these properties). Clicking Pip brings Kith back; dragging
+// anywhere else moves the window.
+
+import { Theme } from "../theme.slint";
+import { MiniCallCard } from "talk.slint";
+
+export component CallMiniWindow inherits Window {
+    in property <string> name: "Pip";
+    in property <string> look: "buddy";
+    in property <string> mood: "happy";
+    in property <float> mouth;
+    in property <string> status: "On a call";
+    in property <bool> muted;
+    in property <bool> ended;
+    in property <bool> live;
+    callback open-main();
+    callback mute();
+    callback end();
+    /// Move the window by this much (it's dragged from the card).
+    callback drag-by(length, length);
+    title: name;
+    no-frame: true;
+    always-on-top: true;
+    width: 200px;
+    height: 320px;
+    background: #1a1017;
+    default-font-family: Theme.sans;
+    MiniCallCard {
+        in-window: true;
+        name: root.name;
+        look: root.look;
+        mood: root.mood;
+        mouth: root.mouth;
+        status: root.status;
+        muted: root.muted;
+        ended: root.ended;
+        live: root.live;
+        open-label: @tr("Back to Kith and the call with {}", root.name);
+        open-call => { root.open-main(); }
+        mute => { root.mute(); }
+        end => { root.end(); }
+        dragged(x, y) => { root.drag-by(x, y); }
+    }
+}

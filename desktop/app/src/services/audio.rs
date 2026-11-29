@@ -158,7 +158,7 @@ impl AudioIo for CpalAudio {
         let done = Arc::new(AtomicBool::new(false));
         let failed: Arc<Mutex<Option<String>>> = Arc::default();
         let (d2, p2, f2) = (data.clone(), pos.clone(), done.clone());
-        let mut fill = move |out: &mut [f32]| {
+        let fill = move |out: &mut [f32]| {
             let mut p = p2.load(Ordering::Relaxed);
             for frame in out.chunks_mut(ch.max(1)) {
                 let v = d2.get(p).copied().unwrap_or(0.0);

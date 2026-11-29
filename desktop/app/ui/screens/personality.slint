@@ -10,6 +10,7 @@ import { KButton, ButtonKind } from "../components/button.slint";
 import { KToggle } from "../components/bits.slint";
 import { Page, PageHead, Label, Fine, WCard, Chip, Dial, Eyebrow, Field } from "../components/kit.slint";
 import { Pick } from "meet.slint";
+import { TalkStore } from "talk.slint";
 
 export struct ChangeItem { id: int, icon: string, title: string, text: string, can-undo: bool, said: string }
 
@@ -61,7 +62,8 @@ export component PersonalityScreen inherits Page {
             PipOrb {
                 size: 130px; variant: "ring"; look: PersonalityStore.look;
                 laptop: PersonalityStore.pose == "laptop";
-                talking: PersonalityStore.pose == "talking";
+                talking: PersonalityStore.pose == "talking" && TalkStore.playing == "";
+                mouth: TalkStore.preview-mouth;
                 mood: PersonalityStore.pose == "thinking" ? "thinking" : PersonalityStore.pose == "sleepy" ? "sleepy" : "happy";
             }
         }
@@ -152,7 +154,62 @@ export component PersonalityScreen inherits Page {
         Fine { text: @tr("{} can make small tweaks to how it talks when it helps. Undo puts it back, or change it yourself above.", PersonalityStore.name); }
     }
 
-    VerticalLayout {
+    // Kith on this Mac: Kokoro's British voices, made here (kept on this Mac; the phone keeps the home voices).
+    if TalkStore.mac-offered: VerticalLayout {
+        spacing: 8px;
+        Label { text: @tr("Voice"); }
+        HorizontalLayout {
+            spacing: 8px;
+            for v in TalkStore.mac-voices-a: Rectangle {
+                min-height: 56px;
+                horizontal-stretch: 1;
+                border-radius: 18px;
+                background: TalkStore.mac-pick == v.id ? Theme.card-hi : Theme.card;
+                border-width: TalkStore.mac-pick == v.id ? 2px : 1px;
+                border-color: TalkStore.mac-pick == v.id ? Theme.lilac : Theme.line;
+                accessible-role: button;
+                accessible-label: v.name;
+                accessible-checkable: true;
+                accessible-checked: TalkStore.mac-pick == v.id;
+                accessible-action-default => { TalkStore.preview-mac(v.id); }
+                VerticalLayout {
+                    alignment: center; spacing: 2px;
+                    HorizontalLayout { alignment: center; Icon { name: TalkStore.playing == v.id ? "speaker" : "play"; size: 18px; tint: Theme.text-2; } }
+                    Text { text: v.name; font-size: 14px; font-weight: 800; color: Theme.text; horizontal-alignment: center; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { TalkStore.preview-mac(v.id); } }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            for v in TalkStore.mac-voices-b: Rectangle {
+                min-height: 56px;
+                horizontal-stretch: 1;
+                border-radius: 18px;
+                background: TalkStore.mac-pick == v.id ? Theme.card-hi : Theme.card;
+                border-width: TalkStore.mac-pick == v.id ? 2px : 1px;
+                border-color: TalkStore.mac-pick == v.id ? Theme.lilac : Theme.line;
+                accessible-role: button;
+                accessible-label: v.name;
+                accessible-checkable: true;
+                accessible-checked: TalkStore.mac-pick == v.id;
+                accessible-action-default => { TalkStore.preview-mac(v.id); }
+                VerticalLayout {
+                    alignment: center; spacing: 2px;
+                    HorizontalLayout { alignment: center; Icon { name: TalkStore.playing == v.id ? "speaker" : "play"; size: 18px; tint: Theme.text-2; } }
+                    Text { text: v.name; font-size: 14px; font-weight: 800; color: Theme.text; horizontal-alignment: center; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { TalkStore.preview-mac(v.id); } }
+            }
+        }
+        Fine {
+            accessible-role: text;
+            accessible-live-region: polite;
+            text: TalkStore.voice-progress != "" ? TalkStore.voice-progress : @tr("British voices, made on this Mac for calls. On your phone, {} keeps its usual voice.", PersonalityStore.name);
+        }
+    }
+
+    if !TalkStore.mac-offered: VerticalLayout {
         spacing: 8px;
         Label { text: @tr("Voice"); }
         HorizontalLayout {
@@ -168,13 +225,13 @@ export component PersonalityScreen inherits Page {
                 accessible-label: v.name;
                 accessible-checkable: true;
                 accessible-checked: v.on;
-                accessible-action-default => { PersonalityStore.pick-voice(v.name); }
+                accessible-action-default => { PersonalityStore.pick-voice(v.name); TalkStore.preview(v.name); }
                 VerticalLayout {
                     alignment: center; spacing: 2px;
-                    HorizontalLayout { alignment: center; Icon { name: "play"; size: 18px; tint: Theme.text-2; } }
+                    HorizontalLayout { alignment: center; Icon { name: TalkStore.playing == v.name ? "speaker" : "play"; size: 18px; tint: Theme.text-2; } }
                     Text { text: v.name; font-size: 14px; font-weight: 800; color: Theme.text; horizontal-alignment: center; }
                 }
-                TouchArea { mouse-cursor: pointer; clicked => { PersonalityStore.pick-voice(v.name); } }
+                TouchArea { mouse-cursor: pointer; clicked => { PersonalityStore.pick-voice(v.name); TalkStore.preview(v.name); } }
             }
         }
     }
