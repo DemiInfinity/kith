@@ -26,7 +26,8 @@ import { MeetScreen, MeetStore, Pick } from "screens/meet.slint";
 import { LogoMark } from "components/pip-orb.slint";
 import { MdRow, MdCell } from "components/markdown.slint";
 
-import { TalkScreen, TalkStore } from "screens/talk.slint";
+import { TalkScreen, TalkStore, InAppMiniCall, MacVoicePick } from "screens/talk.slint";
+import { CallMiniWindow } from "screens/call-mini.slint";
 import { StudyScreen, StudyStore } from "screens/study.slint";
 import { LanguagesScreen, LanguagesStore } from "screens/languages.slint";
 import { CreateScreen, CreateStore } from "screens/create.slint";
@@ -47,7 +48,7 @@ import { ParentScreen, ParentStore } from "screens/parent.slint";
 
 export { Theme, ShellStore, NavItem, ProfileStore, ActivityRow, ComingRow, MemItem, MeetStore, Pick, ChangeItem, SharedRow, ToolRow, GFile, GLine, GPending, ConnCard, ConnPair, HelpItem, HelpTopic, SetupStore, SignInStore, ChatStore, ChatMessage, ThreadItem, HelpStore, HelplineItem, DeskPanelStore, DeskItemRow, JobRow, UpdateStore, MdRow, MdCell }
 // One store per feature area (screens/<area>.slint).
-export { TalkStore, StudyStore, LanguagesStore, CreateStore, StoriesStore, ArtStore, OcStore, MyPipStore, DeskStore, SettingsStore, PersonalityStore, MemoryStore, SharedStore, GoogleStore, NotificationsStore, ConnectorsStore, HelpCentreStore, ParentStore }
+export { CallMiniWindow, MacVoicePick, TalkStore, StudyStore, LanguagesStore, CreateStore, StoriesStore, ArtStore, OcStore, MyPipStore, DeskStore, SettingsStore, PersonalityStore, MemoryStore, SharedStore, GoogleStore, NotificationsStore, ConnectorsStore, HelpCentreStore, ParentStore }
 
 component WrongApp inherits Rectangle {
     background: Theme.hearth;
@@ -172,6 +173,8 @@ export component AppWindow inherits Window {
         if ShellStore.role == "child" && ShellStore.profile-open && ShellStore.section != "talk": ProfilePanel {}
     }
 
+    // The call carrying on while she looks around (talk.slint), under the sheets.
+    if ShellStore.phase == "app" && TalkStore.active && ShellStore.section != "talk": InAppMiniCall { area-width: root.width; area-height: root.height; }
     if HelpStore.worry-open: WorrySheet {}
     if HelpStore.open: HelpSheet {}
     if UpdateStore.offered: UpdateSheet {}

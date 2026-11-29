@@ -8,6 +8,7 @@ import { KButton, ButtonKind } from "../components/button.slint";
 import { KToggle } from "../components/bits.slint";
 import { Page, PageHead, Label, Fine, WCard, SetRow, LimitBar } from "../components/kit.slint";
 import { UpdateStore } from "updates.slint";
+import { TalkStore } from "talk.slint";
 
 export global SettingsStore {
     in property <bool> loaded;
@@ -84,6 +85,22 @@ export component SettingsScreen inherits Page {
             spacing: 16px;
             SetRow { horizontal-stretch: 1; width: 50%; icon: "cloud"; title: @tr("Google"); sub: @tr("Connect your Google account: Drive, and more if your grown-up switches it on"); clicked => { ShellStore.navigate("google"); } }
             SetRow { horizontal-stretch: 1; width: 50%; icon: "question"; title: @tr("Help"); sub: @tr("Answers about {}, privacy, energy and more", root.n); clicked => { ShellStore.navigate("help-centre"); } }
+        }
+    }
+    // Kith on this Mac: Pip listens along when Apple Music or Spotify plays (features/mac.rs).
+    if TalkStore.music-setting: Label { text: @tr("Music"); }
+    if TalkStore.music-setting: WCard {
+        gap: 4px;
+        Fine { text: @tr("When Apple Music or Spotify is playing on this Mac, {} pops on its headphones and listens along.", root.n); }
+        KToggle {
+            label: @tr("Let {} know what song is playing", root.n);
+            checked <=> TalkStore.songs;
+            toggled(v) => { TalkStore.set-songs(v); }
+        }
+        Fine {
+            accessible-role: text;
+            accessible-live-region: polite;
+            text: TalkStore.songs ? @tr("{} can see the song and who it’s by, while it plays. It isn’t saved.", root.n) : @tr("Off: {} only knows that music is on, not what it is.", root.n);
         }
     }
     // The desktop app's own choices.

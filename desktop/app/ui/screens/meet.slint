@@ -7,6 +7,7 @@ import { ScrollView } from "std-widgets.slint";
 import { ShellStore } from "../shell-store.slint";
 import { Icon } from "../components/icons.slint";
 import { PipOrb } from "../components/pip-orb.slint";
+import { TalkStore } from "talk.slint";
 import { KButton, ButtonKind } from "../components/button.slint";
 import { KToggle } from "../components/bits.slint";
 import { Hand, Chip, Fine, Eyebrow, Field } from "../components/kit.slint";
@@ -112,7 +113,7 @@ export component MeetScreen inherits Rectangle {
                         KButton { text: @tr("Grown-up?"); icon: "grownup"; kind: ButtonKind.secondary; small: true; text-color: Theme.ember; clicked => { HelpStore.open = true; } }
                     }
                 }
-                HorizontalLayout { alignment: center; padding-top: 4px; PipOrb { size: MeetStore.step == 0 ? 150px : 120px; variant: "ring"; look: MeetStore.look; } }
+                HorizontalLayout { alignment: center; padding-top: 4px; PipOrb { size: MeetStore.step == 0 ? 150px : 120px; variant: "ring"; look: MeetStore.look; mouth: TalkStore.preview-mouth; talking: MeetStore.step == 3 && TalkStore.playing != "" && TalkStore.preview-mouth == 0; } }
 
                 if MeetStore.step == 0: VerticalLayout {
                     spacing: 12px;
@@ -176,13 +177,13 @@ export component MeetScreen inherits Rectangle {
                             accessible-label: v.name;
                             accessible-checkable: true;
                             accessible-checked: v.on;
-                            accessible-action-default => { MeetStore.pick-voice(v.name); }
+                            accessible-action-default => { MeetStore.pick-voice(v.name); TalkStore.preview(v.name); }
                             VerticalLayout {
                                 alignment: center; spacing: 4px;
-                                HorizontalLayout { alignment: center; Icon { name: "play"; size: 18px; tint: Theme.text-2; } }
+                                HorizontalLayout { alignment: center; Icon { name: TalkStore.playing == v.name ? "speaker" : "play"; size: 18px; tint: Theme.text-2; } }
                                 Text { text: v.name; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; horizontal-alignment: center; }
                             }
-                            TouchArea { mouse-cursor: pointer; clicked => { MeetStore.pick-voice(v.name); } }
+                            TouchArea { mouse-cursor: pointer; clicked => { MeetStore.pick-voice(v.name); TalkStore.preview(v.name); } }
                         }
                     }
                 }

@@ -262,6 +262,17 @@ pub(crate) fn rerender(ctx: &Ctx) {
     }
 }
 
+/// A call's turn (features/talk.rs): saved on the server like any chat turn, so it shows in the main
+/// chat too (the call opens Grown-up? itself when the turn asks for it).
+pub(crate) fn call_turn(ui: &AppWindow, t: kith_core::types::Turn) {
+    let main_free = STATE.with(|s| s.borrow().thread == MAIN_THREAD && !s.borrow().busy());
+    if main_free {
+        apply(ChatAction::Turn(Box::new(t)));
+        apply(ChatAction::HelpShown);
+        render(ui);
+    }
+}
+
 pub(crate) fn error(ui: &AppWindow, words: &str) {
     apply(ChatAction::Error(words.to_string()));
     ui.global::<ChatStore>().set_announce(words.into());

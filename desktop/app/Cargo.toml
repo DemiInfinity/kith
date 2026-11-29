@@ -24,12 +24,28 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7"
 mac-notification-sys = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility", "NSRunningApplication"] }
 # Chat: choosing a document or photo to share, and reading a PDF's words.
 rfd = { version = "0.17", default-features = false }
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSDate", "NSArray", "NSCalendar", "NSError", "NSObject", "NSPredicate", "NSEnumerator", "block2"] }
 objc2-pdf-kit = { version = "0.3", default-features = false, features = ["std", "PDFDocument"] }
+# Calls: the microphone and the speakers (cpal, Core Audio underneath).
+cpal = "0.15"
+png = "0.18"
+# Calendar & Reminders (services/calendar.rs), ported from mac/src-tauri/src/eventkit.rs, and the
+# Calendar & Reminders sharing bits of the Foundation it needs.
+block2 = "0.6"
+objc2-event-kit = { version = "0.3", default-features = false, features = ["std", "block2", "EKCalendar", "EKCalendarItem", "EKEvent", "EKEventStore", "EKObject", "EKReminder", "EKTypes", "EKSource"] }
+# The menu bar item, the app menus, and ⌃⌥Space from anywhere (services/menubar.rs).
+tray-icon = "0.21"
+global-hotkey = "0.9"
+
+# Pip's voice made on this Mac (services/kokoro.rs), on Apple silicon only, as in mac/src-tauri:
+# ONNX Runtime for the Kokoro model and Kokoro's own English phonemiser (misaki) without espeak-ng.
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+misaki-rs = { version = "0.11", default-features = false }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native", "api-24"] }
 
 [build-dependencies]
 slint-build = "1.19"

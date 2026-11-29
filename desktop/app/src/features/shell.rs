@@ -119,10 +119,16 @@ pub fn last_state() -> Option<AppState> {
     STATE.with(|s| s.borrow().clone())
 }
 
-fn show_doing(ui: &AppWindow) {
+pub(crate) fn show_doing(ui: &AppWindow) {
     let s = ui.global::<ShellStore>();
     let st = last_state();
-    s.set_doing(doing_text(st.as_ref(), &s.get_mood()).into());
+    let mut doing = doing_text(st.as_ref(), &s.get_mood());
+    // Listening along (features/mac.rs): after anything busier, before low power.
+    let music = crate::features::mac::music_now();
+    if music.playing && (doing == "free to chat" || doing.starts_with("on low power")) {
+        doing = kith_core::mac::music::words(&music);
+    }
+    s.set_doing(doing.into());
     s.set_working(st.as_ref().is_some_and(|st| st.desk.working.is_some()));
 }
 

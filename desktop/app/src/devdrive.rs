@@ -71,6 +71,11 @@ pub fn start(ui: &AppWindow) {
                     false
                 }
             }
+            // talk=words|ended|nomic: shows a call in that state, without a microphone or voices.
+            "talk" if phase == "app" => {
+                crate::features::talk::dev_show(&ui, &v);
+                true
+            }
             "go" if phase == "app" => {
                 ui.global::<ShellStore>().invoke_navigate(v.as_str().into());
                 true
