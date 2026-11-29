@@ -8,6 +8,7 @@ import { KButton, ButtonKind } from "../components/button.slint";
 import { MarkdownView } from "../components/markdown.slint";
 import { ParentStore, PDiskInfo } from "parent-store.slint";
 import { PCard, PHead, PTileHead, PSmall, PBold, PWarn, PEmpty, PCheckRow, PBar, PChip, PToggle, PInput, PSelect, PRow, PRule } from "parent-bits.slint";
+import { PhotosCard } from "parent-photos.slint";
 
 /// The storage bars (StorageBars), on the overview and in Settings › Storage.
 export component StorageBars inherits VerticalLayout {
@@ -285,6 +286,9 @@ component ToolsCard inherits PCard {
 }
 
 export component ParentOverview inherits ScrollView {
+    // The web's #set-photos anchor (and the dev drive's pjump=set-photos).
+    property <int> tick: ParentStore.jump-tick;
+    changed tick => { if (ParentStore.jump == "set-photos") { self.content-y = -photos.y + 16px; } }
     VerticalLayout {
         padding: 40px; padding-top: 24px;
         spacing: 16px;
@@ -330,6 +334,7 @@ export component ParentOverview inherits ScrollView {
             for t in ParentStore.tiles: Tile { horizontal-stretch: 1; preferred-width: 1px; glyph: t.glyph; label: t.label; value: t.value; cap: t.cap; pct: t.pct; sub: t.sub; sky: t.sky; }
         }
         if ParentStore.loaded: TestChat {}
+        photos := VerticalLayout { if ParentStore.photos-loaded: PhotosCard {} }
         if ParentStore.langs-loaded: Languages {}
         if ParentStore.has-disk: PCard {
             accessible-role: AccessibleRole.groupbox;

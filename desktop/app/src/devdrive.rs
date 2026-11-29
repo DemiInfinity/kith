@@ -141,6 +141,18 @@ pub fn start(ui: &AppWindow) {
                 ui.global::<crate::ParentStore>().invoke_test_send(v.as_str().into());
                 true
             }
+            // pjump=set-photos|set-quiet scrolls the overview or settings to that card;
+            // pphoto=test runs the photo checker test.
+            "pjump" if phase == "app" => {
+                let ps = ui.global::<crate::ParentStore>();
+                ps.set_jump(v.as_str().into());
+                ps.set_jump_tick(ps.get_jump_tick() + 1);
+                true
+            }
+            "pphoto" if phase == "app" => {
+                ui.global::<crate::ParentStore>().invoke_photo_test();
+                true
+            }
             "pskill" if phase == "app" => {
                 ui.global::<crate::ParentStore>().invoke_skill_new();
                 true

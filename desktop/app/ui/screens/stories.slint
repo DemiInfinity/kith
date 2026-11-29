@@ -5,10 +5,12 @@
 
 import { Theme } from "../theme.slint";
 import { Page, PageHead, ScreenTitle, Eyebrow, SmallText, LCard, Pair, Half, LButton, LKind, Chip, Chips, Input, TextArea, Notice, CardButton } from "../components/learning.slint";
+import { Sheet } from "../components/sheet.slint";
 
 export struct StoryItem { id: int, title: string, friend: string }
 export struct StoryCastItem { icon: string, name: string }
 export struct PassageItem { id: int, who: string, text: string, suggested: bool, accepted: bool }
+export struct StoryDocItem { id: string, name: string, line: string }
 
 /// This area's state and callbacks, set and answered by app/src/features/stories.rs.
 export global StoriesStore {
@@ -45,6 +47,15 @@ export global StoriesStore {
     callback decide(int, bool);
     callback update-bible();
     callback export-doc();
+
+    // From a Google Doc… (the Google Docs Kith knows: Google's Picker is a web page)
+    in property <bool> can-import;
+    in property <bool> import-open;
+    in property <bool> import-loading;
+    in property <[StoryDocItem]> import-docs;
+    callback import-start();
+    callback import-pick(string, string);
+    callback import-close();
 }
 
 component StoryView inherits VerticalLayout {
@@ -99,7 +110,11 @@ component StoryView inherits VerticalLayout {
                 Chip { text: @tr("{}’s part (paste)", StoriesStore.friend); on: StoriesStore.author == "friend"; clicked => { StoriesStore.author = "friend"; } }
             }
             TextArea { text <=> StoriesStore.text; placeholder: StoriesStore.author == "child" ? @tr("Write the next bit…") : @tr("Paste {}’s part here", StoriesStore.friend); }
-            HorizontalLayout { alignment: start; LButton { text: @tr("Add"); enabled: StoriesStore.tlen(StoriesStore.text) > 0; clicked => { StoriesStore.add(); } } }
+            HorizontalLayout {
+                alignment: start; spacing: 10px;
+                LButton { text: @tr("Add"); enabled: StoriesStore.tlen(StoriesStore.text) > 0; clicked => { StoriesStore.add(); } }
+                if StoriesStore.can-import: LButton { kind: LKind.ghost; text: @tr("From a Google Doc…"); clicked => { StoriesStore.import-start(); } }
+            }
         }
         Chips {
             LButton { kind: LKind.ghost; enabled: StoriesStore.busy == ""; text: StoriesStore.busy == "idea" ? @tr("Thinking…") : "💡 " + @tr("Ideas for what’s next"); label: @tr("Ideas for what’s next"); clicked => { StoriesStore.suggest("idea", 0); } }
@@ -155,5 +170,21 @@ export component StoriesScreen inherits Rectangle {
         max-content: StoriesStore.open-id == 0 ? 1120px : 820px;
         if StoriesStore.open-id == 0: List {}
         if StoriesStore.open-id != 0: StoryView {}
+    }
+    // The web opens Google's Picker here. The Picker is a web page, so the app offers the Google
+    // Docs Kith can already read: ones it made and ones she handed it (desktop/parity.json).
+    if StoriesStore.import-open: Sheet {
+        title: @tr("From a Google Doc…");
+        close => { StoriesStore.import-close(); }
+        SmallText { text: @tr("Pick the Doc with {}’s part. These are the Google Docs Kith can open: ones it made, and ones you picked for it. To pick a different one, use From a Google Doc… in Kith in your browser.", StoriesStore.friend); }
+        if StoriesStore.import-loading: SmallText { text: "…"; }
+        if !StoriesStore.import-loading && StoriesStore.import-docs.length == 0: Notice { text: @tr("No Google Docs here yet."); }
+        for d in StoriesStore.import-docs: CardButton {
+            label: d.name + ", " + d.line;
+            clicked => { StoriesStore.import-pick(d.id, d.name); }
+            Text { text: d.name; font-weight: 800; font-size: 15px; color: Theme.text; wrap: word-wrap; }
+            SmallText { text: d.line; }
+        }
+        HorizontalLayout { alignment: end; LButton { kind: LKind.ghost; text: @tr("Cancel"); clicked => { StoriesStore.import-close(); } } }
     }
 }
