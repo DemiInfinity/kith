@@ -1,0 +1,14 @@
+// The title bar area (features/titlebar.rs): pressing on an empty part of it drags the window, a
+// double-click zooms it (or whatever macOS is set to). Put it behind the bar's own buttons, which
+// keep working as buttons.
+
+import { ShellStore } from "../shell-store.slint";
+
+export component TitleBarDrag inherits TouchArea {
+    accessible-role: none;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+            ShellStore.titlebar-pressed(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        }
+    }
+}

@@ -1,0 +1,36 @@
+// "Make something" (Desk.tsx's MakeSheet): what kind, what it's called, what it should be like,
+// chapters for a story, and which OC characters star in it. Pip makes it on its desk, with the
+// desk's own energy.
+
+import { Theme } from "../theme.slint";
+import { Sheet } from "../components/sheet.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { Chip, Fine } from "../components/kit.slint";
+import { Input, TextArea, Select, Chips } from "../components/learning.slint";
+import { DeskStore } from "desk-store.slint";
+
+export component MakeSheet inherits Sheet {
+    title: @tr("Make something");
+    close => { DeskStore.make-close(); }
+    Fine { text: @tr("{} makes it on its desk, using the desk’s own energy.", DeskStore.name); }
+    Chips {
+        for k[i] in DeskStore.kinds: Chip { text: k.label; icon: k.icon; on: DeskStore.kind-index == i; clicked => { DeskStore.pick-kind(i); } }
+    }
+    Input { label: @tr("Called"); text <=> DeskStore.make-title; max-length: 80; placeholder: @tr("e.g. Victorians quiz"); }
+    VerticalLayout {
+        spacing: 6px;
+        Text { text: @tr("What should it be like?"); font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; }
+        TextArea { text <=> DeskStore.make-brief; label: @tr("What should it be like?"); placeholder: @tr("e.g. 10 questions on the Victorians for Year 9, a bit tricky"); }
+    }
+    if DeskStore.is-story: Select { label: @tr("Chapters"); options: ["1", "2", "3"]; index: DeskStore.chapters - 1; picked(i) => { DeskStore.pick-chapters(i + 1); } }
+    if DeskStore.chars.length > 0: VerticalLayout {
+        spacing: 6px;
+        Text { text: @tr("Starring"); font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; }
+        Chips {
+            for c in DeskStore.chars: Chip { text: c.label; on: c.on; clicked => { DeskStore.toggle-char(c.id); } }
+        }
+    }
+    if DeskStore.make-error != "": Fine { text: DeskStore.make-error; color: Theme.ember; }
+    KButton { text: @tr("Make it"); icon: "sparkle"; enabled: DeskStore.make-brief != ""; clicked => { DeskStore.make-go(); } }
+    HorizontalLayout { alignment: center; KButton { text: @tr("Not now"); kind: ButtonKind.ghost; small: true; clicked => { DeskStore.make-close(); } } }
+}

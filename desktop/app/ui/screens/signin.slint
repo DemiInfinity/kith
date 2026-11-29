@@ -1,0 +1,111 @@
+// Signing in: in the browser (passkeys work there), with the same 4-digit code shown big here and
+// on the browser's "Finish signing in?" page. Dev sign-in only when the server has it switched on.
+
+import { Theme } from "../theme.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { Card, Heading, Body, Small } from "../components/bits.slint";
+import { PipFace } from "../components/pip-face.slint";
+
+export global SignInStore {
+    in property <string> server;
+    in property <bool> oidc;
+    in property <bool> dev;
+    /// The provider's name ("Pocket ID").
+    in property <string> label;
+    /// Set while waiting for the browser.
+    in property <string> code;
+    /// The code's digits, and how a screen reader says it ("4 8 2 1").
+    in property <[string]> digits;
+    in property <string> code-spoken;
+    in property <bool> busy;
+    in property <string> error;
+    /// Kith or Kith Parent
+    in property <string> app-name: "Kith";
+    in property <bool> can-change-server: true;
+    callback start();
+    callback cancel();
+    callback dev-sign-in(string);
+    callback change-server();
+}
+
+component CodeDigits inherits HorizontalLayout {
+    in property <[string]> digits;
+    in property <string> spoken;
+    spacing: 10px;
+    alignment: center;
+    accessible-role: text;
+    // Read digit by digit, not as a number.
+    accessible-label: @tr("Your code is {}", spoken);
+    for d in digits: Rectangle {
+        width: 58px; height: 72px;
+        border-radius: 14px;
+        background: Theme.card-hi;
+        border-width: 1px; border-color: Theme.lilac;
+        Text {
+            text: d;
+            font-family: Theme.serif; font-size: 40px; font-weight: 700;
+            color: Theme.text;
+            horizontal-alignment: center; vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+export component SignInScreen inherits Rectangle {
+    background: Theme.hearth;
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Card {
+                width: 480px;
+                VerticalLayout {
+                    padding: 28px;
+                    spacing: 16px;
+                    HorizontalLayout { alignment: center; PipFace { width: 96px; height: 96px; look: "buddy"; mood: SignInStore.code != "" ? "thinking" : "happy"; reduce-motion: Theme.reduce-motion; } }
+                    if SignInStore.code == "": VerticalLayout {
+                        spacing: 16px;
+                        Heading { text: @tr("Sign in to {}", SignInStore.app-name); horizontal-alignment: center; }
+                        Small { text: SignInStore.server; horizontal-alignment: center; }
+                        if SignInStore.oidc: KButton {
+                            text: SignInStore.label != "" ? @tr("Sign in with {}", SignInStore.label) : @tr("Sign in");
+                            enabled: !SignInStore.busy;
+                            clicked => { SignInStore.start(); }
+                        }
+                        if !SignInStore.oidc && !SignInStore.dev: Body { text: @tr("This server doesn’t have sign-in set up yet. Ask your grown-up."); horizontal-alignment: center; }
+                        if SignInStore.dev: VerticalLayout {
+                            spacing: 8px;
+                            Small { text: @tr("Development server"); horizontal-alignment: center; }
+                            HorizontalLayout {
+                                alignment: center; spacing: 10px;
+                                KButton { text: @tr("Try {} (dev sign-in)", SignInStore.app-name); kind: ButtonKind.secondary; enabled: !SignInStore.busy; clicked => { SignInStore.dev-sign-in(""); } }
+                            }
+                        }
+                    }
+                    if SignInStore.code != "": VerticalLayout {
+                        spacing: 16px;
+                        accessible-role: groupbox;
+                        accessible-label: @tr("Finish signing in in your browser");
+                        Heading { text: @tr("Finish signing in in your browser"); level: 2; horizontal-alignment: center; }
+                        Body { text: @tr("Check your browser shows this code, then tap Yes there."); muted: true; horizontal-alignment: center; }
+                        CodeDigits { digits: SignInStore.digits; spoken: SignInStore.code-spoken; }
+                        HorizontalLayout { alignment: center; KButton { text: @tr("Cancel"); kind: ButtonKind.secondary; clicked => { SignInStore.cancel(); } } }
+                    }
+                    if SignInStore.error != "": Text {
+                        text: SignInStore.error;
+                        color: Theme.ember-2;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                        font-family: Theme.sans; font-size: Theme.body;
+                        accessible-role: text;
+                        accessible-live-region: assertive;
+                    }
+                    if SignInStore.can-change-server && SignInStore.code == "": HorizontalLayout {
+                        alignment: center;
+                        KButton { text: @tr("Change server"); kind: ButtonKind.ghost; small: true; clicked => { SignInStore.change-server(); } }
+                    }
+                }
+            }
+        }
+    }
+}

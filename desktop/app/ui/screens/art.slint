@@ -1,0 +1,228 @@
+// Art (client/src/screens/Art.tsx): today's challenge, showing Pip your work (described: photos stay
+// off until the home server has an image safety check), the sketchbook with Undo, the mood board,
+// and talking art in chat. Driven by app/src/features/art.rs through ArtStore.
+
+import { Theme } from "../theme.slint";
+import { Page, PageHead, Eyebrow, SmallText, BodyText, LCard, Pair, Half, LButton, LKind, Chip, Chips, Input, TextArea, Switch, Notice, Confirm } from "../components/learning.slint";
+import { MenuCard } from "create.slint";
+
+export struct SketchItem { id: int, title: string, date: string, line: string, notes: string }
+export struct MoodPin { id: int, kind: string, value: string, colour: color }
+
+/// This area's state and callbacks, set and answered by app/src/features/art.rs.
+export global ArtStore {
+    in property <bool> loaded;
+    in property <string> pip-name: "Pip";
+    in-out property <string> tab: "today";
+    callback shown();
+    pure callback tlen(string) -> int;
+
+    // Today
+    in property <string> challenge;
+    in property <string> upload-reason;
+    callback describe();
+    callback go-oc();
+
+    // Sketchbook
+    in-out property <string> title;
+    in-out property <string> medium;
+    in-out property <string> minutes: "20";
+    in-out property <string> notes;
+    in-out property <bool> for-coursework;
+    callback add-sketch();
+    in property <[SketchItem]> sketches;
+    in property <string> removing;
+    callback remove(int);
+    callback undo();
+
+    // Mood board
+    in-out property <string> kind: "colour";
+    in-out property <string> value: "#D9A3E0";
+    /// The colour being picked, drawn as a swatch (transparent until it's a real colour).
+    pure callback swatch(string) -> color;
+    callback pick-kind(string);
+    callback pin();
+    in property <[MoodPin]> pins;
+    callback unpin(int);
+    in property <string> confirm;
+    callback confirmed(bool);
+
+    // Talk art
+    in-out property <bool> coursework;
+    callback talk();
+}
+
+component TodayTab inherits VerticalLayout {
+    spacing: 16px;
+    LCard {
+        glow: true;
+        Eyebrow { text: @tr("Today’s challenge").to-uppercase(); }
+        Text { text: ArtStore.challenge; font-family: Theme.sans; font-size: 17px; color: Theme.text; wrap: word-wrap; }
+    }
+    Pair {
+        Half {
+            LCard {
+                gap: 10px;
+                Text { text: @tr("Show {} your work", ArtStore.pip-name); font-family: Theme.sans; font-size: 16px; font-weight: 800; color: Theme.text; }
+                // Photos stay off (the server answers no until there's an image safety check).
+                LButton { kind: LKind.ghost; stretch: true; enabled: false; text: "📷 " + @tr("Add a photo (coming later)"); label: @tr("Add a photo (coming later)"); }
+                SmallText { text: ArtStore.upload-reason; }
+                LButton { stretch: true; text: @tr("Describe it to {}", ArtStore.pip-name); clicked => { ArtStore.describe(); } }
+            }
+        }
+        Half {
+            MenuCard { glyph: "☆"; title: @tr("OC workshop"); sub: @tr("Your characters, their world and the gallery"); clicked => { ArtStore.go-oc(); } }
+        }
+    }
+}
+
+component LogCard inherits LCard {
+    gap: 10px;
+    Text { text: @tr("Log a piece"); font-family: Theme.sans; font-size: 16px; font-weight: 800; color: Theme.text; }
+    Input { placeholder: @tr("What did you make?"); text <=> ArtStore.title; max-length: 80; }
+    HorizontalLayout {
+        spacing: 10px;
+        Input { placeholder: @tr("Medium (pencil, gouache…)"); text <=> ArtStore.medium; max-length: 60; horizontal-stretch: 1; }
+        Input { placeholder: @tr("Minutes"); text <=> ArtStore.minutes; max-length: 4; horizontal-stretch: 1; }
+    }
+    TextArea { placeholder: @tr("Notes: what went well, what you'd try next"); text <=> ArtStore.notes; }
+    Switch { label: @tr("For coursework"); checked <=> ArtStore.for-coursework; }
+    LButton { stretch: true; text: @tr("Add to sketchbook"); enabled: ArtStore.tlen(ArtStore.title) > 0; clicked => { ArtStore.add-sketch(); } }
+}
+
+component SketchCard inherits LCard {
+    in property <SketchItem> s;
+    accessible-role: groupbox;
+    accessible-label: s.title;
+    HorizontalLayout {
+        Text { text: s.title; font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; }
+        SmallText { text: s.date; horizontal-stretch: 0; vertical-alignment: center; }
+    }
+    if s.line != "": SmallText { text: s.line; }
+    if s.notes != "": Text { text: s.notes; font-family: Theme.sans; font-size: 14px; color: Theme.text; wrap: word-wrap; }
+    HorizontalLayout { alignment: start; LButton { kind: LKind.ghost; text: @tr("Remove"); label: @tr("Remove {}", s.title); clicked => { ArtStore.remove(s.id); } } }
+}
+
+component SketchbookTab inherits VerticalLayout {
+    spacing: 16px;
+    // The log card and the entries, two to a row (the web's grid, packed densely).
+    Pair {
+        Half { LogCard {} }
+        Half { if ArtStore.sketches.length > 0: SketchCard { s: ArtStore.sketches[0]; } }
+    }
+    if ArtStore.removing != "": Rectangle {
+        background: #d9a3e014;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.line;
+        accessible-role: AccessibleRole.text;
+        accessible-label: @tr("Removed “{}”.", ArtStore.removing);
+        accessible-live-region: polite;
+        HorizontalLayout {
+            padding-left: 14px; padding-right: 10px; padding-top: 6px; padding-bottom: 6px; spacing: 10px;
+            Text { text: @tr("Removed “{}”.", ArtStore.removing); font-family: Theme.sans; font-size: 13px; color: Theme.muted; vertical-alignment: center; horizontal-stretch: 0; }
+            LButton { kind: LKind.ghost; text: @tr("Undo"); clicked => { ArtStore.undo(); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+    for i in max(0, ceil((ArtStore.sketches.length - 1) / 2)): Pair {
+        Half { SketchCard { s: ArtStore.sketches[i * 2 + 1]; } }
+        Half { if i * 2 + 2 < ArtStore.sketches.length: SketchCard { s: ArtStore.sketches[i * 2 + 2]; } }
+    }
+}
+
+component MoodTab inherits VerticalLayout {
+    spacing: 16px;
+    Pair {
+        Half {
+            LCard {
+                gap: 10px;
+                Chips {
+                    Chip { text: @tr("colour"); on: ArtStore.kind == "colour"; clicked => { ArtStore.pick-kind("colour"); } }
+                    Chip { text: @tr("word"); on: ArtStore.kind == "word"; clicked => { ArtStore.pick-kind("word"); } }
+                    Chip { text: @tr("reference"); on: ArtStore.kind == "reference"; clicked => { ArtStore.pick-kind("reference"); } }
+                    Chip { text: @tr("note"); on: ArtStore.kind == "note"; clicked => { ArtStore.pick-kind("note"); } }
+                }
+                if ArtStore.kind == "colour": HorizontalLayout {
+                    spacing: 10px;
+                    Rectangle {
+                        width: 64px; height: 48px; horizontal-stretch: 0;
+                        border-radius: 10px;
+                        background: ArtStore.swatch(ArtStore.value);
+                        border-width: 1px; border-color: Theme.line;
+                        accessible-role: none;
+                    }
+                    Input { placeholder: "#D9A3E0"; text <=> ArtStore.value; max-length: 7; horizontal-stretch: 1; }
+                }
+                if ArtStore.kind != "colour": Input {
+                    placeholder: ArtStore.kind == "reference" ? @tr("An artist, movement or piece (e.g. Hokusai, Art Nouveau)") : ArtStore.kind == "word" ? @tr("A mood word (e.g. misty)") : @tr("A note");
+                    text <=> ArtStore.value;
+                    max-length: 200;
+                }
+                LButton { stretch: true; text: @tr("Pin it"); enabled: ArtStore.tlen(ArtStore.value) > 0; clicked => { ArtStore.pin(); } }
+            }
+        }
+        Half {}
+    }
+    Chips {
+        spacing: 10px;
+        accessible-role: list;
+        for m in ArtStore.pins: Rectangle {
+            min-width: max(90px, t.preferred-width + 20px);
+            height: t.preferred-height + 20px;
+            border-radius: 18px;
+            background: m.kind == "colour" ? m.colour : (ta.has-hover ? Theme.card-hi : Theme.card);
+            border-width: 1px;
+            border-color: Theme.line;
+            accessible-role: button;
+            accessible-label: m.value + ". " + @tr("Tap to remove");
+            accessible-action-default => { ArtStore.unpin(m.id); }
+            t := Text {
+                text: (m.kind == "reference" ? "🏛️ " : m.kind == "word" ? "“" : "") + m.value + (m.kind == "word" ? "”" : "");
+                font-family: Theme.sans; font-size: 14px; font-weight: 800;
+                color: m.kind == "colour" ? Theme.ink : Theme.text;
+                horizontal-alignment: center; vertical-alignment: center;
+                accessible-role: none;
+            }
+            ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); ArtStore.unpin(m.id); } }
+            fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { ArtStore.unpin(m.id); return accept; } reject } }
+            Rectangle { border-radius: 18px; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac-soft; }
+        }
+    }
+}
+
+component TalkTab inherits HorizontalLayout {
+    alignment: start;
+    LCard {
+        width: min(640px, root.width);
+        gap: 10px;
+        Text { text: @tr("Talk art with {}", ArtStore.pip-name); font-family: Theme.sans; font-size: 16px; font-weight: 800; color: Theme.text; }
+        SmallText { text: @tr("Opens your chat with {}, set up for art: prompts, techniques, artists, and feedback on what you describe.", ArtStore.pip-name); }
+        Switch { label: @tr("This is for my art coursework (portfolio or set task)"); checked <=> ArtStore.coursework; }
+        if ArtStore.coursework: SmallText { warn: true; text: @tr("Coursework: {} gives feedback and asks questions, but won’t design or draw anything for it.", ArtStore.pip-name); }
+        LButton { small: false; stretch: true; text: @tr("Talk to {} →", ArtStore.pip-name); label: @tr("Talk to {}", ArtStore.pip-name); clicked => { ArtStore.talk(); } }
+    }
+}
+
+export component ArtScreen inherits Rectangle {
+    background: Theme.hearth;
+    init => { ArtStore.shown(); }
+    Page {
+        PageHead { title: @tr("Art"); sub: @tr("make something today"); }
+        Chips {
+            accessible-role: tab-list;
+            Chip { tab: true; text: @tr("Today"); on: ArtStore.tab == "today"; clicked => { ArtStore.tab = "today"; } }
+            Chip { tab: true; text: @tr("Sketchbook"); on: ArtStore.tab == "sketchbook"; clicked => { ArtStore.tab = "sketchbook"; } }
+            Chip { tab: true; text: @tr("Mood board"); on: ArtStore.tab == "mood"; clicked => { ArtStore.tab = "mood"; } }
+            Chip { tab: true; text: @tr("Talk art with {}", ArtStore.pip-name); on: ArtStore.tab == "talk"; clicked => { ArtStore.tab = "talk"; } }
+        }
+        if ArtStore.tab == "talk": TalkTab {}
+        if ArtStore.loaded && ArtStore.tab == "today": TodayTab {}
+        if ArtStore.loaded && ArtStore.tab == "sketchbook": SketchbookTab {}
+        if ArtStore.loaded && ArtStore.tab == "mood": MoodTab {}
+    }
+    if ArtStore.confirm != "": Confirm {
+        question: ArtStore.confirm;
+        answered(yes) => { ArtStore.confirmed(yes); }
+    }
+}

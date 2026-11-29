@@ -7,6 +7,9 @@ server. It looks and works exactly like the web app's desktop layout:
 - chat in the middle;
 - the companion's desk on the right, "live from home".
 
+> The native replacement (Rust + Slint, no web view) is being built in `desktop/`: see [desktop.md](desktop.md).
+> `mac/` stays the shipping app until that one reaches parity.
+
 The web app switches to that layout at 1100px wide or more, so the window never gets narrower than that.
 
 Because the window loads the live server, sign-in, cookies, the sandboxed desk frames and every future change to the web

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type Character, type CloudLink, type DeskItem, type DeskView, type Energy, type Me } from "../api";
 import { usePoll } from "../lib/poll";
 import { EnergyCard, Markdown } from "../components/bits";
+import { JsonItem } from "../components/DeskItemView";
 
 const KIND_LABEL: Record<string, [IconName, string]> = {
   story: ["stories", "Story"], adventure: ["compass", "Choose-your-own adventure"], comic: ["chat2", "Comic"], slides: ["laptop", "Slides"], flashcards: ["cards", "Flashcards"],
@@ -95,7 +96,7 @@ export function ItemViewer({ id, canEdit, onClose, onChanged, links = [] }: { id
             <iframe title={m!.title} sandbox="allow-scripts" referrerPolicy="no-referrer" src={`/api/desk/items/${encodeURIComponent(id)}/frame${v ? `?v=${v}` : ""}`} />
           )}
           {item && m!.format === "md" && <Markdown text={item.content} />}
-          {item && m!.format === "json" && <pre className="md" style={{ whiteSpace: "pre-wrap" }}>{item.content}</pre>}
+          {item && m!.format === "json" && <JsonItem content={item.content} title={m!.title} pre={(c) => <pre className="md" style={{ whiteSpace: "pre-wrap" }}>{c}</pre>} />}
         </div>
         {canEdit && (
           <form className="composer" onSubmit={(e) => { e.preventDefault(); void ask(); }}>

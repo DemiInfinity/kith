@@ -1,0 +1,56 @@
+// First run: which Kith server is home. https anywhere; plain http only on this Mac or the home
+// network (kith-core server.rs). The app checks it really is a Kith server before going on.
+
+import { Theme } from "../theme.slint";
+import { KButton } from "../components/button.slint";
+import { Card, Heading, Body, Small, KField } from "../components/bits.slint";
+import { PipFace } from "../components/pip-face.slint";
+
+export global SetupStore {
+    in-out property <string> address;
+    in property <bool> busy;
+    in property <string> error;
+    callback submit(string);
+}
+
+export component SetupScreen inherits Rectangle {
+    background: Theme.hearth;
+    forward-focus: field;
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Card {
+                width: 460px;
+                VerticalLayout {
+                    padding: 28px;
+                    spacing: 16px;
+                    HorizontalLayout { alignment: center; PipFace { width: 96px; height: 96px; look: "buddy"; reduce-motion: Theme.reduce-motion; } }
+                    Heading { text: @tr("Welcome to Kith"); horizontal-alignment: center; }
+                    Body { text: @tr("Type your Kith server’s address. Your grown-up will know it."); muted: true; horizontal-alignment: center; }
+                    field := KField {
+                        label: @tr("Server address");
+                        placeholder: "ai.example.com";
+                        text <=> SetupStore.address;
+                        enabled: !SetupStore.busy;
+                        accepted => { SetupStore.submit(SetupStore.address); }
+                    }
+                    if SetupStore.error != "": Text {
+                        text: SetupStore.error;
+                        color: Theme.ember-2;
+                        wrap: word-wrap;
+                        font-family: Theme.sans; font-size: Theme.body;
+                        accessible-role: text;
+                        accessible-live-region: assertive;
+                    }
+                    KButton {
+                        text: SetupStore.busy ? @tr("Checking…") : @tr("Continue");
+                        enabled: !SetupStore.busy;
+                        clicked => { SetupStore.submit(SetupStore.address); }
+                    }
+                    Small { text: @tr("https:// for anywhere; http:// only for a server on this Mac or your home network."); horizontal-alignment: center; }
+                }
+            }
+        }
+    }
+}

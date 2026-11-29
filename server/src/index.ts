@@ -143,7 +143,7 @@ async function main() {
   app.get("/api/public/signin", async () => ({ oidc: Boolean(config.oidc.issuer), label: config.oidc.label, dev: config.devLogin }));
 
   registerAuth(app, db);
-  registerNativeAuth(app, db); // the desktop and phone apps (React Native): bearer sessions
+  registerNativeAuth(app, db); // the native desktop app (desktop/, docs/desktop.md): bearer sessions
   // The manifest depends on who's signed in ("Kith Parent" for the parent), so it's served here.
   app.get("/manifest.webmanifest", async (req, reply) => {
     const user = sessionFor(db, req.cookies.kith_sid);

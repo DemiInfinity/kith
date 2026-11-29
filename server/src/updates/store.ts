@@ -17,9 +17,15 @@ import path from "node:path";
 import { config } from "../config.js";
 import { verify } from "./minisign.js";
 
-/** App ids: child (Kith), parent (Kith Parent), rn-desktop (the React Native desktop app), or others like them. */
+/**
+ * App ids: child and parent (the Tauri Mac apps, mac/), desktop and desktop-parent (the native Rust
+ * desktop app, desktop/, docs/desktop.md), or others like them. rn-desktop (the React Native app,
+ * removed before it shipped) stays known so any build already uploaded under it still lists.
+ */
 export const APP_RE = /^[a-z][a-z0-9-]{0,31}$/;
-export const KNOWN_APPS: Record<string, string> = { child: "Kith", parent: "Kith Parent", "rn-desktop": "Kith desktop (new)" };
+export const KNOWN_APPS: Record<string, string> = {
+  child: "Kith", parent: "Kith Parent", desktop: "Kith desktop (new)", "desktop-parent": "Kith Parent desktop (new)", "rn-desktop": "Kith desktop (React Native, retired)",
+};
 export const TARGETS = ["darwin", "windows", "linux"] as const;
 export const ARCHES = ["aarch64", "x86_64", "i686", "armv7"] as const;
 export type Target = (typeof TARGETS)[number];
@@ -164,7 +170,7 @@ export function unpackPair(tarFile: string, outFile: string): { name: string; si
 // ── The index ─────────────────────────────────────────────────────────────────────────────────
 
 function checkApp(app: string) {
-  if (!APP_RE.test(app)) throw new UpdateError(400, "That isn't an app name (child, parent, rn-desktop…).");
+  if (!APP_RE.test(app)) throw new UpdateError(400, "That isn't an app name (child, parent, desktop…).");
 }
 
 export function readIndex(root: string, app: string): AppIndex {

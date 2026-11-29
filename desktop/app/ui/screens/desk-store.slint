@@ -1,0 +1,222 @@
+// Pip's desk: the shapes and the store the desk's screens share (desk-computer.slint, desk-apps.slint,
+// desk-make.slint, desk.slint). Rust (app/src/features/desk.rs) sets the properties and answers
+// the callbacks; nothing here talks to the network.
+
+import { MdRow } from "../components/markdown.slint";
+import { DeskBlock } from "desk-item.slint";
+
+/// One window on the desk (the web's Win in wm.ts), with what an item window shows.
+export struct DeskWin {
+    id: string,
+    /// browser, files, todo, journal, item, about
+    app: string,
+    title: string,
+    /// The web's icon name (apps), or "" when `glyph` (an item's emoji) is used.
+    icon: string,
+    glyph: string,
+    x: length, y: length, w: length, h: length,
+    z: int,
+    /// normal, min, max
+    state: string,
+    focused: bool,
+    /// The browser while Pip reads or someone drives.
+    live: bool,
+    // An item window:
+    item: string,
+    /// md, svg, json, items (a structured item, drawn as `blocks`), html ("" while it opens)
+    format: string,
+    blocks: [DeskBlock],
+    /// An HTML item from before: its kind's name, and whether it can be remade for this app.
+    kind-label: string,
+    remake: bool,
+    md: [MdRow],
+    svg: image,
+    /// The JSON (as the web shows it), or an HTML item's summary and readable text.
+    text: string,
+    versions: [string],
+    version-index: int,
+    msg: string,
+}
+
+/// A desktop icon, a start-menu row or a Files tile.
+export struct DeskIcon {
+    /// An app id (browser, files, todo, journal) or an item id.
+    key: string,
+    app: bool,
+    icon: string,
+    glyph: string,
+    label: string,
+}
+
+export struct DeskFile {
+    id: string,
+    title: string,
+    icon: string,
+    fav: bool,
+    /// The list view's line: summary · version · date.
+    meta: string,
+}
+
+export struct DeskTab { label: string, url: string, on: bool }
+export struct DeskNote { id: string, icon: string, title: string, body: string, when: string }
+export struct DeskJob { title: string, sub: string, icon: string, status: string, progress: float }
+export struct DeskAct { icon: string, text: string, time: string }
+export struct DeskDay { day: string, text: string }
+export struct DeskVisit { line: string, why: string }
+export struct DeskKind { id: string, label: string, icon: string }
+export struct DeskChar { id: int, label: string, on: bool }
+
+export global DeskStore {
+    // ── Who and what ──
+    in property <string> name: "Pip";
+    in property <string> parent-label: "your grown-up";
+    in property <bool> can-edit: true;
+    /// The desk's size (always 16:9) where it sits, and the window's, for full screen.
+    in property <length> desk-w: 444px;
+    in property <length> desk-h: 250px;
+    in property <length> win-w: 1440px;
+    in property <length> win-h: 900px;
+    /// The desktop area (above the taskbar) changed size.
+    callback area(length, length);
+    /// The width the desk's box has where it's shown.
+    callback room(length);
+
+    // ── Windows ──
+    in property <[DeskWin]> windows;
+    in property <[DeskIcon]> icons;
+    callback open-app(string);
+    callback open-item(string);
+    callback focus(string);
+    callback move(string, length, length);
+    callback resize(string, length, length);
+    callback minimise(string);
+    callback toggle-max(string);
+    callback close-win(string);
+    /// A taskbar button: minimise if it's on top, else bring it back.
+    callback task(string);
+    /// Any click or key on the desk (keeps the screen awake).
+    callback poke();
+
+    // ── Taskbar, menus and the screen ──
+    in property <string> now-line;
+    in property <bool> lively;
+    in property <string> working-pct;
+    in property <string> presence-line;
+    in property <string> clock;
+    in property <bool> awake: true;
+    in property <string> sleep-line;
+    /// connecting, open, closed
+    in property <string> status: "connecting";
+    in-out property <bool> start-open;
+    in-out property <bool> bell-open;
+    in property <bool> full;
+    callback set-full(bool);
+    callback sleep();
+    callback wake();
+    in property <[DeskIcon]> recent;
+    in property <bool> can-make;
+    callback make();
+    in property <[DeskNote]> toasts;
+    in property <[DeskNote]> inbox;
+    callback toast-open(string);
+    callback inbox-open(string);
+    callback clear-inbox();
+
+    // ── The browser ──
+    in property <image> picture;
+    in property <bool> has-picture;
+    in property <bool> asleep;
+    in property <[DeskTab]> tabs;
+    in property <bool> driving;
+    in property <string> address;
+    in property <string> mode-words: "Filtered";
+    in property <string> drive-words;
+    in property <int> quality: 0;
+    in property <string> note-bold;
+    in property <string> note-text;
+    in property <string> flag-icon;
+    in property <string> flag-text;
+    in property <string> error;
+    in property <string> foot-bold;
+    in property <string> foot-text;
+    in property <string> others-line;
+    in property <bool> cursor-show;
+    in property <float> cursor-x;
+    in property <float> cursor-y;
+    in property <bool> cursor-pip;
+    in property <bool> mine-show;
+    in property <float> mine-x;
+    in property <float> mine-y;
+    callback nav(string);
+    callback tab-switch(int);
+    callback tab-close(int);
+    callback go(string);
+    callback drive();
+    callback set-quality(int);
+    /// down / up / move / leave, at a fraction of the page, the button (0 left, 1 middle, 2 right).
+    callback pointer(string, float, float, int);
+    callback wheel(float, float, length, length);
+    /// A key while driving: its text, shift, and whether a shortcut key (⌘, ⌃, ⌥) was held.
+    callback key(string, bool, bool) -> bool;
+
+    // ── Files ──
+    in property <int> folder;
+    in property <[DeskFile]> files;
+    in-out property <string> sel;
+    in-out property <bool> sel-fav;
+    in-out property <string> renaming;
+    in-out property <bool> list-view;
+    in property <string> files-msg;
+    in property <bool> loaded;
+    in property <bool> reachable: true;
+    in property <string> files-status;
+    callback pick-folder(int);
+    callback rename(string, string);
+    callback fav(string);
+    callback bin(string);
+
+    // ── An item ──
+    callback item-version(string, int);
+    callback item-newest(string);
+    callback item-ask(string, string);
+    callback open-web();
+    /// A tap in a structured item: (window id, action).
+    callback item-act(string, string);
+    /// An HTML item from before: open it in Kith on the web, or ask Pip to remake it (window id).
+    callback item-web(string);
+    callback item-remake(string);
+    /// "3 of these open on the web" (the Files status line adds it).
+
+    // ── To-do, journal ──
+    in property <[DeskJob]> todo;
+    in property <[DeskAct]> activity;
+    in property <[DeskDay]> journal;
+
+    // ── Asking first ──
+    in property <bool> confirm-open;
+    in property <string> confirm-text;
+    callback confirm-yes();
+    callback confirm-no();
+
+    // ── Make something ──
+    in property <bool> making;
+    in property <[DeskKind]> kinds;
+    in property <int> kind-index;
+    in-out property <string> make-title;
+    in-out property <string> make-brief;
+    in property <int> chapters: 1;
+    in property <bool> is-story;
+    in property <[DeskChar]> chars;
+    in property <string> make-error;
+    callback pick-kind(int);
+    callback pick-chapters(int);
+    callback toggle-char(int);
+    callback make-go();
+    callback make-close();
+
+    // ── Every page today ──
+    in property <bool> visits-open;
+    in property <bool> visits-loaded;
+    in property <[DeskVisit]> visits;
+    callback toggle-visits();
+}

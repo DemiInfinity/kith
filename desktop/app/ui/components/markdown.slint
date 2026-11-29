@@ -1,0 +1,128 @@
+// Draws Markdown rows made by kith-core's markdown.rs (safe: no HTML, only http/https/mailto
+// links, no remote images, ```md shown verbatim). Inline styling uses StyledText with markup the
+// core wrote itself, fully escaped. Links are passed to `open-link`, which checks them again.
+
+import { Theme } from "../theme.slint";
+
+export struct MdCell {
+    text: styled-text,
+    plain: string,
+    /// 0 none, 1 left, 2 center, 3 right
+    align: int,
+}
+
+export struct MdRow {
+    /// 0 paragraph, 1 heading, 2 code, 3 list item, 4 table row, 5 rule
+    kind: int,
+    level: int,
+    indent: int,
+    quote: int,
+    marker: string,
+    /// -1 no checkbox, 0 open, 1 done
+    checked: int,
+    text: styled-text,
+    plain: string,
+    lang: string,
+    markdown: bool,
+    cells: [MdCell],
+    header: bool,
+}
+
+component Inline inherits StyledText {
+    in property <string> plain;
+    in property <length> size: Theme.body;
+    in property <color> ink: Theme.text-2;
+    in property <bool> bold: false;
+    in property <string> family: Theme.sans;
+    callback open-link(string);
+    default-color: ink;
+    default-font-size: size;
+    default-font-family: family;
+    link-color: Theme.lilac-soft;
+    horizontal-alignment: left;
+    horizontal-stretch: 1;
+    selectable: true;
+    link-clicked(url) => { root.open-link(url); }
+    accessible-role: text;
+    accessible-label: plain;
+}
+
+export component MarkdownView inherits VerticalLayout {
+    in property <[MdRow]> rows;
+    in property <color> ink: Theme.text-2;
+    callback open-link(string);
+    spacing: 8px;
+    for row in rows: HorizontalLayout {
+        padding-left: row.indent * 18px + row.quote * 14px;
+        spacing: 0;
+        if row.quote > 0: Rectangle { width: 3px; background: Theme.plum; border-radius: 1.5px; }
+        if row.quote > 0: Rectangle { width: 10px; }
+        // Paragraph
+        if row.kind == 0: Inline { text: row.text; plain: row.plain; ink: row.quote > 0 ? Theme.muted : root.ink; open-link(u) => { root.open-link(u); } }
+        // Heading
+        if row.kind == 1: Inline {
+            text: row.text; plain: row.plain;
+            size: row.level <= 1 ? Theme.h2 : row.level == 2 ? Theme.h3 : Theme.body + 1px;
+            family: Theme.serif;
+            ink: Theme.text;
+            accessible-role: text;
+            open-link(u) => { root.open-link(u); }
+        }
+        // Code (and ```md samples), verbatim
+        if row.kind == 2: Rectangle {
+            background: Theme.hearth-deep;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.line-soft;
+            accessible-role: text;
+            accessible-label: (row.markdown ? @tr("Markdown, shown as written: ") : row.lang != "" ? row.lang + @tr(" code: ") : @tr("Code: ")) + row.plain;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 4px;
+                if row.lang != "": Text { text: row.markdown ? @tr("Markdown (as written)") : row.lang; color: Theme.faint; font-size: Theme.small; accessible-role: none; }
+                Text {
+                    text: row.plain;
+                    font-family: "Menlo";
+                    font-size: Theme.small + 0.5px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                    accessible-role: none;
+                }
+            }
+        }
+        // List item
+        if row.kind == 3: HorizontalLayout {
+            spacing: 8px;
+            Text {
+                min-width: 18px;
+                text: row.checked == 1 ? "☑" : row.checked == 0 ? "☐" : row.marker;
+                color: Theme.lilac;
+                font-size: Theme.body;
+                font-weight: 800;
+                horizontal-alignment: right;
+                accessible-role: none;
+            }
+            Inline { text: row.text; plain: (row.checked == 1 ? @tr("done: ") : row.checked == 0 ? @tr("to do: ") : "") + row.plain; ink: root.ink; open-link(u) => { root.open-link(u); } }
+        }
+        // Table row
+        if row.kind == 4: Rectangle {
+            background: row.header ? Theme.card-hi : transparent;
+            border-radius: 6px;
+            accessible-role: table;
+            accessible-label: row.plain;
+            HorizontalLayout {
+                padding: 6px;
+                spacing: 10px;
+                for cell in row.cells: Inline {
+                    horizontal-stretch: 1;
+                    text: cell.text; plain: cell.plain;
+                    horizontal-alignment: cell.align == 3 ? right : cell.align == 2 ? center : left;
+                    ink: row.header ? Theme.text : root.ink;
+                    open-link(u) => { root.open-link(u); }
+                }
+            }
+        }
+        // Rule
+        if row.kind == 5: Rectangle { height: 1px; background: Theme.line; accessible-role: none; }
+    }
+}

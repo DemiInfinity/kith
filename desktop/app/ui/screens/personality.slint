@@ -1,0 +1,253 @@
+// Edit Pip (the web's Personality.tsx): name, look, what it's like (up to three traits), the three
+// dials, the changes Pip made to how it talks (with Undo), its voice, how it sounds now, and what
+// it helps with. Every change saves by itself half a second later. Driven by features/profile.rs.
+
+import { Theme } from "../theme.slint";
+import { ShellStore } from "../shell-store.slint";
+import { Icon } from "../components/icons.slint";
+import { PipOrb } from "../components/pip-orb.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { KToggle } from "../components/bits.slint";
+import { Page, PageHead, Label, Fine, WCard, Chip, Dial, Eyebrow, Field } from "../components/kit.slint";
+import { Pick } from "meet.slint";
+import { TalkStore } from "talk.slint";
+
+export struct ChangeItem { id: int, icon: string, title: string, text: string, can-undo: bool, said: string }
+
+export global PersonalityStore {
+    in-out property <string> name: "Pip";
+    in property <string> look: "buddy";
+    in property <[Pick]> looks;
+    in property <bool> has-3d;
+    in property <[Pick]> traits;
+    in property <[Pick]> traits2;
+    in-out property <float> chatty: 50;
+    in-out property <float> silly: 50;
+    in-out property <float> detail: 50;
+    in property <[Pick]> voices;
+    in property <string> sample;
+    in-out property <bool> homework;
+    in-out property <bool> stories;
+    in-out property <bool> music;
+    in property <[ChangeItem]> changes;
+    /// "", saving, saved, error
+    in property <string> saving;
+    in-out property <string> pose: "around";
+    callback edited();
+    callback toggle-trait(string);
+    callback pick-look(string);
+    callback pick-voice(string);
+    callback undo(int);
+}
+
+export component PersonalityScreen inherits Page {
+    property <string> n: PersonalityStore.name == "" ? "me" : PersonalityStore.name;
+    property <string> p: PersonalityStore.name == "" ? "Pip" : PersonalityStore.name;
+    HorizontalLayout {
+        PageHead { title: @tr("Personality"); sub: @tr("make {}, {}", root.n, root.n); horizontal-stretch: 1; }
+        VerticalLayout {
+            padding-top: 24px;
+            alignment: start;
+            Fine {
+                accessible-live-region: polite;
+                text: PersonalityStore.saving == "saving" ? @tr("saving…") : PersonalityStore.saving == "saved" ? @tr("saved ✓") : PersonalityStore.saving == "error" ? @tr("couldn’t save") : "";
+            }
+        }
+    }
+
+    WCard {
+        gap: 10px;
+        HorizontalLayout {
+            alignment: center;
+            PipOrb {
+                size: 130px; variant: "ring"; look: PersonalityStore.look;
+                laptop: PersonalityStore.pose == "laptop";
+                talking: PersonalityStore.pose == "talking" && TalkStore.playing == "";
+                mouth: TalkStore.preview-mouth;
+                mood: PersonalityStore.pose == "thinking" ? "thinking" : PersonalityStore.pose == "sleepy" ? "sleepy" : "happy";
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Chip { text: @tr("Looking around"); icon: "eye"; height-min: 34px; font: 13px; on: PersonalityStore.pose == "around"; clicked => { PersonalityStore.pose = "around"; } }
+            Chip { text: @tr("Talking"); icon: "chat2"; height-min: 34px; font: 13px; on: PersonalityStore.pose == "talking"; clicked => { PersonalityStore.pose = "talking"; } }
+            Chip { text: @tr("At its laptop"); icon: "laptop"; height-min: 34px; font: 13px; on: PersonalityStore.pose == "laptop"; clicked => { PersonalityStore.pose = "laptop"; } }
+            Chip { text: @tr("Thinking"); icon: "bulb"; height-min: 34px; font: 13px; on: PersonalityStore.pose == "thinking"; clicked => { PersonalityStore.pose = "thinking"; } }
+            Chip { text: @tr("Low power"); icon: "moon"; height-min: 34px; font: 13px; on: PersonalityStore.pose == "sleepy"; clicked => { PersonalityStore.pose = "sleepy"; } }
+        }
+        HorizontalLayout {
+            alignment: center;
+            Field {
+                width: 220px;
+                text <=> PersonalityStore.name;
+                label: @tr("Name");
+                centred: true;
+                family: Theme.serif; font: 22px; weight: 600;
+                edited => { PersonalityStore.edited(); }
+            }
+        }
+        Fine { text: @tr("tap to rename"); horizontal-alignment: center; }
+    }
+
+    if PersonalityStore.has-3d: HorizontalLayout {
+        alignment: center;
+        KButton { text: @tr("Change {}’s look in My {}", root.p, root.p); kind: ButtonKind.secondary; small: true; clicked => { ShellStore.navigate("my-pip"); } }
+    }
+    if !PersonalityStore.has-3d && PersonalityStore.looks.length > 1: Label { text: @tr("Pick a look"); }
+    if !PersonalityStore.has-3d && PersonalityStore.looks.length > 1: HorizontalLayout {
+        spacing: 10px;
+        accessible-role: list;
+        accessible-label: @tr("Look");
+        for l in PersonalityStore.looks: Rectangle {
+            height: 110px;
+            horizontal-stretch: 1;
+            border-radius: 18px;
+            background: l.on ? Theme.card-hi : Theme.card;
+            border-width: l.on ? 2px : 1px;
+            border-color: l.on ? Theme.lilac : Theme.line;
+            accessible-role: radio-button;
+            accessible-label: l.name;
+            accessible-checked: l.on;
+            accessible-action-default => { PersonalityStore.pick-look(l.name); }
+            PipOrb { size: 58px; look: l.name; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+            TouchArea { mouse-cursor: pointer; clicked => { PersonalityStore.pick-look(l.name); } }
+        }
+    }
+    if !PersonalityStore.has-3d && PersonalityStore.looks.length <= 1: Fine { text: @tr("More looks are coming soon."); horizontal-alignment: center; }
+
+    VerticalLayout {
+        spacing: 8px;
+        Label { text: @tr("{} is…", PersonalityStore.name); }
+        HorizontalLayout { spacing: 8px; alignment: start; for t in PersonalityStore.traits: Chip { text: t.name; on: t.on; clicked => { PersonalityStore.toggle-trait(t.name); } } }
+        if PersonalityStore.traits2.length > 0: HorizontalLayout { spacing: 8px; alignment: start; for t in PersonalityStore.traits2: Chip { text: t.name; on: t.on; clicked => { PersonalityStore.toggle-trait(t.name); } } }
+        Fine { text: @tr("Pick up to three."); }
+    }
+
+    VerticalLayout {
+        spacing: 8px;
+        Dial { low: @tr("Calm"); high: @tr("Chatty"); value <=> PersonalityStore.chatty; changed => { PersonalityStore.edited(); } }
+        Dial { low: @tr("Serious"); high: @tr("Silly"); value <=> PersonalityStore.silly; changed => { PersonalityStore.edited(); } }
+        Dial { low: @tr("Short answers"); high: @tr("Explains loads"); value <=> PersonalityStore.detail; changed => { PersonalityStore.edited(); } }
+    }
+
+    if PersonalityStore.changes.length > 0: VerticalLayout {
+        spacing: 8px;
+        Label { text: @tr("Recent changes {} made", PersonalityStore.name); }
+        for c in PersonalityStore.changes: Rectangle {
+            border-radius: 16px;
+            background: Theme.card;
+            border-width: 1px; border-color: Theme.line;
+            accessible-role: groupbox;
+            accessible-label: c.title;
+            VerticalLayout {
+                padding-left: 14px; padding-right: 14px; padding-top: 10px; padding-bottom: 10px; spacing: 4px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout { alignment: center; Icon { name: c.icon; size: 16px; tint: Theme.text-2; } }
+                    Text { text: c.title + ": " + c.text; font-size: 14px; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+                    if c.can-undo: KButton { text: @tr("Undo"); kind: ButtonKind.secondary; small: true; clicked => { PersonalityStore.undo(c.id); } }
+                }
+                if c.said != "": Fine { text: c.said; }
+            }
+        }
+        Fine { text: @tr("{} can make small tweaks to how it talks when it helps. Undo puts it back, or change it yourself above.", PersonalityStore.name); }
+    }
+
+    // Kith on this Mac: Kokoro's British voices, made here (kept on this Mac; the phone keeps the home voices).
+    if TalkStore.mac-offered: VerticalLayout {
+        spacing: 8px;
+        Label { text: @tr("Voice"); }
+        HorizontalLayout {
+            spacing: 8px;
+            for v in TalkStore.mac-voices-a: Rectangle {
+                min-height: 56px;
+                horizontal-stretch: 1;
+                border-radius: 18px;
+                background: TalkStore.mac-pick == v.id ? Theme.card-hi : Theme.card;
+                border-width: TalkStore.mac-pick == v.id ? 2px : 1px;
+                border-color: TalkStore.mac-pick == v.id ? Theme.lilac : Theme.line;
+                accessible-role: button;
+                accessible-label: v.name;
+                accessible-checkable: true;
+                accessible-checked: TalkStore.mac-pick == v.id;
+                accessible-action-default => { TalkStore.preview-mac(v.id); }
+                VerticalLayout {
+                    alignment: center; spacing: 2px;
+                    HorizontalLayout { alignment: center; Icon { name: TalkStore.playing == v.id ? "speaker" : "play"; size: 18px; tint: Theme.text-2; } }
+                    Text { text: v.name; font-size: 14px; font-weight: 800; color: Theme.text; horizontal-alignment: center; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { TalkStore.preview-mac(v.id); } }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            for v in TalkStore.mac-voices-b: Rectangle {
+                min-height: 56px;
+                horizontal-stretch: 1;
+                border-radius: 18px;
+                background: TalkStore.mac-pick == v.id ? Theme.card-hi : Theme.card;
+                border-width: TalkStore.mac-pick == v.id ? 2px : 1px;
+                border-color: TalkStore.mac-pick == v.id ? Theme.lilac : Theme.line;
+                accessible-role: button;
+                accessible-label: v.name;
+                accessible-checkable: true;
+                accessible-checked: TalkStore.mac-pick == v.id;
+                accessible-action-default => { TalkStore.preview-mac(v.id); }
+                VerticalLayout {
+                    alignment: center; spacing: 2px;
+                    HorizontalLayout { alignment: center; Icon { name: TalkStore.playing == v.id ? "speaker" : "play"; size: 18px; tint: Theme.text-2; } }
+                    Text { text: v.name; font-size: 14px; font-weight: 800; color: Theme.text; horizontal-alignment: center; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { TalkStore.preview-mac(v.id); } }
+            }
+        }
+        Fine {
+            accessible-role: text;
+            accessible-live-region: polite;
+            text: TalkStore.voice-progress != "" ? TalkStore.voice-progress : @tr("British voices, made on this Mac for calls. On your phone, {} keeps its usual voice.", PersonalityStore.name);
+        }
+    }
+
+    if !TalkStore.mac-offered: VerticalLayout {
+        spacing: 8px;
+        Label { text: @tr("Voice"); }
+        HorizontalLayout {
+            spacing: 8px;
+            for v in PersonalityStore.voices: Rectangle {
+                min-height: 56px;
+                horizontal-stretch: 1;
+                border-radius: 18px;
+                background: v.on ? Theme.card-hi : Theme.card;
+                border-width: v.on ? 2px : 1px;
+                border-color: v.on ? Theme.lilac : Theme.line;
+                accessible-role: button;
+                accessible-label: v.name;
+                accessible-checkable: true;
+                accessible-checked: v.on;
+                accessible-action-default => { PersonalityStore.pick-voice(v.name); TalkStore.preview(v.name); }
+                VerticalLayout {
+                    alignment: center; spacing: 2px;
+                    HorizontalLayout { alignment: center; Icon { name: TalkStore.playing == v.name ? "speaker" : "play"; size: 18px; tint: Theme.text-2; } }
+                    Text { text: v.name; font-size: 14px; font-weight: 800; color: Theme.text; horizontal-alignment: center; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { PersonalityStore.pick-voice(v.name); TalkStore.preview(v.name); } }
+            }
+        }
+    }
+
+    WCard {
+        Eyebrow { text: @tr("HOW {} SOUNDS NOW", PersonalityStore.name.to-uppercase()); }
+        Text { text: PersonalityStore.sample; font-size: 15px; color: Theme.text; wrap: word-wrap; }
+    }
+
+    VerticalLayout {
+        spacing: 8px;
+        Label { text: @tr("{} can help with", PersonalityStore.name); }
+        KToggle { label: @tr("Homework (helps you learn it)"); checked <=> PersonalityStore.homework; toggled => { PersonalityStore.edited(); } }
+        KToggle { label: @tr("Stories and ideas"); checked <=> PersonalityStore.stories; toggled => { PersonalityStore.edited(); } }
+        KToggle { label: @tr("Music and films to try"); checked <=> PersonalityStore.music; toggled => { PersonalityStore.edited(); } }
+    }
+
+    Fine { text: @tr("Want to say more about who {} is? Tap {}’s picture › Who {} is. Personality changes how {} talks, never the safety rules underneath. {} is an AI, not a person: it’s here to help and cheer you on, not to replace your friends.", PersonalityStore.name, PersonalityStore.name, PersonalityStore.name, PersonalityStore.name, PersonalityStore.name); }
+}

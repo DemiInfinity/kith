@@ -1,6 +1,6 @@
 // The desk's live desktop, from the server's side: one stream from the desk, shared by everyone
 // watching (the child, the parent, on any device), over one WebSocket each. See docs/desk.md for the
-// protocol, which any client (the web app, the React Native app) can speak.
+// protocol, which any client (the web app, the native desktop app in desktop/) can speak.
 //
 // What it keeps true:
 // - Everyone sees the same thing. The companion's own browsing, and whoever is driving, are shown to

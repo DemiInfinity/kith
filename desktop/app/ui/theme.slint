@@ -1,0 +1,57 @@
+// Kith's look: hearth dark, lilac and ember (client/src/theme.css). Fraunces for headings, Nunito
+// for text, Caveat for the hand-written bits, all bundled (desktop/app/fonts, SIL Open Font Licence).
+
+export global Theme {
+    // Colours (the web app's tokens)
+    out property <color> hearth: #1c1219;
+    out property <color> hearth-deep: #140e10;
+    out property <color> side: #180f16;
+    out property <color> aside: #170f15;
+    out property <color> card: #2a1c27;
+    out property <color> card-2: #241820;
+    out property <color> card-hi: #3a2636;
+    out property <color> line: #4a3046;
+    out property <color> line-soft: #33232f;
+    /// Borders of things you type into: at least 3:1 against the cards and the page.
+    out property <color> field-line: #8a6a88;
+    out property <color> text: #fbeaf6;
+    out property <color> text-2: #f2d9f0;
+    out property <color> text-3: #d9c2df;
+    out property <color> muted: #c9a9d1;
+    out property <color> faint: #9c8098;
+    out property <color> lilac: #d9a3e0;
+    out property <color> lilac-soft: #e4b8ec;
+    out property <color> plum: #8a5a8f;
+    out property <color> ink: #2a1d3a;
+    out property <color> ember: #f59646;
+    out property <color> ember-2: #f2b45a;
+    out property <color> ember-ink: #2a170c;
+    out property <color> cool: #9cc2e8;
+    out property <color> danger: #c2412d;
+    out property <color> ok: #7fd8a4;
+
+    // Type
+    out property <string> serif: "Fraunces";
+    out property <string> sans: "Nunito";
+    /// The hand-written bits (page subtitles, the journal): Caveat.
+    out property <string> hand: "Caveat";
+    out property <color> cool-2: #6a8fbf;
+    out property <length> body: 15px;
+    out property <length> small: 12.5px;
+    out property <length> h1: 30px;
+    out property <length> h2: 22px;
+    out property <length> h3: 18px;
+
+    // Shape
+    out property <length> radius: 14px;
+    out property <length> radius-lg: 22px;
+    out property <length> gap: 12px;
+    out property <length> pad: 16px;
+    out property <length> focus-width: 2.5px;
+
+    /// macOS › Accessibility › Display › Reduce motion (read by the app at start and on change).
+    in-out property <bool> reduce-motion: false;
+    /// How long transitions take: none when motion is reduced.
+    out property <duration> quick: reduce-motion ? 0ms : 140ms;
+    out property <duration> slow: reduce-motion ? 0ms : 260ms;
+}

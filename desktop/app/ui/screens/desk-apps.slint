@@ -1,0 +1,653 @@
+// The desk's apps, each drawn inside a desk window (client/src/desktop/BrowserApp.tsx and apps.tsx,
+// with desktop.css's .kb, .kf, .ki, .kt and .kj): Pip's browser (the desk's real Chromium, as
+// pictures), Files, one thing Pip made, the to-do list, the journal and "About this computer".
+// Light windows on the desk's own colours. Driven by app/src/features/desk.rs through DeskStore.
+
+import { Theme } from "../theme.slint";
+import { Icon } from "../components/icons.slint";
+import { MarkdownView } from "../components/markdown.slint";
+import { DeskStore, DeskWin } from "desk-store.slint";
+import { ItemBlocks } from "desk-item.slint";
+
+/// The desk's own colours (desktop.css's --kd-*).
+export global DK {
+    out property <color> win: #fff8fc;
+    out property <color> ink: #2a1d3a;
+    out property <color> sub: #7a5c76;
+    out property <color> line: #ead7e8;
+    out property <color> tb: #f1e2f0;
+    out property <color> tb-on: #e7cfe9;
+    out property <color> accent: #8a5a8f;
+    out property <color> hover: #f6ecf6;
+    out property <color> lilac: #d9a3e0;
+    out property <color> ember: #f59646;
+    out property <color> danger: #a8402e;
+}
+
+/// .kf-btn: a small light button.
+export component KfBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> label: text;
+    in property <string> icon;
+    in property <bool> enabled: true;
+    in property <bool> danger: false;
+    callback clicked;
+    height: 28px;
+    min-width: row.preferred-width + 20px;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: DK.line;
+    background: ta.has-hover && enabled ? DK.hover : #fff;
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (enabled) { root.clicked(); } }
+    row := HorizontalLayout {
+        alignment: center; spacing: 4px;
+        if root.icon != "": VerticalLayout { alignment: center; Icon { name: root.icon; size: 13px; tint: root.danger ? DK.danger : DK.ink; } }
+        Text { text: root.text; font-family: Theme.sans; font-size: 12px; font-weight: 700; color: root.danger ? DK.danger : DK.ink; vertical-alignment: center; accessible-role: none; }
+    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { enabled: root.enabled; key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: 8px; border-width: fs.has-focus ? 2px : 0px; border-color: DK.accent; }
+}
+
+/// A small light drop-down (the web's <select>).
+export component KSelect inherits Rectangle {
+    in property <[string]> options;
+    in property <int> index;
+    in property <string> label;
+    callback picked(int);
+    height: 28px;
+    min-width: t.preferred-width + 34px;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: DK.line;
+    background: #fff;
+    accessible-role: combobox;
+    accessible-label: label;
+    accessible-value: options[index];
+    accessible-action-default => { popup.show(); }
+    t := Text { x: 8px; text: root.options[root.index]; font-family: Theme.sans; font-size: 12px; font-weight: 700; color: DK.ink; vertical-alignment: center; height: parent.height; accessible-role: none; }
+    Text { x: parent.width - 18px; text: "▾"; font-size: 11px; color: DK.sub; vertical-alignment: center; height: parent.height; accessible-role: none; }
+    TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); popup.show(); } }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { popup.show(); return accept; }
+            if (e.text == Key.DownArrow && root.index < root.options.length - 1) { root.picked(root.index + 1); return accept; }
+            if (e.text == Key.UpArrow && root.index > 0) { root.picked(root.index - 1); return accept; }
+            reject
+        }
+    }
+    Rectangle { border-radius: 8px; border-width: fs.has-focus ? 2px : 0px; border-color: DK.accent; }
+    popup := PopupWindow {
+        x: 0; y: root.height + 2px;
+        width: max(root.width, 140px);
+        Rectangle {
+            background: #fff; border-radius: 8px; border-width: 1px; border-color: DK.line;
+            drop-shadow-blur: 12px; drop-shadow-color: #00000040;
+            VerticalLayout {
+                padding: 3px;
+                for o[i] in root.options: Rectangle {
+                    height: 26px; border-radius: 6px;
+                    background: ota.has-hover ? DK.hover : i == root.index ? DK.tb-on : transparent;
+                    accessible-role: list-item; accessible-label: o; accessible-item-selected: i == root.index;
+                    Text { x: 8px; text: o; font-family: Theme.sans; font-size: 12px; font-weight: 700; color: DK.ink; vertical-alignment: center; height: parent.height; accessible-role: none; }
+                    ota := TouchArea { mouse-cursor: pointer; clicked => { root.picked(i); } }
+                }
+            }
+        }
+    }
+}
+
+/// A plain icon button on a light bar (.kb-ib, .kb-tab-x, .kb-tab-new).
+component IBtn inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <length> icon-size: 16px;
+    in property <color> tint: DK.ink;
+    callback clicked;
+    width: 30px; height: 30px; border-radius: 8px;
+    background: ta.has-hover ? #00000012 : transparent;
+    accessible-role: button; accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Icon { name: root.icon; size: root.icon-size; tint: root.tint; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: 8px; border-width: fs.has-focus ? 2px : 0px; border-color: DK.accent; }
+}
+
+/// The pointer drawn over the picture (the web's 24×24 arrow).
+component Pointer inherits Path {
+    in property <color> fill-color: #fff;
+    width: 22px; height: 22px;
+    viewbox-width: 24; viewbox-height: 24;
+    commands: "M4 3l14 7-6 1.6L9.6 18 4 3Z";
+    fill: fill-color;
+    stroke: #2a1d3a;
+    stroke-width: 1.6px;
+    stroke-line-join: round;
+}
+
+// ── The browser (BrowserApp.tsx) ─────────────────────────────────────────────────────────────
+
+export component BrowserApp inherits Rectangle {
+    background: #f6eef6;
+    property <string> n: DeskStore.name;
+    VerticalLayout {
+        // .kb-tabs
+        Rectangle {
+            background: DK.tb;
+            height: DeskStore.tabs.length > 0 || DeskStore.driving || DeskStore.others-line != "" ? 36px : 6px;
+            HorizontalLayout {
+                padding-left: 8px; padding-right: 8px; padding-top: 6px;
+                spacing: 2px;
+                for t[i] in DeskStore.tabs: Rectangle {
+                    min-width: 70px;
+                    max-width: 200px;
+                    horizontal-stretch: 1;
+                    border-top-left-radius: 8px; border-top-right-radius: 8px;
+                    background: t.on ? #fff : #0000000d;
+                    accessible-role: tab;
+                    accessible-label: t.label;
+                    accessible-item-selected: t.on;
+                    accessible-action-default => { if (DeskStore.driving) { DeskStore.tab-switch(i); } }
+                    HorizontalLayout {
+                        Text { horizontal-stretch: 1; text: t.label; font-family: Theme.sans; font-size: 12px; font-weight: 700; color: DK.ink; overflow: elide; vertical-alignment: center; accessible-role: none; TouchArea { enabled: DeskStore.driving; mouse-cursor: pointer; clicked => { DeskStore.tab-switch(i); } } }
+                        if DeskStore.driving: VerticalLayout { alignment: center; IBtn { width: 22px; height: 22px; icon: "close"; icon-size: 11px; tint: DK.sub; label: @tr("Close {}", t.label); clicked => { DeskStore.tab-close(i); } } }
+                    }
+                    HorizontalLayout { padding-left: 10px; padding-right: 4px; }
+                }
+                if DeskStore.driving: VerticalLayout { alignment: center; IBtn { width: 22px; height: 22px; icon: "plus"; icon-size: 14px; tint: DK.sub; label: @tr("New tab"); clicked => { DeskStore.nav("newtab"); } } }
+                Rectangle { horizontal-stretch: 1; }
+                if DeskStore.others-line != "": HorizontalLayout {
+                    spacing: 4px; padding-bottom: 6px;
+                    accessible-role: text; accessible-label: @tr("Also watching: {}", DeskStore.others-line);
+                    VerticalLayout { alignment: center; Icon { name: "eye"; size: 13px; tint: DK.sub; } }
+                    Text { text: DeskStore.others-line; font-family: Theme.sans; font-size: 11px; font-weight: 800; color: DK.sub; vertical-alignment: center; accessible-role: none; }
+                }
+            }
+        }
+        // .kb-bar
+        Rectangle {
+            background: #fff;
+            Rectangle { y: parent.height - 1px; height: 1px; background: DK.line; }
+            HorizontalLayout {
+                padding-left: 8px; padding-right: 8px; padding-top: 6px; padding-bottom: 6px;
+                spacing: 4px;
+                if DeskStore.driving: IBtn { icon: "back"; label: @tr("Back"); clicked => { DeskStore.nav("back"); } }
+                if DeskStore.driving: IBtn { icon: "arrow"; label: @tr("Forward"); clicked => { DeskStore.nav("forward"); } }
+                if DeskStore.driving: IBtn { icon: "newchat"; label: @tr("Reload"); clicked => { DeskStore.nav("reload"); } }
+                if DeskStore.driving: IBtn { icon: "home"; label: @tr("Home"); clicked => { DeskStore.nav("home"); } }
+                // .kb-url
+                Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: 140px;
+                    height: 30px;
+                    border-radius: 15px;
+                    background: #f3e8f3;
+                    HorizontalLayout {
+                        padding-left: 10px; padding-right: 10px; spacing: 6px;
+                        VerticalLayout { alignment: center; Icon { name: "lock"; size: 13px; tint: DK.sub; } }
+                        if !DeskStore.driving: Text { horizontal-stretch: 1; text: DeskStore.address; font-family: Theme.sans; font-size: 13px; font-weight: 700; color: DK.ink; overflow: elide; vertical-alignment: center; accessible-role: text; }
+                        if DeskStore.driving: Rectangle {
+                            horizontal-stretch: 1;
+                            url := TextInput {
+                                width: parent.width; height: parent.height;
+                                single-line: true;
+                                text: DeskStore.address;
+                                vertical-alignment: center;
+                                font-family: Theme.sans; font-size: 13px; font-weight: 700; color: DK.ink;
+                                selection-background-color: DK.lilac;
+                                accessible-label: @tr("Address");
+                                accessible-placeholder-text: @tr("Search or type an address");
+                                accepted => { DeskStore.go(self.text); }
+                                changed has-focus => { if (!self.has-focus) { self.text = DeskStore.address; } }
+                            }
+                            if url.text == "" && !url.has-focus: Text { text: @tr("Search or type an address"); font-family: Theme.sans; font-size: 13px; color: DK.sub; vertical-alignment: center; height: parent.height; accessible-role: none; }
+                        }
+                    }
+                }
+                // .kb-chip
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 22px; width: chip.preferred-width + 16px;
+                        border-radius: 10px; background: #dff5e7;
+                        accessible-role: text; accessible-label: DeskStore.mode-words;
+                        chip := HorizontalLayout { x: 8px; spacing: 3px; VerticalLayout { alignment: center; Icon { name: "shield"; size: 12px; tint: #1e7a45; } } Text { text: DeskStore.mode-words == "Safe list" ? @tr("Safe list") : @tr("Filtered"); font-family: Theme.sans; font-size: 11px; font-weight: 800; color: #1e7a45; vertical-alignment: center; accessible-role: none; } }
+                    }
+                }
+                VerticalLayout { alignment: center; KSelect { label: @tr("Picture quality"); options: [@tr("Auto"), @tr("Sharp"), @tr("Data saver")]; index: DeskStore.quality; picked(i) => { DeskStore.set-quality(i); } } }
+                // .kb-drive
+                if DeskStore.drive-words != "": VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 30px; width: drv.preferred-width + 24px;
+                        border-radius: 15px;
+                        background: DeskStore.driving ? @linear-gradient(135deg, #d9a3e0 0%, #f59646 100%) : DK.ink;
+                        accessible-role: button; accessible-label: DeskStore.drive-words;
+                        accessible-action-default => { DeskStore.drive(); }
+                        drv := HorizontalLayout { x: 12px; spacing: 5px; VerticalLayout { alignment: center; Icon { name: "joystick"; size: 15px; tint: DeskStore.driving ? #2a170c : #fff; } } Text { text: DeskStore.drive-words; font-family: Theme.sans; font-size: 12px; font-weight: 800; color: DeskStore.driving ? #2a170c : #fff; vertical-alignment: center; accessible-role: none; } }
+                        TouchArea { mouse-cursor: pointer; clicked => { dfs.focus(); DeskStore.drive(); } }
+                        dfs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { DeskStore.drive(); return accept; } reject } }
+                        Rectangle { border-radius: 15px; border-width: dfs.has-focus ? 2px : 0px; border-color: DK.accent; }
+                    }
+                }
+            }
+        }
+        // .kb-stage: the page, always 16:9, as big as fits
+        stage := Rectangle {
+            vertical-stretch: 1;
+            background: #1d1428;
+            clip: true;
+            property <length> sw: min(self.width, self.height * 16 / 9);
+            property <length> sh: sw * 9 / 16;
+            screen := Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: stage.sw; height: stage.sh;
+                if DeskStore.has-picture && !DeskStore.asleep: Rectangle { background: #fff; }
+                if DeskStore.has-picture && !DeskStore.asleep: Image {
+                    width: parent.width; height: parent.height;
+                    source: DeskStore.picture;
+                    image-fit: fill;
+                    accessible-role: image;
+                    accessible-label: DeskStore.driving ? @tr("The page. Click to use it; type to type into it.") : @tr("What {}'s browser shows", root.n);
+                }
+                if DeskStore.cursor-show && DeskStore.has-picture && !DeskStore.asleep: Pointer {
+                    x: parent.width * DeskStore.cursor-x - 4px;
+                    y: parent.height * DeskStore.cursor-y - 3px;
+                    fill-color: DeskStore.cursor-pip ? #D9A3E0 : #fff;
+                    animate x, y { duration: Theme.reduce-motion || !DeskStore.cursor-pip ? 0ms : 300ms; easing: ease-out; }
+                }
+                if DeskStore.cursor-show && DeskStore.cursor-pip && DeskStore.has-picture && !DeskStore.asleep: Rectangle {
+                    x: parent.width * DeskStore.cursor-x + 8px;
+                    y: parent.height * DeskStore.cursor-y + 15px;
+                    width: tag.preferred-width + 12px; height: 17px;
+                    border-radius: 6px; background: #d9a3e0;
+                    animate x, y { duration: Theme.reduce-motion ? 0ms : 300ms; easing: ease-out; }
+                    tag := Text { text: root.n; font-family: Theme.sans; font-size: 11px; font-weight: 800; color: #2a1d3a; accessible-role: none; }
+                }
+                if DeskStore.driving && DeskStore.mine-show: Pointer {
+                    x: parent.width * DeskStore.mine-x - 4px;
+                    y: parent.height * DeskStore.mine-y - 3px;
+                }
+                if DeskStore.driving: TouchArea {
+                    mouse-cursor: none;
+                    pointer-event(e) => {
+                        keys.focus();
+                        if (e.kind == PointerEventKind.down) {
+                            DeskStore.pointer("down", self.mouse-x / self.width, self.mouse-y / self.height, e.button == PointerEventButton.right ? 2 : e.button == PointerEventButton.middle ? 1 : 0);
+                        } else if (e.kind == PointerEventKind.up) {
+                            DeskStore.pointer("up", self.mouse-x / self.width, self.mouse-y / self.height, e.button == PointerEventButton.right ? 2 : e.button == PointerEventButton.middle ? 1 : 0);
+                        }
+                    }
+                    moved => { DeskStore.pointer("move", self.mouse-x / self.width, self.mouse-y / self.height, 0); }
+                    changed has-hover => { if (!self.has-hover) { DeskStore.pointer("leave", 0, 0, 0); } }
+                    scroll-event(e) => { DeskStore.wheel(self.mouse-x / self.width, self.mouse-y / self.height, e.delta-x, e.delta-y); accept }
+                }
+            }
+            keys := FocusScope {
+                enabled: DeskStore.driving;
+                key-pressed(e) => {
+                    if (DeskStore.key(e.text, e.modifiers.shift, e.modifiers.control || e.modifiers.meta || e.modifiers.alt)) { return accept; }
+                    reject
+                }
+            }
+            if DeskStore.driving: Rectangle { border-width: 2px; border-color: #d9a3e0; }
+            if DeskStore.note-bold != "" || DeskStore.note-text != "": VerticalLayout {
+                alignment: center; spacing: 4px;
+                padding: 20px;
+                accessible-role: text;
+                accessible-label: DeskStore.note-bold + " " + DeskStore.note-text;
+                accessible-live-region: polite;
+                if DeskStore.note-bold != "": Text { text: DeskStore.note-bold; font-family: Theme.serif; font-size: 17px; font-weight: 600; color: #fff; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
+                Text { text: DeskStore.note-text; font-family: Theme.sans; font-size: 14px; color: #ffffffd9; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
+            }
+            // .kb-flag
+            if DeskStore.flag-text != "": Rectangle {
+                x: 12px; width: parent.width - 24px;
+                y: parent.height - self.height - 12px;
+                height: fl.preferred-height + 18px;
+                border-radius: 10px; background: #fff8fcf7;
+                drop-shadow-blur: 20px; drop-shadow-color: #0000004d;
+                accessible-role: text; accessible-label: DeskStore.flag-text; accessible-live-region: polite;
+                fl := HorizontalLayout { x: 12px; width: parent.width - 24px; spacing: 8px; VerticalLayout { alignment: center; Icon { name: DeskStore.flag-icon; size: 16px; tint: DK.ink; } } Text { horizontal-stretch: 1; text: DeskStore.flag-text; font-family: Theme.sans; font-size: 13px; font-weight: 700; color: DK.ink; wrap: word-wrap; vertical-alignment: center; accessible-role: none; } }
+            }
+            if DeskStore.error != "": Rectangle {
+                x: 12px; width: parent.width - 24px; y: 12px;
+                height: er.preferred-height + 18px;
+                border-radius: 10px; background: #fff8fcf7;
+                drop-shadow-blur: 20px; drop-shadow-color: #0000004d;
+                accessible-role: text; accessible-label: DeskStore.error; accessible-live-region: assertive;
+                er := HorizontalLayout { x: 12px; width: parent.width - 24px; spacing: 8px; VerticalLayout { alignment: center; Icon { name: "warn"; size: 16px; tint: DK.danger; } } Text { horizontal-stretch: 1; text: DeskStore.error; font-family: Theme.sans; font-size: 13px; font-weight: 700; color: DK.danger; wrap: word-wrap; vertical-alignment: center; accessible-role: none; } }
+            }
+        }
+        // .kb-foot
+        Rectangle {
+            background: #fff;
+            Rectangle { y: 0; height: 1px; background: DK.line; }
+            HorizontalLayout {
+                padding-left: 10px; padding-right: 10px; padding-top: 6px; padding-bottom: 6px;
+                Text {
+                    text: DeskStore.foot-bold + DeskStore.foot-text;
+                    font-family: Theme.sans; font-size: 12px; color: DK.sub; wrap: word-wrap;
+                    accessible-live-region: polite;
+                }
+            }
+        }
+    }
+}
+
+// ── Files (apps.tsx's FilesApp) ──────────────────────────────────────────────────────────────
+
+component FileTile inherits Rectangle {
+    in property <string> id;
+    in property <string> title;
+    in property <string> icon;
+    in property <bool> fav;
+    in property <string> meta;
+    in property <bool> list;
+    property <bool> on: DeskStore.sel == id;
+    property <bool> renaming: DeskStore.renaming == id;
+    border-radius: 9px;
+    background: on || fs.has-focus ? DK.tb-on : ta.has-hover ? DK.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: title;
+    accessible-item-selected: on;
+    accessible-action-default => { DeskStore.open-item(id); }
+    ta := TouchArea {
+        clicked => { fs.focus(); DeskStore.sel = root.id; DeskStore.sel-fav = root.fav; }
+        double-clicked => { DeskStore.open-item(root.id); }
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (root.renaming) { return reject; }
+            if (e.text == Key.Return) { DeskStore.open-item(root.id); return accept; }
+            if (e.text == Key.F2 && DeskStore.can-edit) { DeskStore.renaming = root.id; return accept; }
+            if ((e.text == Key.Delete || e.text == Key.Backspace) && DeskStore.can-edit) { DeskStore.bin(root.id); return accept; }
+            reject
+        }
+        changed has-focus => { if (self.has-focus) { DeskStore.sel = root.id; DeskStore.sel-fav = root.fav; } }
+    }
+    if !root.list: VerticalLayout {
+        padding-top: 8px; padding-bottom: 8px; padding-left: 4px; padding-right: 4px;
+        spacing: 4px;
+        alignment: start;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 36px; height: 36px;
+                Text { text: root.icon; font-size: 30px; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                if root.fav: Icon { name: "star"; size: 11px; tint: DK.ember; x: parent.width - 6px; y: -4px; }
+            }
+        }
+        if root.renaming: Rectangle {
+            height: 22px; border-radius: 5px; border-width: 1px; border-color: DK.accent; background: #fff;
+            rn := TextInput {
+                x: 4px; width: parent.width - 8px; height: parent.height;
+                single-line: true; text: root.title; vertical-alignment: center;
+                font-family: Theme.sans; font-size: 12px; font-weight: 700; color: DK.ink;
+                accessible-label: @tr("New name");
+                init => { self.focus(); self.select-all(); }
+                accepted => { DeskStore.rename(root.id, self.text); }
+                key-pressed(e) => { if (e.text == Key.Escape) { DeskStore.renaming = ""; return accept; } reject }
+                changed has-focus => { if (!self.has-focus && DeskStore.renaming == root.id) { DeskStore.rename(root.id, self.text); } }
+            }
+        }
+        if !root.renaming: Text { text: root.title; font-family: Theme.sans; font-size: 12px; font-weight: 700; color: DK.ink; horizontal-alignment: center; wrap: word-wrap; overflow: elide; max-height: 32px; accessible-role: none; }
+    }
+    if root.list: HorizontalLayout {
+        padding-left: 8px; padding-right: 8px; spacing: 10px;
+        Rectangle {
+            width: 24px;
+            Text { text: root.icon; font-size: 20px; vertical-alignment: center; accessible-role: none; }
+            if root.fav: Icon { name: "star"; size: 11px; tint: DK.ember; x: parent.width - 6px; y: 2px; }
+        }
+        if root.renaming: Rectangle {
+            horizontal-stretch: 1; height: 22px; y: (parent.height - 22px) / 2;
+            border-radius: 5px; border-width: 1px; border-color: DK.accent; background: #fff;
+            TextInput {
+                x: 4px; width: parent.width - 8px; height: parent.height;
+                single-line: true; text: root.title; vertical-alignment: center;
+                font-family: Theme.sans; font-size: 13px; font-weight: 700; color: DK.ink;
+                accessible-label: @tr("New name");
+                init => { self.focus(); self.select-all(); }
+                accepted => { DeskStore.rename(root.id, self.text); }
+                key-pressed(e) => { if (e.text == Key.Escape) { DeskStore.renaming = ""; return accept; } reject }
+                changed has-focus => { if (!self.has-focus && DeskStore.renaming == root.id) { DeskStore.rename(root.id, self.text); } }
+            }
+        }
+        if !root.renaming: Text { horizontal-stretch: 1; text: root.title; font-family: Theme.sans; font-size: 13px; font-weight: 700; color: DK.ink; overflow: elide; vertical-alignment: center; accessible-role: none; }
+        Text { max-width: parent.width * 0.45; text: root.meta; font-family: Theme.sans; font-size: 11.5px; color: DK.sub; overflow: elide; vertical-alignment: center; accessible-role: none; }
+    }
+}
+
+export component FilesApp inherits Rectangle {
+    property <[string]> folders: [@tr("Everything"), @tr("Favourites"), @tr("Stories"), @tr("Revision"), @tr("Art & OCs"), @tr("Games & things")];
+    HorizontalLayout {
+        // .kf-side
+        Rectangle {
+            width: 140px;
+            background: #f7eef7;
+            Rectangle { x: parent.width - 1px; width: 1px; background: DK.line; }
+            VerticalLayout {
+                padding: 8px; spacing: 2px; alignment: start;
+                accessible-role: list; accessible-label: @tr("Folders");
+                for f[i] in root.folders: Rectangle {
+                    height: 25px; border-radius: 7px;
+                    background: DeskStore.folder == i ? DK.tb-on : fta.has-hover ? DK.hover : transparent;
+                    accessible-role: button; accessible-label: f; accessible-checkable: true; accessible-checked: DeskStore.folder == i;
+                    accessible-action-default => { DeskStore.pick-folder(i); }
+                    Text { x: 9px; text: f; font-family: Theme.sans; font-size: 13px; font-weight: 700; color: DK.ink; vertical-alignment: center; height: parent.height; accessible-role: none; }
+                    fta := TouchArea { mouse-cursor: pointer; clicked => { ffs.focus(); DeskStore.pick-folder(i); } }
+                    ffs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { DeskStore.pick-folder(i); return accept; } reject } }
+                    Rectangle { border-radius: 7px; border-width: ffs.has-focus ? 2px : 0px; border-color: DK.accent; }
+                }
+            }
+        }
+        // .kf-main
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Rectangle {
+                Rectangle { y: parent.height - 1px; height: 1px; background: DK.line; }
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 8px; padding-top: 6px; padding-bottom: 6px; spacing: 4px;
+                    Text { text: @tr("Desk / {}", root.folders[DeskStore.folder]); font-family: Theme.sans; font-size: 12px; font-weight: 800; color: DK.sub; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    if DeskStore.sel != "": KfBtn { text: @tr("Open"); clicked => { DeskStore.open-item(DeskStore.sel); } }
+                    if DeskStore.sel != "" && DeskStore.can-edit: KfBtn { text: @tr("Rename"); clicked => { DeskStore.renaming = DeskStore.sel; } }
+                    if DeskStore.sel != "" && DeskStore.can-edit: KfBtn { text: DeskStore.sel-fav ? @tr("Unfavourite") : @tr("Favourite"); clicked => { DeskStore.fav(DeskStore.sel); } }
+                    if DeskStore.sel != "" && DeskStore.can-edit: KfBtn { text: @tr("Bin"); label: @tr("Move to the bin"); icon: "trash"; danger: true; clicked => { DeskStore.bin(DeskStore.sel); } }
+                    KfBtn { text: DeskStore.list-view ? @tr("Icons") : @tr("List"); label: DeskStore.list-view ? @tr("Show as icons") : @tr("Show as a list"); clicked => { DeskStore.list-view = !DeskStore.list-view; } }
+                }
+            }
+            if DeskStore.files-msg != "": Rectangle {
+                HorizontalLayout { padding-left: 8px; padding-right: 8px; padding-top: 6px; padding-bottom: 6px;
+                    Rectangle { border-radius: 8px; background: #ffe7b8; height: m.preferred-height + 12px;
+                        m := Text { x: 10px; width: parent.width - 20px; text: DeskStore.files-msg; font-family: Theme.sans; font-size: 12px; font-weight: 700; color: #8a5a12; wrap: word-wrap; accessible-live-region: polite; }
+                    }
+                }
+            }
+            if DeskStore.loaded && !DeskStore.reachable: Text { text: @tr("The desk isn’t reachable right now."); font-family: Theme.sans; font-size: 13px; color: DK.sub; horizontal-alignment: center; height: 56px; vertical-alignment: center; }
+            if DeskStore.loaded && DeskStore.reachable && DeskStore.files.length == 0: Text { text: @tr("Nothing here yet."); font-family: Theme.sans; font-size: 13px; color: DK.sub; horizontal-alignment: center; height: 56px; vertical-alignment: center; }
+            files := Flickable {
+                vertical-stretch: 1;
+                property <int> cols: max(1, floor((self.width - 20px) / 102px));
+                property <length> cell: (self.width - 20px - (cols - 1) * 6px) / cols;
+                content-height: DeskStore.list-view ? DeskStore.files.length * 34px + 12px : ceil(DeskStore.files.length / cols) * 94px + 20px;
+                accessible-role: list; accessible-label: @tr("Files");
+                TouchArea { clicked => { DeskStore.sel = ""; } }
+                for f[i] in DeskStore.files: FileTile {
+                    x: DeskStore.list-view ? 6px : 10px + mod(i, files.cols) * (files.cell + 6px);
+                    y: DeskStore.list-view ? 6px + i * 34px : 10px + floor(i / files.cols) * 94px;
+                    width: DeskStore.list-view ? files.width - 12px : files.cell;
+                    height: DeskStore.list-view ? 32px : 88px;
+                    id: f.id; title: f.title; icon: f.icon; fav: f.fav; meta: f.meta; list: DeskStore.list-view;
+                }
+            }
+            Rectangle {
+                Rectangle { y: 0; height: 1px; background: DK.line; }
+                HorizontalLayout { padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px; Text { text: DeskStore.files-status; font-family: Theme.sans; font-size: 11px; color: DK.sub; } }
+            }
+        }
+    }
+}
+
+// ── One thing Pip made (apps.tsx's ItemApp) ──────────────────────────────────────────────────
+
+export component ItemApp inherits Rectangle {
+    in property <DeskWin> w;
+    property <string> ask;
+    VerticalLayout {
+        if root.w.versions.length > 1: Rectangle {
+            Rectangle { y: parent.height - 1px; height: 1px; background: DK.line; }
+            HorizontalLayout {
+                padding-left: 8px; padding-right: 8px; padding-top: 6px; padding-bottom: 6px; spacing: 6px; alignment: start;
+                KSelect { label: @tr("Version"); options: root.w.versions; index: root.w.version-index; picked(i) => { DeskStore.item-version(root.w.id, i); } }
+                KfBtn { text: @tr("Newest"); clicked => { DeskStore.item-newest(root.w.id); } }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if root.w.format == "" && root.w.msg == "": Text { text: @tr("Opening…"); font-family: Theme.sans; font-size: 13px; color: DK.sub; horizontal-alignment: center; vertical-alignment: center; }
+            if root.w.format == "md": Flickable {
+                content-height: md.preferred-height + 28px;
+                md := MarkdownView { x: 18px; y: 14px; width: parent.width - 36px; rows: root.w.md; ink: DK.ink; }
+            }
+            if root.w.format == "json": Flickable {
+                content-height: js.preferred-height + 28px;
+                js := Text { x: 18px; y: 14px; width: parent.width - 36px; text: root.w.text; font-family: "Menlo"; font-size: 13px; color: DK.ink; wrap: word-wrap; }
+            }
+            if root.w.format == "svg": Rectangle {
+                background: #fff;
+                Image { x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px; source: root.w.svg; image-fit: contain; accessible-role: image; accessible-label: root.w.title; }
+            }
+            if root.w.format == "items": ItemBlocks { blocks: root.w.blocks; title: root.w.title; act(a) => { DeskStore.item-act(root.w.id, a); } }
+            // HTML items from before (pages with scripts) never run here, not even in a web view
+            // (docs/desk-items.md): a card, the page's readable text, and the web or a remake.
+            if root.w.format == "html": Flickable {
+                content-height: legacy.preferred-height + 24px;
+                legacy := VerticalLayout {
+                    x: 24px; y: 12px; width: parent.width - 48px;
+                    spacing: 10px; padding-top: 12px;
+                    Text { text: root.w.glyph; font-size: 40px; horizontal-alignment: center; accessible-role: none; }
+                    Text { text: root.w.title; font-family: Theme.serif; font-size: 18px; font-weight: 600; color: DK.ink; horizontal-alignment: center; wrap: word-wrap; }
+                    if root.w.kind-label != "": Text { text: root.w.kind-label; font-family: Theme.sans; font-size: 12px; font-weight: 800; color: DK.accent; horizontal-alignment: center; }
+                    Text { text: @tr("This one opens in Kith on the web."); font-family: Theme.sans; font-size: 13px; font-weight: 700; color: DK.sub; horizontal-alignment: center; wrap: word-wrap; }
+                    HorizontalLayout {
+                        alignment: center; spacing: 8px;
+                        KfBtn { text: @tr("Open on the web"); icon: "globe"; clicked => { DeskStore.item-web(root.w.id); } }
+                        if root.w.remake && DeskStore.can-edit: KfBtn { text: @tr("Remake for this app"); icon: "sparkle"; clicked => { DeskStore.item-remake(root.w.id); } }
+                    }
+                    if root.w.remake && DeskStore.can-edit: Text { text: @tr("Remaking uses some of the desk’s energy, and the old one stays."); font-family: Theme.sans; font-size: 11px; color: DK.sub; horizontal-alignment: center; wrap: word-wrap; }
+                    if root.w.text != "": Rectangle {
+                        border-radius: 10px; border-width: 1px; border-color: DK.line; background: #fff;
+                        height: ex.preferred-height + 24px;
+                        ex := Text { x: 12px; y: 12px; width: parent.width - 24px; text: root.w.text; font-family: Theme.sans; font-size: 13px; color: DK.ink; wrap: word-wrap; accessible-label: @tr("What it says"); }
+                    }
+                }
+            }
+        }
+        if DeskStore.can-edit: Rectangle {
+            Rectangle { y: 0; height: 1px; background: DK.line; }
+            HorizontalLayout {
+                padding: 8px; spacing: 6px;
+                Rectangle {
+                    horizontal-stretch: 1; height: 32px; border-radius: 16px;
+                    border-width: 1px; border-color: inp.has-focus ? DK.accent : DK.line; background: #fff;
+                    inp := TextInput {
+                        x: 12px; width: parent.width - 24px; height: parent.height;
+                        single-line: true; vertical-alignment: center;
+                        text <=> root.ask;
+                        font-family: Theme.sans; font-size: 13px; font-weight: 600; color: DK.ink;
+                        accessible-label: @tr("Ask for a change");
+                        accessible-placeholder-text: @tr("Ask for a change, e.g. “make it harder”");
+                        accepted => { if (root.ask != "") { DeskStore.item-ask(root.w.id, root.ask); root.ask = ""; } }
+                    }
+                    if root.ask == "" && !inp.has-focus: Text { x: 12px; text: @tr("Ask for a change, e.g. “make it harder”"); font-family: Theme.sans; font-size: 13px; color: DK.sub; vertical-alignment: center; height: parent.height; accessible-role: none; }
+                }
+                VerticalLayout { alignment: center; KfBtn { text: @tr("Ask"); enabled: root.ask != ""; clicked => { DeskStore.item-ask(root.w.id, root.ask); root.ask = ""; } } }
+            }
+        }
+        if root.w.msg != "": Rectangle {
+            HorizontalLayout { padding-left: 8px; padding-right: 8px; padding-bottom: 6px;
+                Rectangle { border-radius: 8px; background: #ffe7b8; height: im.preferred-height + 12px;
+                    im := Text { x: 10px; width: parent.width - 20px; text: root.w.msg; font-family: Theme.sans; font-size: 12px; font-weight: 700; color: #8a5a12; wrap: word-wrap; accessible-live-region: polite; }
+                }
+            }
+        }
+    }
+}
+
+// ── To-do and journal (apps.tsx's TodoApp and JournalApp) ─────────────────────────────────────
+
+export component TodoApp inherits Flickable {
+    content-height: col.preferred-height;
+    col := VerticalLayout {
+        width: root.width;
+        padding-left: 14px; padding-right: 14px; padding-top: 12px; padding-bottom: 12px;
+        spacing: 6px; alignment: start;
+        Text { text: @tr("{}’s to-do", DeskStore.name); font-family: Theme.hand; font-size: 25.6px; color: DK.ink; }
+        Text { text: @tr("You asked for these · {} works on them in its own time", DeskStore.name); font-family: Theme.sans; font-size: 12px; font-weight: 700; color: DK.sub; wrap: word-wrap; }
+        if DeskStore.todo.length == 0: Text { text: @tr("Nothing yet."); font-family: Theme.sans; font-size: 12px; font-weight: 700; color: DK.sub; }
+        for j in DeskStore.todo: Rectangle {
+            // a dashed line on top (#e8c98a)
+            Rectangle { y: 0; height: 1px; background: #e8c98a; }
+            HorizontalLayout {
+                padding-top: 6px; padding-bottom: 6px; spacing: 8px;
+                VerticalLayout { alignment: center; Icon { name: j.icon; size: 14px; tint: DK.ink; } }
+                Text {
+                    horizontal-stretch: 1;
+                    text: j.title + (j.sub != "" ? " · " + j.sub : "");
+                    font-family: Theme.sans; font-size: 13.5px; color: DK.ink; wrap: word-wrap;
+                    opacity: j.status == "done" ? 0.6 : 1;
+                }
+                if j.status == "working": VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 70px; height: 6px; border-radius: 3px; background: #eedcec; clip: true;
+                        accessible-role: progress-indicator; accessible-value: round(j.progress) + "%";
+                        Rectangle { x: 0; width: parent.width * max(5, j.progress) / 100; background: @linear-gradient(90deg, #d9a3e0 0%, #f59646 100%); }
+                    }
+                }
+            }
+            if j.status == "done": Rectangle { x: 22px; width: parent.width - 22px; height: 1px; background: DK.ink.with-alpha(0.6); y: parent.height / 2; }
+        }
+        Text { text: @tr("Today on the desk"); font-family: Theme.hand; font-size: 20.8px; color: DK.ink; }
+        if DeskStore.activity.length == 0: Text { text: @tr("Quiet so far."); font-family: Theme.sans; font-size: 12px; font-weight: 700; color: DK.sub; }
+        for a in DeskStore.activity: HorizontalLayout {
+            spacing: 8px;
+            Text { text: a.icon; font-size: 12.5px; }
+            Text { horizontal-stretch: 1; text: a.text; font-family: Theme.sans; font-size: 12.5px; color: DK.ink; wrap: word-wrap; }
+            Text { text: a.time; font-family: Theme.sans; font-size: 11px; color: DK.sub; }
+        }
+    }
+}
+
+export component JournalApp inherits Flickable {
+    content-height: col.preferred-height;
+    col := VerticalLayout {
+        width: root.width;
+        padding-left: 14px; padding-right: 14px; padding-top: 12px; padding-bottom: 12px;
+        spacing: 6px; alignment: start;
+        Text { text: @tr("{}’s own notes, so it remembers what matters. You can read every page, and {} can too.", DeskStore.name, DeskStore.parent-label); font-family: Theme.sans; font-size: 12px; font-weight: 700; color: DK.sub; wrap: word-wrap; }
+        for j in DeskStore.journal: VerticalLayout {
+            padding-top: 8px; padding-bottom: 8px; spacing: 2px;
+            Rectangle { height: 1px; background: DK.line; }
+            Text { text: j.day; font-family: Theme.sans; font-size: 13px; font-weight: 800; color: DK.ink; }
+            Text { text: "“" + j.text + "”"; font-family: Theme.hand; font-size: 20px; color: DK.ink; wrap: word-wrap; }
+        }
+        if DeskStore.loaded && DeskStore.journal.length == 0: Text { text: @tr("No pages yet."); font-family: Theme.sans; font-size: 12px; font-weight: 700; color: DK.sub; }
+    }
+}
+
+export component AboutApp inherits Rectangle {
+    VerticalLayout {
+        padding-left: 14px; padding-right: 14px; padding-top: 12px; padding-bottom: 12px; alignment: start;
+        Text { text: @tr("{}’s desk is a locked-down container on the home server. Its browser reads the web through a block list, every page is logged, and it can’t sign in, download or touch the rest of the house.", DeskStore.name); font-family: Theme.sans; font-size: 12px; font-weight: 700; color: DK.sub; wrap: word-wrap; }
+    }
+}

@@ -1,4 +1,4 @@
-// Signing in from the native apps (apps/desktop: react-native-macos; apps/mobile: Expo). They have
+// Signing in from the native apps (desktop/: the Rust + Slint desktop app, docs/desktop.md). They have
 // no web view, so no cookie jar shared with the browser where the person signs in. They use the
 // same handoff and "Finish signing in?" confirm step as the installed web apps (auth.ts), with two
 // differences:
@@ -12,7 +12,7 @@
 //     ordinary session row: the same lifetime (30 days child, 7 parent), still checked against the
 //     configured people on every request, ended by "Sign out everywhere" and by /auth/logout.
 //
-// The sign-in sheet (ASWebAuthenticationSession / a Custom Tab) finishes on the app's own scheme,
+// The sign-in page (in the system browser) finishes on the app's own scheme,
 // kith://signin?result=… (kith-parent:// for Kith Parent). The server picks the scheme from the
 // app hint; it never takes a redirect address from the client, so this can't be made into an open
 // redirect. Nothing secret is in that address, so another app claiming the scheme learns nothing.

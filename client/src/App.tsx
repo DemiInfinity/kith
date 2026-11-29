@@ -258,6 +258,8 @@ function ChildApp({ me: initialMe }: { me: Me }) {
   const lastPath = useRef("/");
   useEffect(() => {
     if (path === "/desk" || path.startsWith("/pip")) {
+      const item = new URLSearchParams(location.search).get("item");
+      if (item) try { sessionStorage.setItem("kith-desk-item", item); } catch { /* fine */ }
       const t = path.split("/")[2] ?? "desk";
       setProfileTab(t === "scheduled" ? "scheduled" : ["who", "soul", "personality", "memory"].includes(t) ? "who" : "desk");
       setProfileOpen(true);

@@ -88,5 +88,6 @@
 
 ## Making the Mac app
 
-See [macos.md](macos.md). The client is a plain static build talking to the server over same-origin `/api`, or to
+See [macos.md](macos.md) for today's Tauri app, and [desktop.md](desktop.md) for the native Rust + Slint app that
+replaces it (no web view; it talks to the same API with a bearer session). The client is a plain static build talking to the server over same-origin `/api`, or to
 `VITE_KITH_API` when it's wrapped.

@@ -1,0 +1,71 @@
+// The top bar over every section on a computer (the web's header.topbar.deskbar): a 58px bar,
+// side chats on the left (in chat, when they're tucked away), the call button on the right, and
+// Pip's picture hanging over the bar's bottom edge in the middle with its name and what it's
+// doing. Tapping Pip opens its profile in the panel on the right (screens/profile-panel.slint).
+
+import { Theme } from "../theme.slint";
+import { ShellStore } from "../shell-store.slint";
+import { PipOrb } from "../components/pip-orb.slint";
+import { RoundIcon } from "../components/kit.slint";
+import { ChatStore } from "chat.slint";
+
+/// The bar itself; put it above the section, then `TopBarWho` over both.
+export component TopBar inherits Rectangle {
+    height: 58px;
+    background: Theme.card-2;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+    if ShellStore.section == "chat" && !ChatStore.show-threads: RoundIcon {
+        x: 14px; y: 10px;
+        icon: "sidechats";
+        label: @tr("Show side chats");
+        on: ChatStore.thread != 1;
+        clicked => { ChatStore.show-threads = true; ChatStore.dock-changed(true); ChatStore.refresh-threads(); }
+    }
+    RoundIcon {
+        x: parent.width - self.width - 14px; y: 10px;
+        icon: "call";
+        call: true;
+        icon-size: 21px;
+        label: @tr("Call {}", ShellStore.pip-name);
+        clicked => { ShellStore.navigate("talk"); }
+    }
+}
+
+/// Pip's picture, name and what it's doing, hanging under the bar's middle.
+export component TopBarWho inherits Rectangle {
+    property <bool> gone: ShellStore.profile-open;
+    width: max(pic.width, label.width);
+    height: pic.height + 2px + label.height;
+    opacity: gone ? 0 : 1;
+    animate opacity { duration: Theme.reduce-motion ? 0ms : 350ms; }
+    accessible-role: button;
+    accessible-label: @tr("Open {}’s profile. {} is {}.", ShellStore.pip-name, ShellStore.pip-name, ShellStore.doing);
+    accessible-action-default => { ShellStore.open-profile("desk"); }
+    pic := PipOrb {
+        x: (parent.width - self.width) / 2;
+        y: 0;
+        size: 64px;
+        variant: "side";
+        look: ShellStore.look;
+        mood: ShellStore.mood;
+        laptop: ShellStore.working;
+    }
+    label := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: pic.height - 1px;
+        width: min(lay.preferred-width, 360px);
+        height: lay.preferred-height;
+        border-radius: 14px;
+        background: #241820d1;
+        border-width: 1.5px;
+        border-color: Theme.lilac;
+        lay := VerticalLayout {
+            padding-left: 12px; padding-right: 12px; padding-top: 3px; padding-bottom: 4px;
+            spacing: 0px;
+            Text { text: ShellStore.pip-name; font-family: Theme.serif; font-size: 18px; font-weight: 600; color: #ffffff; horizontal-alignment: center; accessible-role: none; }
+            Text { text: ShellStore.doing; font-family: Theme.sans; font-size: 12px; font-weight: 800; color: #ffffff; horizontal-alignment: center; overflow: elide; accessible-role: none; accessible-live-region: polite; }
+        }
+    }
+    TouchArea { enabled: !root.gone; mouse-cursor: pointer; clicked => { fs.focus(); ShellStore.open-profile("desk"); } }
+    fs := FocusScope { enabled: !root.gone; key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { ShellStore.open-profile("desk"); return accept; } reject } }
+}

@@ -1,0 +1,44 @@
+// A modal sheet over the window: dims what's behind, takes clicks, closes with Escape or its
+// close button. Put the content inside as children.
+
+import { Theme } from "../theme.slint";
+import { IconButton } from "button.slint";
+import { Heading } from "bits.slint";
+
+export component Sheet inherits Rectangle {
+    in property <string> title;
+    in property <length> sheet-width: 520px;
+    in property <bool> closable: true;
+    callback close;
+    background: #000000a8;
+    accessible-role: none;
+    // Clicks outside don't reach the window behind.
+    TouchArea { clicked => { if (root.closable) { root.close(); } } }
+    FocusScope {
+        key-pressed(e) => { if (e.text == Key.Escape && root.closable) { root.close(); return accept; } reject }
+        panel := Rectangle {
+            width: min(root.sheet-width, root.width - 48px);
+            height: min(layout.preferred-height, root.height - 48px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: Theme.card;
+            border-radius: Theme.radius-lg;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-blur: 30px;
+            drop-shadow-color: #00000080;
+            accessible-role: groupbox;
+            accessible-label: root.title;
+            TouchArea {} // swallow clicks on the panel itself
+            layout := VerticalLayout {
+                padding: 22px;
+                spacing: 14px;
+                HorizontalLayout {
+                    Heading { text: root.title; level: 2; vertical-alignment: center; }
+                    if root.closable: IconButton { glyph: "×"; label: @tr("Close"); clicked => { root.close(); } }
+                }
+                @children
+            }
+        }
+    }
+}

@@ -1,0 +1,117 @@
+// Buttons. Every one is reachable with Tab, shows a lilac focus ring, presses with Space or Return,
+// and has a screen-reader label (its text, or `label` for icon buttons).
+
+import { Theme } from "../theme.slint";
+import { Icon } from "icons.slint";
+
+export enum ButtonKind { primary, secondary, ghost, ember, danger }
+
+export component KButton inherits Rectangle {
+    in property <string> text;
+    /// For screen readers when the text alone isn't enough.
+    in property <string> label: text;
+    in property <ButtonKind> kind: ButtonKind.primary;
+    in property <bool> enabled: true;
+    in property <bool> small: false;
+    /// An icon from icons.slint before the words (the web's <IL>).
+    in property <string> icon;
+    /// The words' colour, when it isn't the kind's own (the web's ember "Grown-up?" ghost button).
+    in property <color> text-color: transparent;
+    out property <bool> has-focus: fs.has-focus;
+    callback clicked;
+
+    // The web's .btn: 48px tall (38 small), a pill, 20px either side (14 small), weight 900.
+    min-height: small ? 38px : 48px;
+    min-width: row.preferred-width + (small ? 28px : 40px);
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: kind == ButtonKind.primary ? (ta.pressed ? Theme.lilac.darker(0.15) : ta.has-hover ? Theme.lilac-soft : Theme.lilac)
+        : kind == ButtonKind.ember ? (ta.pressed ? Theme.ember.darker(0.15) : Theme.ember)
+        : kind == ButtonKind.danger ? (ta.pressed ? Theme.danger.darker(0.15) : Theme.danger)
+        : kind == ButtonKind.secondary ? (ta.has-hover ? Theme.card-hi : Theme.card)
+        : (ta.has-hover ? Theme.card : transparent);
+    border-width: kind == ButtonKind.secondary ? 1px : 0px;
+    border-color: Theme.line;
+    animate background { duration: Theme.quick; }
+
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (enabled) { root.clicked(); } }
+
+    property <color> fg: !enabled ? Theme.faint
+        : root.text-color != transparent ? root.text-color
+        : (kind == ButtonKind.primary ? Theme.ink : kind == ButtonKind.ember ? Theme.ember-ink : kind == ButtonKind.danger ? #fff4ec : Theme.text-2);
+    opacity: enabled ? 1 : 0.5;
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        if root.icon != "": VerticalLayout { alignment: center; Icon { name: root.icon; size: 15px; tint: root.fg; } }
+        txt := Text {
+            text: root.text;
+            font-family: Theme.sans;
+            font-size: small ? 14px : 16px;
+            font-weight: 900;
+            color: root.fg;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { fs.focus(); root.clicked(); }
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n" || e.text == Key.Return) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    // Focus ring
+    Rectangle {
+        x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px;
+        border-radius: self.height / 2;
+        border-width: fs.has-focus ? Theme.focus-width : 0px;
+        border-color: Theme.lilac;
+    }
+}
+
+/// A round button with an icon glyph (text), always with a label for screen readers.
+export component IconButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> on: false;
+    in property <bool> enabled: true;
+    in property <length> size: 38px;
+    callback clicked;
+    width: size; height: size;
+    border-radius: size / 2;
+    background: on ? Theme.card-hi : ta.has-hover ? Theme.card : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Text {
+        text: glyph;
+        font-size: size * 0.48;
+        color: enabled ? (on ? Theme.lilac-soft : Theme.text-2) : Theme.faint;
+        horizontal-alignment: center; vertical-alignment: center;
+        accessible-role: none;
+    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
+        border-radius: self.height / 2;
+        border-width: fs.has-focus ? Theme.focus-width : 0px;
+        border-color: Theme.lilac;
+    }
+}
