@@ -22,6 +22,7 @@ import { UpdateSheet, UpdateStore } from "screens/updates.slint";
 import { Sidebar } from "screens/sidebar.slint";
 import { TitleBarDrag } from "components/titlebar.slint";
 import { TopBar, TopBarWho } from "screens/topbar.slint";
+import { RemarkBubble, RemarkStore } from "screens/remark.slint";
 import { ProfilePanel, ProfileStore, ActivityRow, ComingRow, MemItem } from "screens/profile-panel.slint";
 import { MeetScreen, MeetStore, Pick } from "screens/meet.slint";
 import { LogoMark } from "components/pip-orb.slint";
@@ -49,6 +50,7 @@ import { ParentScreen, ParentStore } from "screens/parent.slint";
 
 export { Theme, ShellStore, NavItem, ProfileStore, ActivityRow, ComingRow, MemItem, MeetStore, Pick, ChangeItem, SharedRow, ToolRow, GFile, GLine, GPending, ConnCard, ConnPair, HelpItem, HelpTopic, SetupStore, SignInStore, ChatStore, ChatMessage, ThreadItem, HelpStore, HelplineItem, DeskPanelStore, DeskItemRow, JobRow, UpdateStore, MdRow, MdCell }
 // One store per feature area (screens/<area>.slint).
+export { RemarkStore }
 export { CallMiniWindow, MacVoicePick, TalkStore, StudyStore, LanguagesStore, CreateStore, StoriesStore, ArtStore, OcStore, MyPipStore, DeskStore, SettingsStore, PersonalityStore, MemoryStore, SharedStore, GoogleStore, NotificationsStore, ConnectorsStore, HelpCentreStore, ParentStore }
 
 component WrongApp inherits Rectangle {
@@ -145,6 +147,11 @@ component Main inherits Glow {
         Screens { vertical-stretch: 1; }
     }
     if root.bar && s != "my-pip": TopBarWho { x: (parent.width - self.width) / 2; y: 22px; }
+    // The companion's little comment, beside its picture (screens/remark.slint).
+    if root.bar && RemarkStore.text != "" && !ShellStore.profile-open: RemarkBubble {
+        x: RemarkStore.nopic ? (parent.width - self.width) / 2 : parent.width / 2 + 50px;
+        y: RemarkStore.nopic ? 8px : 30px;
+    }
 }
 
 

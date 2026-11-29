@@ -252,7 +252,7 @@ pub fn add_file(ui: &AppWindow, ctx: &Ctx, path: &Path) {
             move |c| {
                 let bytes = std::fs::read(&path).map_err(|_| kith_core::ApiError::new("Couldn't open that file.", 0, None))?;
                 let seen = |done: u64, total: u64| {
-                    sent.store(if total == 0 { 1000 } else { (done * 1000 / total) as u32 }, Ordering::Relaxed);
+                    sent.store((done * 1000).checked_div(total).unwrap_or(1000) as u32, Ordering::Relaxed);
                     !stop.load(Ordering::Relaxed)
                 };
                 api::chat::upload_watched(c, &bytes, &name, &seen)
