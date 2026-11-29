@@ -15,6 +15,7 @@ mod features;
 mod md;
 mod runtime;
 mod services;
+mod window_events;
 
 use kith_core::types::AppHint;
 use runtime::{Ctx, Session};
@@ -39,7 +40,11 @@ pub fn feed_app_id(app: AppHint) -> &'static str {
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = which_app();
+    // The title bar is part of the app on macOS (features/titlebar.rs).
+    #[cfg(target_os = "macos")]
+    slint::BackendSelector::new().backend_name("winit".into()).with_winit_window_attributes_hook(features::titlebar::window_attributes).select()?;
     let ui = AppWindow::new()?;
+    window_events::install(&ui);
     let services = Arc::new(services::Services::mac(bundle_id(app)));
     let ctx = Ctx { ui: ui.as_weak(), session: Arc::new(Session::default()), services, app };
 

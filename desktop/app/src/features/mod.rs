@@ -11,6 +11,7 @@ pub mod inbox;
 pub mod setup;
 pub mod shell;
 pub mod signin;
+pub mod titlebar;
 pub mod updates;
 
 pub mod art;
@@ -34,6 +35,7 @@ use crate::AppWindow;
 /// Connects every area's callbacks, once.
 pub fn wire(ui: &AppWindow, ctx: &Ctx) {
     shell::wire(ui, ctx);
+    titlebar::wire(ui, ctx);
     setup::wire(ui, ctx);
     signin::wire(ui, ctx);
     chat::wire(ui, ctx);

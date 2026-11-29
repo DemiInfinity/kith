@@ -20,6 +20,7 @@ import { HelpSheet, WorrySheet, HelpStore, HelplineItem } from "screens/help.sli
 import { DeskPanel, DeskPanelStore, DeskItemRow, JobRow } from "screens/desk-panel.slint";
 import { UpdateSheet, UpdateStore } from "screens/updates.slint";
 import { Sidebar } from "screens/sidebar.slint";
+import { TitleBarDrag } from "components/titlebar.slint";
 import { TopBar, TopBarWho } from "screens/topbar.slint";
 import { ProfilePanel, ProfileStore, ActivityRow, ComingRow, MemItem } from "screens/profile-panel.slint";
 import { MeetScreen, MeetStore, Pick } from "screens/meet.slint";
@@ -157,6 +158,9 @@ export component AppWindow inherits Window {
     default-font-family: Theme.sans;
     default-font-size: Theme.body;
     icon: @image-url("../icons/icon-256.png");
+
+    // The embedded title bar (macOS): the top strip drags the window wherever nothing else is.
+    TitleBarDrag { x: 0; y: 0; width: root.width; height: 58px; }
 
     if ShellStore.phase == "loading": Glow {
         accessible-role: text;

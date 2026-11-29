@@ -42,6 +42,12 @@ export global ShellStore {
     /// Pip's profile, in the panel on the right (desk, today, scheduled, who).
     in-out property <bool> profile-open: false;
     in-out property <string> profile-tab: "desk";
+    /// macOS: the room the traffic lights need at the top-left (0 in full screen, or off macOS).
+    in property <length> titlebar-inset;
+    /// The window is in full screen (the traffic lights are hidden with the menu bar).
+    in property <bool> fullscreen;
+    /// A press on the title bar area (Kith's top bar, the sidebar's top strip): drag, or double-click.
+    callback titlebar-pressed(length, length);
     callback navigate(string);
     callback sign-out();
     callback dismiss-toast();

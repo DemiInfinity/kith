@@ -337,6 +337,7 @@ pub fn enter(ui: &AppWindow, ctx: &Ctx, me: Me) {
     } else {
         set_phase(ui, "app");
     }
+    crate::features::titlebar::refresh(ui);
 
     stop_timers();
     crate::features::help::signed_in(ui, ctx, &me);

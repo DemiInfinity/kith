@@ -513,53 +513,8 @@ export component ChatScreen inherits Rectangle {
         main := Rectangle {
             horizontal-stretch: 1;
             col := VerticalLayout {
-                // The top bar: side chats (when the dock is closed), Pip, and Call.
-                Rectangle {
-                    height: 70px;
-                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line-soft; }
-                    HorizontalLayout {
-                        padding-left: 16px; padding-right: 16px;
-                        HorizontalLayout {
-                            horizontal-stretch: 1; alignment: start;
-                            if !ChatStore.show-threads: VerticalLayout {
-                                alignment: center;
-                                Rectangle {
-                                    width: 40px; height: 40px; border-radius: 20px;
-                                    background: Theme.card; border-width: 1px; border-color: Theme.line;
-                                    XButton { size: 40px; glyph: "🗨️"; glyph-size: 18px; ink: ChatStore.thread != 1 ? Theme.lilac : Theme.text-2; label: @tr("Show side chats"); clicked => { ChatStore.show-threads = true; ChatStore.dock-changed(true); } }
-                                }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Rectangle {
-                                width: 46px; height: 46px; border-radius: 23px;
-                                background: Theme.card-hi;
-                                border-width: 2px; border-color: Theme.lilac.with-alpha(0.6);
-                                accessible-role: button;
-                                accessible-label: @tr("Open {}’s profile", ChatStore.pip-name);
-                                accessible-action-default => { ChatStore.go("desk"); }
-                                PipFace { width: 34px; height: 34px; look: ChatStore.look; mood: ChatStore.mood; reduce-motion: Theme.reduce-motion; accessible-role: none; }
-                                TouchArea { mouse-cursor: pointer; clicked => { ChatStore.go("desk"); } }
-                            }
-                        }
-                        HorizontalLayout {
-                            horizontal-stretch: 1; alignment: end;
-                            VerticalLayout {
-                                alignment: center;
-                                Rectangle {
-                                    width: 44px; height: 44px; border-radius: 22px;
-                                    background: cta.has-hover ? Theme.lilac-soft : Theme.lilac;
-                                    accessible-role: button;
-                                    accessible-label: @tr("Call {}", ChatStore.pip-name);
-                                    accessible-action-default => { ChatStore.go("talk"); }
-                                    Text { text: "📞"; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
-                                    cta := TouchArea { mouse-cursor: pointer; clicked => { ChatStore.go("talk"); } }
-                                }
-                            }
-                        }
-                    }
-                }
+                // The shell's top bar (topbar.slint) has side chats, Pip and Call; Pip hangs over
+                // the top of the chat, so the messages start below it (the web's .hang-d).
                 // A side chat's bar: its name and its language.
                 if ChatStore.thread != 1: Rectangle {
                     height: 50px;
@@ -577,7 +532,7 @@ export component ChatScreen inherits Rectangle {
                     accessible-role: list;
                     accessible-label: @tr("Messages");
                     msglist := VerticalLayout {
-                        padding: 18px; padding-bottom: 12px;
+                        padding: 18px; padding-bottom: 12px; padding-top: ChatStore.thread != 1 ? 18px : 78px;
                         spacing: 10px;
                         alignment: end;
                         if ChatStore.notice: Notice { words: @tr("I’m {}, an AI, not a person. I live on your family’s home server. Our everyday chats stay between us; if something worries me, I’ll tell you first before I tell {}.", ChatStore.pip-name, ChatStore.parent-label); }

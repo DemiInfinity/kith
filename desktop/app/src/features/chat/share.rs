@@ -129,10 +129,10 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
 /// A file held over the window and dropped (winit's file drop events): on the chat, it's shared.
 fn wire_drop(ui: &AppWindow, ctx: &Ctx) {
     use slint::winit_030::winit::event::WindowEvent;
-    use slint::winit_030::{EventResult, WinitWindowAccessor};
+    let _ = ui;
     let c = ctx.clone();
-    ui.window().on_winit_window_event(move |_w, ev| {
-        let Some(ui) = c.ui.upgrade() else { return EventResult::Propagate };
+    crate::window_events::add(move |_w, ev| {
+        let Some(ui) = c.ui.upgrade() else { return };
         let on_chat = ui.global::<crate::ShellStore>().get_section() == "chat" && ui.global::<crate::ShellStore>().get_phase() == "app";
         match ev {
             WindowEvent::HoveredFile(_) if on_chat => ui.global::<ChatStore>().set_dragging(true),
@@ -152,7 +152,6 @@ fn wire_drop(ui: &AppWindow, ctx: &Ctx) {
             }
             _ => {}
         }
-        EventResult::Propagate
     });
 }
 

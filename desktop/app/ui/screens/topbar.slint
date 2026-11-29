@@ -19,7 +19,7 @@ export component TopBar inherits Rectangle {
         icon: "sidechats";
         label: @tr("Show side chats");
         on: ChatStore.thread != 1;
-        clicked => { ChatStore.show-threads = true; ChatStore.refresh-threads(); }
+        clicked => { ChatStore.show-threads = true; ChatStore.dock-changed(true); ChatStore.refresh-threads(); }
     }
     RoundIcon {
         x: parent.width - self.width - 14px; y: 10px;

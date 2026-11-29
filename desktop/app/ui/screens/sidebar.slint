@@ -64,8 +64,11 @@ export component Sidebar inherits Rectangle {
     accessible-label: @tr("Sections");
     // border-right: 1px --line-soft
     Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line-soft; }
+    // macOS: the traffic lights sit alone in the top strip, centred on the top bar's line
+    // (titlebar.rs); the brand starts below them, and moves back up in full screen.
+    property <length> lights: ShellStore.fullscreen ? 0px : ShellStore.titlebar-inset;
     VerticalLayout {
-        padding-top: 18px; padding-bottom: 18px; padding-left: 14px; padding-right: 15px;
+        padding-top: root.lights > 0 ? 58px : 18px; padding-bottom: 18px; padding-left: 14px; padding-right: 15px;
         spacing: 6px;
         // .me.brand: the app icon (44px, 12px corners, a hairline) and "Kith"
         brand := Rectangle {
@@ -85,7 +88,10 @@ export component Sidebar inherits Rectangle {
                 }
                 Text { text: ShellStore.app-name; font-family: Theme.serif; font-size: 20px; font-weight: 600; color: Theme.text; vertical-alignment: center; accessible-role: none; }
             }
-            TouchArea { mouse-cursor: pointer; clicked => { ShellStore.navigate(ShellStore.role == "parent" ? "parent" : "chat"); } }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { ShellStore.navigate(ShellStore.role == "parent" ? "parent" : "chat"); }
+            }
         }
         for n in ShellStore.nav: NavButton {
             icon: n.glyph;
