@@ -442,6 +442,7 @@ fn open_maker(ui: &AppWindow, ctx: &Ctx, id: Option<i64>) {
     st.set_can_put_back(false);
     st.set_busy(false);
     st.set_print_msg("".into());
+    st.set_print_map(false);
     st.set_seeds_msg("".into());
     st.set_mood_msg("".into());
     st.set_has_moodboard(false);
@@ -567,13 +568,27 @@ fn restored(ui: &AppWindow, ctx: &Ctx, c: Character) {
 }
 
 fn print(ui: &AppWindow, ctx: &Ctx) {
+    // With "Print their world’s map too": the home world's first map after the sheet (PrintMap).
+    // If the world can't be had, or has no map, the sheet prints on its own, as on the web.
+    let home = with(|s| current(s)).and_then(|c| c.home_world_id).filter(|_| ui.global::<OcStore>().get_print_map());
+    if let Some(id) = home {
+        ctx.api(move |c| api::world(c, id), |ui, ctx, r| {
+            let map = r.ok().and_then(|d| map::print_picture(&d));
+            print_with(ui, ctx, map);
+        });
+        return;
+    }
+    print_with(ui, ctx, None);
+}
+
+fn print_with(ui: &AppWindow, ctx: &Ctx, map: Option<(u32, u32, Vec<u8>)>) {
     let (sheet, me, pip, all) = with(|s| (s.sheet.clone(), s.me.clone(), s.pip.clone(), s.view.characters.clone()));
     let pic = with(|s| current(s)).and_then(|c| thumb_of(&c)).and_then(|i| i.to_rgba8()).map(|b| {
         let (w, h) = (b.width(), b.height());
         let rgb: Vec<u8> = b.as_slice().iter().flat_map(|p| [blend(p.r, p.a), blend(p.g, p.a), blend(p.b, p.a)]).collect();
         (w, h, rgb)
     });
-    let pdf = api::pdf::character_sheet(&sheet, &all, &me, &pip, pic.as_ref().map(|(w, h, rgb)| (*w, *h, rgb.as_slice())));
+    let pdf = api::pdf::character_sheet_with_map(&sheet, &all, &me, &pip, pic.as_ref().map(|(w, h, rgb)| (*w, *h, rgb.as_slice())), map.as_ref().map(|(w, h, rgb)| (*w, *h, rgb.as_slice())));
     let name = if sheet.name.trim().is_empty() { "character".to_string() } else { sheet.name.trim().to_string() };
     let file: String = format!("{name} character sheet.pdf").chars().map(|c| if c == '/' || c == ':' || c.is_control() { '-' } else { c }).collect();
     // The Mac's own print panel (Print, or PDF › Save as PDF), as the web's window.print().

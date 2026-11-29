@@ -31,6 +31,11 @@ use std::time::{Duration, Instant};
 
 const QUALITY: [&str; 3] = ["auto", "high", "saver"];
 
+/// A saved quality: high or saver, anything else is auto (as BrowserApp reads it).
+fn quality_index(q: Option<&str>) -> usize {
+    QUALITY.iter().position(|x| Some(*x) == q).unwrap_or(0)
+}
+
 /// What an item window shows.
 #[derive(Default)]
 struct ItemWin {
@@ -142,6 +147,8 @@ struct State {
     full: bool,
     /// Asked for from elsewhere (the OC workshop) before the desk was on screen.
     pending: Option<Pending>,
+    /// Item windows opened from the OC gallery: they carry the web ItemViewer's Google row.
+    google_wins: std::collections::HashSet<String>,
 }
 
 #[derive(Clone)]
@@ -193,6 +200,7 @@ impl Default for State {
             win: (1440.0, 900.0),
             full: false,
             pending: None,
+            google_wins: Default::default(),
         }
     }
 }
@@ -440,12 +448,19 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         let driving = with(|s| s.live.driving());
         send(if driving { ClientMsg::Release } else { ClientMsg::Takeover });
     });
+    // The quality choice is remembered between runs, as the web keeps it in localStorage.
+    // (Read back in `signed_in`.)
+    let dir = crate::config::dir(crate::bundle_id(ctx.app));
     let c = ctx.clone();
     d.on_set_quality(move |i| {
         let Some(ui) = c.ui.upgrade() else { return };
-        with(|s| s.quality = (i.max(0) as usize).min(2));
-        ui.global::<DeskStore>().set_quality(i);
+        let q = (i.max(0) as usize).min(2);
+        with(|s| s.quality = q);
+        ui.global::<DeskStore>().set_quality(q as i32);
         update_watch(&ui);
+        let mut saved = crate::config::load_from(&dir);
+        saved.desk_quality = Some(QUALITY[q].to_string());
+        let _ = crate::config::save_to(&dir, &saved);
     });
     let c = ctx.clone();
     d.on_pointer(move |kind, fx, fy, b| {
@@ -602,6 +617,32 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
             load_desk(ctx);
         });
     });
+    // ItemViewer's Save to Google: saved, said so, and opened in the browser.
+    let c = ctx.clone();
+    d.on_item_google(move |wid| {
+        let Some(id) = wid.strip_prefix("item:").map(str::to_string) else { return };
+        let wid = wid.to_string();
+        c.api(move |cl| api::google(cl, &id), move |ui, ctx, r| {
+            let msg = match r {
+                Ok(saved) => {
+                    ctx.services.desktop.open_url(&saved.url);
+                    "Saved to your Google Drive.".to_string()
+                }
+                Err(e) => words(ui, &e),
+            };
+            with(|s| {
+                if let Some(it) = s.items.get_mut(&wid) {
+                    it.msg = msg;
+                }
+            });
+            render_windows(ui);
+            load_desk(ctx);
+        });
+    });
+    let c = ctx.clone();
+    d.on_open_link(move |url| {
+        c.services.desktop.open_url(&url);
+    });
     let c = ctx.clone();
     d.on_open_web(move || {
         if let Some(ui) = c.ui.upgrade() {
@@ -732,6 +773,9 @@ pub fn signed_in(ui: &AppWindow, ctx: &Ctx, me: &Me) {
     });
     stop_link();
     let d = ui.global::<DeskStore>();
+    let q = quality_index(crate::config::load_from(&crate::config::dir(crate::bundle_id(ctx.app))).desk_quality.as_deref());
+    with(|s| s.quality = q);
+    d.set_quality(q as i32);
     d.set_can_edit(child);
     d.set_name(with(|s| s.name.clone()).into());
     d.set_parent_label(with(|s| s.parent_label.clone()).into());
@@ -772,7 +816,10 @@ fn ask_desk(ui: &AppWindow, ctx: &Ctx, p: Pending) {
 fn run_pending(ui: &AppWindow, ctx: &Ctx) {
     match with(|s| s.pending.take()) {
         Some(Pending::Item(id)) => {
-            let title = with(|s| s.view.as_ref().and_then(|v| v.items.iter().find(|i| i.id == id)).map(|i| i.title.clone()));
+            let title = with(|s| {
+                s.google_wins.insert(kith_core::desk_wm::win_id("item", Some(&id)));
+                s.view.as_ref().and_then(|v| v.items.iter().find(|i| i.id == id)).map(|i| i.title.clone())
+            });
             open(ui, ctx, "item", Some(&id), title.as_deref());
         }
         Some(Pending::Make(chars)) => {
@@ -1423,6 +1470,16 @@ fn win_row(s: &State, w: &Win) -> DeskWin {
         let id = w.item.clone().unwrap_or_default();
         row.item = id.as_str().into();
         row.glyph = item_glyph(s, &id).into();
+        if s.can_edit && s.google_wins.contains(&w.id) {
+            match s.view.as_ref().and_then(|v| v.link_for(&id)) {
+                Some(l) => {
+                    row.google = "open".into();
+                    row.google_url = l.url.as_str().into();
+                    row.sheet_url = l.extra.clone().unwrap_or_default().into();
+                }
+                None => row.google = "save".into(),
+            }
+        }
         if let Some(it) = s.items.get(&w.id) {
             row.msg = it.msg.as_str().into();
             if let Some(o) = &it.opened {

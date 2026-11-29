@@ -507,8 +507,14 @@ pub fn render_members(ui: &AppWindow) {
     let (c, worlds) = with(|s| (super::current(s), s.view.worlds.clone()));
     let Some(c) = c else {
         st.set_members(model(vec![]));
+        st.set_print_map_label("".into());
         return;
     };
+    // The sheet's "Print their world’s map (…) too" (OC.tsx's printExtra).
+    st.set_print_map_label(match c.home_world_id {
+        Some(h) => format!("their world’s map ({})", worlds.iter().find(|w| w.id == h).map(|w| w.name.as_str()).unwrap_or("home")).into(),
+        None => "".into(),
+    });
     st.set_members(model(worlds.iter().filter(|w| c.world_ids.contains(&w.id)).map(|w| OcMember { id: w.id as i32, name: w.name.as_str().into(), icon: w.icon.as_str().into(), home: c.home_world_id == Some(w.id) }).collect()));
     let others: Vec<SharedString> = worlds.iter().filter(|w| !c.world_ids.contains(&w.id) && !w.archived).map(|w| SharedString::from(format!("{} {}", w.icon, w.name))).collect();
     let with_first = |first: &str| {

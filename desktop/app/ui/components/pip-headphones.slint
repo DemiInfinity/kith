@@ -1,0 +1,41 @@
+// Pip's headphones while music plays (the listen-along): on the web the 3D Pip puts them on
+// (pip3d's musicWear, its "headphones" part: a thin band over the head and two cups, bopping along).
+// Until the 3D Pip is ported this is a small overlay on the 2D face: lay it over a PipOrb of the
+// same size. HOOK for the 3D Pip: when its picture replaces the orb, pass `music` to it instead
+// (it draws its own headphones) and drop this overlay.
+
+import { Theme } from "../theme.slint";
+
+export component PipHeadphones inherits Rectangle {
+    /// The face's size (the PipOrb's `size`).
+    in property <length> size: 52px;
+    in property <bool> reduce-motion: Theme.reduce-motion;
+    width: size;
+    height: size;
+    accessible-role: none;
+    // Bopping along (as the 3D Pip's head does), unless motion is reduced.
+    property <duration> t: reduce-motion ? 0ms : animation-tick();
+    property <float> bop: reduce-motion ? 0 : max(0, sin(t / 1ms * 0.0064 * 1rad)) * 0.02;
+    property <float> u: size / 200px;
+    property <brush> band: #3a2636;
+    property <brush> cup: Theme.lilac;
+    Path {
+        y: -bop * size;
+        width: root.size; height: root.size;
+        viewbox-width: 200; viewbox-height: 200;
+        stroke: band;
+        stroke-width: 9px * u;
+        fill: transparent;
+        commands: "M 30 104 C 30 30 170 30 170 104";
+    }
+    // The cups, each side of the face.
+    for side in [0, 1]: Rectangle {
+        x: (side == 0 ? 14 : 164) * u * 1px;
+        y: (82 - bop * 200) * u * 1px;
+        width: 22px * u; height: 46px * u;
+        border-radius: 10px * u;
+        background: cup;
+        border-width: 3px * u; border-color: band;
+        Rectangle { x: (side == 0 ? 13 : 3) * u * 1px; y: 8px * u; width: 6px * u; height: parent.height - 16px * u; border-radius: 3px * u; background: #ffffff40; }
+    }
+}

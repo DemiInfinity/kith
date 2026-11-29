@@ -503,12 +503,16 @@ export component ItemApp inherits Rectangle {
     in property <DeskWin> w;
     property <string> ask;
     VerticalLayout {
-        if root.w.versions.length > 1: Rectangle {
+        if root.w.versions.length > 1 || root.w.google != "": Rectangle {
             Rectangle { y: parent.height - 1px; height: 1px; background: DK.line; }
             HorizontalLayout {
                 padding-left: 8px; padding-right: 8px; padding-top: 6px; padding-bottom: 6px; spacing: 6px; alignment: start;
-                KSelect { label: @tr("Version"); options: root.w.versions; index: root.w.version-index; picked(i) => { DeskStore.item-version(root.w.id, i); } }
-                KfBtn { text: @tr("Newest"); clicked => { DeskStore.item-newest(root.w.id); } }
+                if root.w.versions.length > 1: KSelect { label: @tr("Version"); options: root.w.versions; index: root.w.version-index; picked(i) => { DeskStore.item-version(root.w.id, i); } }
+                if root.w.versions.length > 1: KfBtn { text: @tr("Newest"); clicked => { DeskStore.item-newest(root.w.id); } }
+                // Desk.tsx's ItemViewer (what the OC gallery opens on the web): the Google Drive copy.
+                if root.w.google == "open": KfBtn { text: @tr("Open in Google ↗"); clicked => { DeskStore.open-link(root.w.google-url); } }
+                if root.w.google == "open" && root.w.sheet-url != "": KfBtn { text: @tr("Sheet ↗"); clicked => { DeskStore.open-link(root.w.sheet-url); } }
+                if root.w.google == "save": KfBtn { text: @tr("Save to Google"); clicked => { DeskStore.item-google(root.w.id); } }
             }
         }
         Rectangle {

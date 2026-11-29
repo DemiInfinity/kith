@@ -31,6 +31,9 @@ pub struct Saved {
     pub server: Option<String>,
     /// Install updates quietly when Kith quits instead of asking.
     pub install_on_quit: bool,
+    /// The live desk's picture quality: auto, high or saver (BrowserApp keeps "kith-desk-quality"
+    /// in localStorage). None is auto.
+    pub desk_quality: Option<String>,
 }
 
 /// `KITH_CONFIG_DIR` puts the saved settings somewhere else (for trying things out and tests).
@@ -61,7 +64,7 @@ mod tests {
     fn saves_and_loads_and_survives_a_bad_file() {
         let d = tempfile::tempdir().unwrap();
         assert_eq!(load_from(d.path()), Saved::default());
-        let s = Saved { server: Some("https://ai.example.com".into()), install_on_quit: true };
+        let s = Saved { server: Some("https://ai.example.com".into()), install_on_quit: true, desk_quality: Some("saver".into()) };
         save_to(d.path(), &s).unwrap();
         assert_eq!(load_from(d.path()), s);
         std::fs::write(d.path().join("config.json"), b"{nope").unwrap();

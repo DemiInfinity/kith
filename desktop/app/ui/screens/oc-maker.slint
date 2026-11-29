@@ -14,6 +14,7 @@ import { ScrollView } from "std-widgets.slint";
 import { ShellStore } from "../shell-store.slint";
 import { OcStore } from "oc-store.slint";
 import { MkLabel, Thumb, CreditTag, WrotePill } from "oc-bits.slint";
+import { MkCheck } from "oc-kit.slint";
 
 /// A field's label in capitals, with who wrote it.
 component FieldLabel inherits HorizontalLayout {
@@ -382,6 +383,7 @@ component SheetTab inherits VerticalLayout {
         spacing: 10px; alignment: start;
         LButton { kind: LKind.ghost; text: "📜 " + @tr("Print or save as PDF"); label: @tr("Print or save as PDF"); clicked => { OcStore.print(); } }
         SmallText { text: @tr("Your name isn’t on it, and nor is anyone else’s real name."); vertical-alignment: center; }
+        if OcStore.print-map-label != "": MkCheck { text: @tr("Print {} too", OcStore.print-map-label); checked: OcStore.print-map; toggled(v) => { OcStore.print-map = v; } }
     }
     if OcStore.print-msg != "": SmallText { text: OcStore.print-msg; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: polite; }
     SheetDoc {}

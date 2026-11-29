@@ -271,6 +271,7 @@ fn render(ui: &AppWindow) {
             w.set_muted(s.muted);
             w.set_ended(s.phase == Phase::Ended);
             w.set_live(s.phase == Phase::Listening);
+            w.set_music(ui.global::<TalkStore>().get_music());
         }
     });
 }

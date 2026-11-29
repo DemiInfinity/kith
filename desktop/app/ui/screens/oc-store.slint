@@ -367,6 +367,9 @@ export global OcStore {
     in property <string> sh-backstory-credit;
     callback print();
     in property <string> print-msg;
+    // "Print their world’s map (…) too": shown when they have a home world (the web's printExtra).
+    in property <string> print-map-label;
+    in-out property <bool> print-map;
     // Story seeds
     in property <[OcSeed]> seeds;
     in property <bool> seeds-busy;

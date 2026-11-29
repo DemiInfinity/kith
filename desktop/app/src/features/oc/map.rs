@@ -763,8 +763,28 @@ fn download(ui: &AppWindow, kind: &str) {
     }
 }
 
+/// A world's first map as the sheet prints it (the web's PrintMap: MapArt of the first map with
+/// its places, the whole map, no editor marks), as RGB at twice its size. None if it has no map.
+pub fn print_picture(d: &WorldData) -> Option<(u32, u32, Vec<u8>)> {
+    let first = d.maps.first()?;
+    let places = shown(d, Some(first.id), &HashMap::new());
+    let doc = m::full_doc(&first.doc);
+    let svg = m::map_svg(&doc, &first.name, &places, &format!("print{}", first.id), FULL, &Marks::default(), false);
+    let pix = pixmap(&svg).ok()?;
+    let rgb = pix.pixels().iter().flat_map(|p| {
+        let c = p.demultiply();
+        let on_white = |v: u8| ((v as u32 * c.alpha() as u32 + 255 * (255 - c.alpha() as u32)) / 255) as u8;
+        [on_white(c.red()), on_white(c.green()), on_white(c.blue())]
+    });
+    Some((pix.width(), pix.height(), rgb.collect()))
+}
+
 /// The map at twice its size (2000 × 1400), as the web's download does.
 fn png(svg: &str) -> Result<Vec<u8>, String> {
+    pixmap(svg)?.encode_png().map_err(|e| e.to_string())
+}
+
+fn pixmap(svg: &str) -> Result<resvg::tiny_skia::Pixmap, String> {
     let mut opt = resvg::usvg::Options::default();
     opt.fontdb_mut().load_system_fonts();
     opt.font_family = "Helvetica Neue".into();
@@ -773,7 +793,7 @@ fn png(svg: &str) -> Result<Vec<u8>, String> {
     let tree = resvg::usvg::Tree::from_str(svg, &opt).map_err(|e| e.to_string())?;
     let mut pix = resvg::tiny_skia::Pixmap::new(2000, 1400).ok_or("no picture")?;
     resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(2.0, 2.0), &mut pix.as_mut());
-    pix.encode_png().map_err(|e| e.to_string())
+    Ok(pix)
 }
 
 pub fn delete_map(ctx: &Ctx, id: i64) {
