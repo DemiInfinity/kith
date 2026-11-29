@@ -1,17 +1,26 @@
-// Round thumbnails for characters made without one (for example in chat, where the server can't
-// draw 3D): drawn here once, off screen, one at a time, then saved on the character.
+// Pictures of a character's 3D look drawn off screen, one at a time: round thumbnails for
+// characters made without one (for example in chat, where the server can't draw 3D), turnarounds,
+// and a look for a character that has none yet (made with the same maker parts, then saved on it).
+//
+// For other screens (the OC workshop, the scene composer):
+//   renderThumb(look, px)        → PNG data URL of the head and shoulders, or null without WebGL
+//   renderTurnaround(look, px)   → [front, three-quarter, side, back] canvases, or null without WebGL
+//   lookForCharacter(character)  → its saved 3D look, or a new one from its description (saved on it):
+//                                  in characterLook.ts (only the scene composer needs it so far)
+//   ensureThumb(character)       → its thumbnail, made and saved once if it has none
 
 import { api, type Character } from "../api";
 import { loadEngine } from "./Stage";
 import { normaliseLook, NEW_CHARACTER, type Look } from "./look";
+import type { PipStage } from "./engine";
 
 /** Thumbnails are capped on the server (about 120 kB); a smaller size is tried if one is too big. */
 const MAX_CHARS = 155_000;
 
 let queue: Promise<unknown> = Promise.resolve();
 
-/** A PNG data URL of the look's head and shoulders, or null when WebGL isn't there. */
-export function renderThumb(look: Look, px = 200): Promise<string | null> {
+/** Runs `fn` with a still stage off screen (one at a time), or gives null when WebGL isn't there. */
+function offscreen<T>(look: Look, px: number, fn: (stage: PipStage) => T): Promise<T | null> {
   const job = queue.then(async () => {
     const m = await loadEngine();
     if (!m.webglAvailable()) return null;
@@ -23,11 +32,7 @@ export function renderThumb(look: Look, px = 200): Promise<string | null> {
     document.body.appendChild(box);
     const stage = m.createPipStage(canvas, look, { still: true, active: false });
     try {
-      for (const size of [px, Math.round(px * 0.8), Math.round(px * 0.64)]) {
-        const url = stage.snapshot("portrait", size, false).toDataURL("image/png");
-        if (url.length <= MAX_CHARS) return url;
-      }
-      return null;
+      return fn(stage);
     } finally {
       stage.dispose();
       box.remove();
@@ -35,6 +40,22 @@ export function renderThumb(look: Look, px = 200): Promise<string | null> {
   });
   queue = job.catch(() => undefined);
   return job.catch(() => null);
+}
+
+/** A PNG data URL of the look's head and shoulders, or null when WebGL isn't there. */
+export function renderThumb(look: Look, px = 200): Promise<string | null> {
+  return offscreen(look, px, (stage) => {
+    for (const size of [px, Math.round(px * 0.8), Math.round(px * 0.64)]) {
+      const url = stage.snapshot("portrait", size, false).toDataURL("image/png");
+      if (url.length <= MAX_CHARS) return url;
+    }
+    return null;
+  });
+}
+
+/** Front, three-quarter, side and back (full body, see-through), or null when WebGL isn't there. */
+export function renderTurnaround(look: Look, px = 400): Promise<HTMLCanvasElement[] | null> {
+  return offscreen(look, px, (stage) => stage.turnaround([0, -Math.PI / 4, -Math.PI / 2, Math.PI], "full", px, true));
 }
 
 const tried = new Set<number>();

@@ -43,7 +43,9 @@ import { homeTools } from "./homeTools.js";
 import { turnBriefing } from "./briefing.js";
 import { claudeWebTools, webNote, webPlan, WebTurn } from "./webTools.js";
 import { WEB_RULES } from "../desk/browse.js";
+import { gestureFor, type Gesture } from "../pip/gesture.js";
 export type { Mode } from "./modes.js";
+
 export type Mood = "happy" | "thinking" | "sleepy" | "resting" | "concerned";
 
 export interface StoredMessage { id: number; ts: number; role: "child" | "companion"; text: string; mode: Mode; meta: string | null; thread_id?: number }
@@ -57,6 +59,8 @@ export interface TurnResult {
   openHelp: boolean;
   /** Talk mode: the companion said goodbye and hangs up once the reply has been spoken. */
   endCall: boolean;
+  /** The 3D companion's gesture for this reply (a closed list: pip/gesture.ts), or null. */
+  gesture: Gesture | null;
   effects: TurnEffects;
 }
 
@@ -256,7 +260,9 @@ async function takeTurnNow(deps: Deps, given: TurnInput): Promise<TurnResult> {
 
   // Only what the app shows: the staging and outside text stay on the server.
   const { memories, jobs, characters, confirms } = effects;
-  return { child, reply, mood, energy, report, openHelp: verdict.level === "now", endCall, effects: { memories, jobs, characters, confirms, changes } };
+  // A gesture to go with it, chosen next to the mood (never when a worry was raised).
+  const gesture = report || verdict.held ? null : gestureFor(replyText, mood);
+  return { child, reply, mood, energy, report, openHelp: verdict.level === "now", endCall, gesture, effects: { memories, jobs, characters, confirms, changes } };
 }
 
 /** The helplines as words, never empty: Childline if the list somehow has nothing usable. */

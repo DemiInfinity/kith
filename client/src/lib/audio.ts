@@ -1,6 +1,8 @@
 // Voice in and out for calls. The microphone audio is held in memory, turned into 16 kHz mono
 // PCM and sent to the home server for speech-to-text. Nothing is recorded or saved.
 
+import type { Viseme } from "./visemes";
+
 /** An AudioContext made (and resumed) inside a tap, which iOS Safari needs before it plays or records.
  *  Calls make one when the mic is first tapped (or on opening the call, if the browser allows it
  *  then) and reuse it for listening and speaking. */
@@ -85,7 +87,6 @@ export function toPcm16(input: Float32Array, fromRate: number, toRate: number): 
   return out.buffer;
 }
 
-/** Plays a WAV and reports how loud it is, frame by frame, so the avatar's mouth can follow. */
 /**
  * A plain 16-bit PCM WAV (Pip's voices: the Mac's own and the home server's) read straight into an
  * AudioBuffer. The Mac app's web view can fail to decode these itself; null for anything else.
@@ -119,7 +120,11 @@ export function pcmWav(ctx: BaseAudioContext, bytes: ArrayBuffer): AudioBuffer |
   } catch { return null; }
 }
 
-export async function playWithMouth(wav: Blob, onMouth: (open: number) => void, signal?: AbortSignal, shared?: AudioContext): Promise<void> {
+/**
+ * Plays a WAV and reports how open the mouth is and its shape (a viseme), frame by frame, so the
+ * avatar's mouth can follow. `onStart` hears the audio's length (seconds) as it starts.
+ */
+export async function playWithMouth(wav: Blob, onMouth: (open: number, shape?: Viseme) => void, signal?: AbortSignal, shared?: AudioContext, onStart?: (secs: number) => void): Promise<void> {
   const ctx = shared && shared.state !== "closed" ? shared : new AudioContext();
   try {
     if (ctx.state === "suspended") await ctx.resume().catch(() => undefined);
@@ -131,12 +136,22 @@ export async function playWithMouth(wav: Blob, onMouth: (open: number) => void, 
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const analyser = ctx.createAnalyser();
-    analyser.fftSize = 512;
+    analyser.fftSize = 1024;
+    analyser.smoothingTimeConstant = 0.3;
     src.connect(analyser);
     analyser.connect(ctx.destination);
     const data = new Uint8Array(analyser.fftSize);
+    const spec = new Uint8Array(analyser.frequencyBinCount), power = new Float32Array(analyser.frequencyBinCount);
+    const binHz = ctx.sampleRate / analyser.fftSize;
+    // The Mac voice sends its own timeline of shapes (from the phonemes); otherwise they're guessed
+    // from the spectrum, frame by frame.
+    // the shapes: loaded with the first voice (they stay out of the main bundle)
+    const V = await import("./visemes");
+    const timeline = V.wavTimeline(bytes);
+    const hold = new V.VisemeSmoother();
     let smooth = 0;
     let raf = 0;
+    let startAt = 0;
     const frame = () => {
       analyser.getByteTimeDomainData(data);
       let sum = 0;
@@ -144,17 +159,23 @@ export async function playWithMouth(wav: Blob, onMouth: (open: number) => void, 
       const rms = Math.sqrt(sum / data.length);
       const target = Math.min(1, rms * 5.5);
       smooth = smooth * 0.55 + target * 0.45;
-      onMouth(smooth < 0.05 ? 0 : smooth);
+      const open = smooth < 0.05 ? 0 : smooth;
+      let shape: Viseme;
+      if (timeline?.length) shape = V.visemeAt(timeline, ctx.currentTime - startAt - (ctx.outputLatency || 0));
+      else { analyser.getByteFrequencyData(spec); shape = V.classifyViseme(V.bytesToPower(spec, analyser.minDecibels, analyser.maxDecibels, power), binHz, open); }
+      onMouth(open, open ? hold.push(shape, performance.now()) : "rest");
       raf = requestAnimationFrame(frame);
     };
     await new Promise<void>((resolve) => {
       src.onended = () => resolve();
       signal?.addEventListener("abort", () => { try { src.stop(); } catch { /* already stopped */ } resolve(); }, { once: true });
       src.start();
+      startAt = ctx.currentTime;
+      onStart?.(buf.duration);
       frame();
     });
     cancelAnimationFrame(raf);
-    onMouth(0);
+    onMouth(0, "rest");
   } finally {
     if (ctx !== shared) await ctx.close().catch(() => undefined);
   }

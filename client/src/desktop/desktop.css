@@ -4,13 +4,17 @@
 .kd {
   --kd-win: #fff8fc; --kd-ink: #2a1d3a; --kd-sub: #7a5c76; --kd-line: #ead7e8; --kd-tb: #f1e2f0; --kd-tb-on: #e7cfe9;
   --kd-accent: #8a5a8f; --kd-bar: rgba(20, 12, 22, 0.82);
-  position: relative; display: flex; flex-direction: column; width: 100%; height: min(78vh, 860px); min-height: 460px;
+  /* Always a 16:9 screen, wherever it's shown: as wide as it can be, but never taller than 78% of the
+     window (then it narrows and centres instead of stretching). */
+  position: relative; display: flex; flex-direction: column; aspect-ratio: 16 / 9; height: auto;
+  width: min(100%, calc(min(78vh, 860px) * 16 / 9)); margin-inline: auto;
   border-radius: 16px; overflow: hidden; isolation: isolate; color: var(--kd-ink); font-family: var(--sans);
   background: radial-gradient(circle at 72% 28%, #6a3e72, #3a2240 55%, #22142a 100%);
   box-shadow: inset 0 0 0 1px var(--line), 0 18px 50px rgba(0, 0, 0, 0.35);
   user-select: none; -webkit-user-select: none;
 }
-.kd.full { position: fixed; inset: 0; z-index: 1000; height: 100dvh; min-height: 0; border-radius: 0; }
+/* Full screen: the biggest 16:9 that fits the window, centred, with dark bars around it (like a video). */
+.kd.full { position: fixed; inset: 0; margin: auto; z-index: 1000; width: min(100vw, calc(100dvh * 16 / 9)); height: auto; border-radius: 0; box-shadow: 0 0 0 100vmax #0b070d; }
 .kd-area { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .kd-emoji { font-size: 1em; line-height: 1; display: inline-flex; }
 
@@ -178,9 +182,12 @@
 
 /* Phone-sized: windows fill the screen, the taskbar keeps to the essentials. */
 @media (max-width: 640px) {
-  .kd { height: min(80vh, 760px); }
+  /* Still 16:9 (so it's short on a phone): a slimmer taskbar and smaller icons keep room for windows. */
+  .kd-bar { height: 34px; gap: 4px; padding: 0 6px; }
+  .kd-startbtn, .kd-task { height: 28px; }
   .kd-hide-sm { display: none !important; }
-  .kd-icon { width: 76px; }
+  .kd-icon { width: 64px; padding: 4px 2px; }
+  .kd-icon-g { width: 34px; height: 34px; font-size: 1.15rem; }
   .kf-side { width: 100px; }
   .kd-task { max-width: 120px; }
 }

@@ -87,6 +87,148 @@ pub fn style(voice: &[f32], n: usize) -> &[f32] {
     &voice[i * STYLE..(i + 1) * STYLE]
 }
 
+/// A phoneme's mouth shape (a viseme the page knows: A, E, I, O, U, MBP, FV) and how long it tends
+/// to last compared with the others. None for marks that aren't sounds (stress, spaces, punctuation).
+pub fn viseme_of(c: char) -> Option<(&'static str, f32)> {
+    Some(match c {
+        'a' | 'ɑ' | 'ɐ' | 'æ' | 'ʌ' => ("A", 1.0),
+        'I' | 'W' => ("A", 1.4), // the diphthongs in "eye" and "now"
+        'e' | 'ɛ' | 'ɜ' | 'ə' | 'ɚ' | 'ᵊ' => ("E", 0.9),
+        'A' => ("E", 1.4), // "day"
+        'i' | 'ɪ' | 'ᵻ' | 'j' => ("I", 0.9),
+        'o' | 'ɔ' | 'ɒ' => ("O", 1.0),
+        'O' | 'Q' | 'Y' => ("O", 1.4), // "go" (US and British) and "boy"
+        'u' | 'ʊ' | 'w' | 'ɯ' => ("U", 0.9),
+        'm' | 'b' | 'p' => ("MBP", 0.6),
+        'f' | 'v' => ("FV", 0.6),
+        's' | 'z' | 'θ' | 'ð' => ("I", 0.55),
+        'ʃ' | 'ʒ' | 'ʧ' | 'ʤ' | 'ɹ' | 'r' => ("U", 0.55),
+        't' | 'd' | 'n' | 'l' | 'ɾ' | 'k' | 'ɡ' | 'g' | 'ŋ' | 'h' | 'ʔ' | 'T' => ("E", 0.45),
+        _ => return None,
+    })
+}
+
+/// When each mouth shape starts (milliseconds into the audio), from the phonemes and the audio
+/// itself. The model gives no timings, so this is an estimate that follows the real pauses: the
+/// audio is split into voiced runs at its silences, whole words are shared out over the runs (by
+/// how long their phonemes tend to last), and within a run each phoneme gets its share of the
+/// voiced time. The quiet parts are "rest". As "ms:shape;ms:shape;…".
+pub fn viseme_timeline(phonemes: &str, samples: &[f32]) -> String {
+    // the phonemes as (shape, weight), and where each word starts
+    let mut seq: Vec<(&str, f32)> = Vec::new();
+    let mut word_starts = vec![0usize];
+    for c in phonemes.chars() {
+        if c == 'ː' {
+            if let Some(last) = seq.last_mut() {
+                last.1 += 0.5;
+            }
+        } else if let Some(v) = viseme_of(c) {
+            seq.push(v);
+        } else if (c.is_whitespace() || ",.!?;:—…".contains(c)) && word_starts.last() != Some(&seq.len()) {
+            word_starts.push(seq.len());
+        }
+    }
+    if word_starts.last() != Some(&seq.len()) {
+        word_starts.push(seq.len());
+    }
+    let frame = (SAMPLE_RATE / 100) as usize; // 10 ms
+    if seq.is_empty() || samples.len() < frame {
+        return String::new();
+    }
+    let rms: Vec<f32> = samples.chunks(frame).map(|f| (f.iter().map(|x| x * x).sum::<f32>() / f.len() as f32).sqrt()).collect();
+    let peak = rms.iter().cloned().fold(0f32, f32::max);
+    let quiet = (peak * 0.06).max(0.004);
+    let on: Vec<bool> = rms.iter().map(|r| *r > quiet).collect();
+    // voiced runs, joining gaps shorter than 120 ms (the closure of a "p" or "t" isn't a pause)
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for (n, v) in on.iter().enumerate() {
+        if !*v {
+            continue;
+        }
+        match runs.last_mut() {
+            Some(r) if n - r.1 <= 12 => r.1 = n + 1,
+            _ => runs.push((n, n + 1)),
+        }
+    }
+    if runs.is_empty() {
+        return String::new();
+    }
+    let voiced_in = |r: &(usize, usize)| on[r.0..r.1].iter().filter(|v| **v).count().max(1);
+    let total_voiced: usize = runs.iter().map(voiced_in).sum();
+    let weight: Vec<f32> = seq.iter().map(|s| s.1).collect();
+    let total: f32 = weight.iter().sum();
+    let upto = |i: usize| weight[..i].iter().sum::<f32>();
+    // each run's share of the phonemes ends at the word boundary nearest its share of the voice
+    let mut bounds = vec![0usize];
+    let mut acc = 0usize;
+    for (j, r) in runs.iter().enumerate() {
+        acc += voiced_in(r);
+        if j + 1 == runs.len() {
+            bounds.push(seq.len());
+            break;
+        }
+        let want = acc as f32 / total_voiced as f32 * total;
+        let prev = *bounds.last().unwrap();
+        let b = word_starts.iter().cloned().filter(|w| *w >= prev).min_by(|a, b| (upto(*a) - want).abs().total_cmp(&(upto(*b) - want).abs())).unwrap_or(prev);
+        bounds.push(b);
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut last = "";
+    let mut emit = |n: usize, shape: &'static str| {
+        if shape != last {
+            out.push(format!("{}:{}", n * 10, shape));
+            last = shape;
+        }
+    };
+    let mut n = 0usize;
+    for (j, r) in runs.iter().enumerate() {
+        while n < r.0 {
+            emit(n, "rest");
+            n += 1;
+        }
+        let (a, b) = (bounds[j], bounds[j + 1]);
+        let w: f32 = weight[a..b].iter().sum::<f32>().max(1e-3);
+        let frames = voiced_in(r) as f32;
+        let (mut done, mut i, mut end) = (0f32, a, if a < b { weight[a] / w * frames } else { f32::MAX });
+        while n < r.1 {
+            if !on[n] || a == b {
+                emit(n, "rest");
+            } else {
+                while i + 1 < b && done >= end {
+                    i += 1;
+                    end += weight[i] / w * frames;
+                }
+                emit(n, seq[i].0);
+                done += 1.0;
+            }
+            n += 1;
+        }
+    }
+    if n < rms.len() {
+        emit(n, "rest");
+    }
+    out.join(";")
+}
+
+/// The WAV with its mouth shapes in a "kvis" chunk after the audio (players skip chunks they don't
+/// know; the page reads it: client/src/lib/audio.ts wavTimeline).
+pub fn wav_with_visemes(samples: &[f32], timeline: &str) -> Vec<u8> {
+    let mut out = wav(samples);
+    if timeline.is_empty() {
+        return out;
+    }
+    let body = timeline.as_bytes();
+    out.extend_from_slice(b"kvis");
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(body);
+    if body.len() % 2 == 1 {
+        out.push(0);
+    }
+    let riff = (out.len() - 8) as u32;
+    out[4..8].copy_from_slice(&riff.to_le_bytes());
+    out
+}
+
 /// 24 kHz mono float samples → a 16-bit WAV, which the page plays the same way as the home voice.
 pub fn wav(samples: &[f32]) -> Vec<u8> {
     let data = (samples.len() * 2) as u32;
@@ -222,10 +364,11 @@ mod engine {
             phonemes(&self.g2p, text)
         }
 
-        /// One chunk of text, spoken in `voice`, as 24 kHz samples.
-        pub fn speak(&mut self, text: &str, voice: &[f32], speed: f32) -> Result<Vec<f32>, String> {
+        /// One chunk of text, spoken in `voice`, as 24 kHz samples, with the phonemes it was made from.
+        pub fn speak(&mut self, text: &str, voice: &[f32], speed: f32) -> Result<(Vec<f32>, String), String> {
             let mut all = Vec::new();
-            for part in fit(&self.phonemes(text)) {
+            let phonemes = self.phonemes(text);
+            for part in fit(&phonemes) {
                 let inner = tokens(&part);
                 let n = inner.len();
                 let mut ids = Vec::with_capacity(n + 2);
@@ -244,7 +387,7 @@ mod engine {
                 let (_, wave) = outputs[out.as_str()].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
                 all.extend_from_slice(wave);
             }
-            Ok(all)
+            Ok((all, phonemes))
         }
     }
 }
@@ -262,7 +405,8 @@ mod tests {
         let mut e = Engine::load(&dir.join("onnx/model.onnx")).unwrap();
         let voice_file = std::fs::read_dir(dir.join("voices")).unwrap().next().unwrap().unwrap().path();
         let v = read_voice(&std::fs::read(&voice_file).unwrap()).unwrap();
-        let s = e.speak("Fractions again? Easy. We'll have them sorted in no time.", &v, 1.0).unwrap();
+        let (s, ph) = e.speak("Fractions again? Easy. We'll have them sorted in no time.", &v, 1.0).unwrap();
+        eprintln!("visemes: {}", viseme_timeline(&ph, &s));
         let peak = s.iter().fold(0f32, |m, x| m.max(x.abs()));
         let out = std::env::var("KITH_VOICE_OUT").unwrap_or_else(|_| "/tmp/kith-voice.wav".into());
         std::fs::write(&out, wav(&s)).unwrap();
@@ -297,7 +441,41 @@ mod tests {
     }
 
     #[test]
+    fn visemes_follow_the_phonemes_and_the_pauses() {
+        // "mama" then a pause then "fee": voiced, quiet, voiced.
+        let tone = |ms: usize| (0..ms * 24).map(|i| (i as f32 * 0.05).sin() * 0.5).collect::<Vec<f32>>();
+        let mut s = tone(400);
+        s.extend(vec![0.0; 200 * 24]);
+        s.extend(tone(300));
+        let tl = viseme_timeline("mˈɑːmə fˈiː", &s);
+        let parts: Vec<(u32, &str)> = tl.split(';').map(|p| { let (t, v) = p.split_once(':').unwrap(); (t.parse().unwrap(), v) }).collect();
+        assert_eq!(parts[0], (0, "MBP"));
+        assert!(parts.iter().any(|p| p.1 == "A"));
+        // the pause is rest, around 400 ms
+        let rest = parts.iter().find(|p| p.1 == "rest").unwrap();
+        assert!((380..=420).contains(&rest.0), "{tl}");
+        // after the pause: F/V, then I
+        let after: Vec<&str> = parts.iter().filter(|p| p.0 > rest.0).map(|p| p.1).collect();
+        assert_eq!(after.first(), Some(&"FV"), "{tl}");
+        assert!(after.contains(&"I"), "{tl}");
+        // times only go forward
+        assert!(parts.windows(2).all(|w| w[0].0 < w[1].0));
+        assert_eq!(viseme_timeline("", &s), "");
+    }
+
+    #[test]
+    fn the_timeline_rides_in_its_own_wav_chunk() {
+        let w = wav_with_visemes(&[0.0, 0.5], "0:A;10:rest");
+        assert_eq!(&w[44 + 4..44 + 8], b"kvis");
+        assert_eq!(u32::from_le_bytes([w[4], w[5], w[6], w[7]]) as usize, w.len() - 8);
+        assert_eq!(&w[44 + 4 + 8..44 + 4 + 8 + 11], b"0:A;10:rest");
+        assert_eq!(w.len() % 2, 0);
+        assert_eq!(wav_with_visemes(&[0.0], ""), wav(&[0.0]));
+    }
+
+    #[test]
     fn wav_header_says_24khz_mono() {
+
         let w = wav(&[0.0, 1.0, -1.0]);
         assert_eq!(&w[0..4], b"RIFF");
         assert_eq!(u32::from_le_bytes([w[24], w[25], w[26], w[27]]), 24_000);

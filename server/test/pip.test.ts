@@ -123,7 +123,8 @@ describe("describing a look with words", () => {
   });
   it("says 'not yet' for parts that don't exist", () => {
     const r = matchLook("a dragon blob with wings and a crown");
-    expect(r.notYet).toEqual(["wings", "crown"]);
+    expect(r.notYet).toEqual(["crown"]);
+    expect(r.look.wear).toContain("wings"); // small wings are a part now
     expect(r.refused).toBe(false);
   });
   it("refuses romantic or grown-up looks and changes nothing", () => {

@@ -4,16 +4,27 @@
 // to do (study, drawing at an easel, writing, a cocoa break, bedtime).
 //
 // Pip looks around on its own (mostly at you); it never follows the pointer and no camera is used.
-// Drag turns it round. `still` stops all movement (reduced motion). Rendering only runs while
-// something moves and the stage is active, pauses while the page is hidden, and `dispose()` frees
-// every GL resource.
+// Drag turns it round. `still` stops all movement (reduced motion). Rendering follows a frame
+// budget (frameBudget.ts): 60 fps for a moment after something happens (a drag, talking, a mood or
+// activity change), 30 fps while idle, then nothing after 20 quiet seconds except blinks. It stops
+// while the page is hidden or the stage is off screen, and `dispose()` frees every GL resource.
+// The chibi's rigid parts are merged per toon ramp with one outline per moving node (merge.js), so
+// a chibi takes about 20–30 draw calls instead of about 200.
 //
 // Plain JavaScript with its types in engine.d.ts. Load it with a dynamic import so three.js stays
 // out of the main bundle.
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { DEFAULT_LOOK, HAIR, IRIS, OUTFIT, PALETTES, SKIN, musicWear, normaliseLook } from "./look";
+import { DEFAULT_LOOK, PALETTES, SKIN, eyeColour, hairColour, musicWear, normaliseLook, outfitColour, tuneOf } from "./look";
+import { mergeRigid, mergedOutlineMaterial } from "./merge";
+import { faceStep, frameDelay, wakeAt } from "./frameBudget";
+import { drawDecal } from "./decal";
+import { makeRamp, SKIN_STEPS, TOON_STEPS, toonMat } from "./toon";
+import { createRoom } from "./room";
+import { bakedHeadTexture, prepareExport, writeModel } from "./export3d";
+import { SPRINGS, spring, squashStretch, stepSpring } from "./springs";
+import { isGesture } from "./reactions";
 
 const toState = (look) => { const l = normaliseLook(look); return { ...l, wear: new Set(l.wear) }; };
 
@@ -22,27 +33,31 @@ export function webglAvailable() {
   try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; }
 }
 
-export function createPipStage(canvas, look = DEFAULT_LOOK, opts = {}) {
-let state = toState(look);
-// Music playing on her Mac: headphones (with the notes and the head-bob) on top of the look's own
-// things. Shown only: never in a picture (snapshot, moodPictures) and never part of the look.
-let ownWear = new Set(state.wear), music = !!opts.music, lending = false;
-if (music) state.wear = musicWear(ownWear, true);
-if (opts.mood) state.mood = opts.mood;
-if (opts.activity) state.activity = opts.activity;
-let still = !!opts.still, active = opts.active !== false, disposed = false;
-const maxFps = opts.maxFps || 0; let lastFrame = 0;
-let yaw = -0.25, yawV = 0, dragging = false, lastX = 0;
+/**
+ * A stage: the renderer, camera, lights and frame budget, with any number of actors on it (Pip and
+ * up to three characters in a scene). Each actor has its own look, face, materials and motion;
+ * the stage draws them together. createPipStage below is a stage with one actor.
+ */
+export function createStage(canvas, opts = {}) {
+let active = opts.active !== false, disposed = false, stillAll = !!opts.still;
+const maxFps = opts.maxFps || 0;
+// Small or phone views: a lighter blob (fewer segments, no clearcoat).
+const small = opts.framing === "portrait" || !!maxFps || opts.active === false || (() => { try { return matchMedia("(pointer: coarse)").matches || innerWidth < 700; } catch { return false; } })();
+// The frame budget (frameBudget.ts): full speed after an event, calmer when idle, then nothing.
+let lastEvent = performance.now(), timer = 0, due = 0, onScreen = true;
+const motionQuery = (() => { try { return matchMedia("(prefers-reduced-motion: reduce)"); } catch { return null; } })();
+let reduced = !!motionQuery?.matches;
+let dragging = false, lastX = 0;
 let need = true, running = false, raf = 0;
 // framing "portrait": the live view is framed on the head and shoulders (small previews), like a profile picture.
 // framing "full": the whole character standing, filling the view (the call screen).
 let frameBox = null;
-// Talking: how open the mouth is (0 = the mood's own mouth), set from the voice while it plays.
-let talkOpen = 0;
+// A scene's own camera: framed on every actor, from an angle (setView).
+let view = null;
+const actors = [];
 
 // ── renderer ─────────────────────────────────────────────────────────────────────
-// ── renderer ─────────────────────────────────────────────────────────────────────
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: !!opts.keepFrame });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene();
@@ -51,16 +66,220 @@ scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50); camera.position.set(0, 0.25, 6.2);
 const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(-3, 4, 5); scene.add(key);
 const rim = new THREE.DirectionalLight(0xffc6e8, 1.2); rim.position.set(3, 2, -4); scene.add(rim);
-scene.add(new THREE.HemisphereLight(0xfbeaf6, 0x2a1020, 0.5));
+const hemi = new THREE.HemisphereLight(0xfbeaf6, 0x2a1020, 0.5); scene.add(hemi);
 
 // A tall stage steps the camera back, so wide things (the bed, the easel) still fit across it.
 function resize(){ const r = canvas.parentElement.getBoundingClientRect(); if (!r.width || !r.height) return; renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height;
+  if (view) { aimView(); return; }
   if (frameBox) { aimAt(frameBox, opts.framing, opts.framing === "full" ? 1.16 : undefined); return; }
   camera.position.set(0, 0.25, Math.min(9, 6.2 / Math.min(1, camera.aspect))); camera.lookAt(0, 0.25, 0); camera.updateProjectionMatrix(); }
 const ro = new ResizeObserver(() => { resize(); invalidate(); }); ro.observe(canvas.parentElement);
+function aimAt(box, framing, margin) {
+  const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+  const half = Math.max(sz.y / 2, sz.x / 2 / camera.aspect) * (margin ?? (framing === "full" ? 1.08 : 1.12));
+  camera.position.set(c.x, c.y, c.z + half / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) + sz.z / 2); camera.lookAt(c);
+  camera.updateProjectionMatrix();
+}
+/** The scene camera: every actor in view, from one of a few fixed angles. */
+const ANGLES = { front: [0, 0, 1.12], above: [.42, 0, 1.15], below: [-.28, 0, 1.12], close: [0, 0, 1.05], wide: [.12, 0, 1.6] };
+function aimView() {
+  const box = new THREE.Box3();
+  for (const a of actors) box.union(a.framingBox(view.angle === "close" ? "portrait" : "full"));
+  if (box.isEmpty()) return;
+  const [pitch, , margin] = ANGLES[view.angle] ?? ANGLES.front;
+  const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+  const half = Math.max(sz.y / 2, sz.x / 2 / camera.aspect) * margin;
+  const dist = half / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) + sz.z / 2;
+  camera.position.set(c.x, c.y + Math.sin(pitch) * dist, c.z + Math.cos(pitch) * dist); camera.lookAt(c);
+  camera.updateProjectionMatrix();
+}
+/** One look for the lights: the toon look when every actor is a chibi, the soft-toy look otherwise. */
+function relight() {
+  const allChibi = actors.length > 0 && actors.every(a => a.kind() === "chibi");
+  renderer.toneMapping = allChibi ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  key.intensity = allChibi ? 2.2 : 1.6; rim.intensity = allChibi ? 0 : 1.2; hemi.intensity = allChibi ? 1.1 : .5; hemi.groundColor.set(allChibi ? "#6a4a78" : "#2a1020");
+  // a chibi next to a blob keeps its flat toon colours
+  for (const a of actors) a.toneMapped(!allChibi && a.kind() !== "chibi");
+  // in Pip's room the light follows the clock (and dims on Low power)
+  const m = room?.mood;
+  key.color.set(m ? m.keyColour : "#FFFFFF");
+  if (m) { key.intensity *= m.key; rim.intensity *= m.key; hemi.intensity *= m.hemi; }
+}
+// ── Pip's room (room.js): built on first use, its light updated every ten minutes ──
+let room = null, roomTimer = 0, roomSpec = null, roomPics = "";
+function setRoom(spec) {
+  if (!spec) { if (room) { scene.remove(room.group); room.dispose(); room = null; } clearInterval(roomTimer); roomTimer = 0; roomSpec = null; roomPics = ""; relight(); poke(); return; }
+  roomSpec = spec;
+  if (!room) { room = createRoom(); scene.add(room.group); roomTimer = setInterval(() => { if (!room || !roomSpec) return; room.update(roomSpec.hour ?? new Date().getHours(), !!roomSpec.lowPower); relight(); invalidate(); }, 600_000); }
+  room.update(spec.hour ?? new Date().getHours(), !!spec.lowPower);
+  const pics = (spec.pictures ?? []).slice(0, 2), key = pics.join("|");
+  if (key !== roomPics) {
+    roomPics = key;
+    Promise.all(pics.map((src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; })))
+      .then((imgs) => { if (room && roomPics === key) { room.setPictures(imgs.filter(Boolean)); invalidate(); } });
+  }
+  relight(); poke();
+}
+function reframe() {
+  if (!view && actors[0] && (opts.framing === "portrait" || opts.framing === "full")) frameBox = actors[0].framingBox(opts.framing);
+  resize();
+}
+
+// ── pointer: drag turns (the eyes never follow the pointer) ───────────────────────────
+const dragTarget = () => opts.drag === false ? null : actors[0];
+const onDown = e => { if (!dragTarget()) return; dragging = true; lastX = e.clientX; try { canvas.setPointerCapture(e.pointerId); } catch { /* fine */ } canvas.style.cursor = "grabbing"; poke(); };
+const onMove = e => { if (!dragging) return; dragTarget()?.turnBy((e.clientX - lastX) * 0.01); lastX = e.clientX; poke(); };
+const onUp = () => { if (!dragging) return; dragging = false; canvas.style.cursor = "grab"; poke(); };
+canvas.addEventListener("pointerdown", onDown); canvas.addEventListener("pointermove", onMove);
+canvas.addEventListener("pointerup", onUp); canvas.addEventListener("pointercancel", onUp);
+if (opts.drag !== false) { canvas.style.cursor = "grab"; canvas.style.touchAction = "pan-y"; }
+
+// ── animation loop (renders only while needed; pauses when hidden or inactive) ──────────
+// Full speed for a moment after an event, the idle rate after that, then nothing after a quiet
+// while until the next blink (frameBudget.ts).
+function invalidate() { need = true; if (disposed) return; if (timer) { clearTimeout(timer); timer = 0; running = false; } if (!running) { running = true; raf = requestAnimationFrame(loop); } }
+/** Something happened: full speed for a moment. */
+function poke() { lastEvent = performance.now(); invalidate(); }
+function later(ms) { running = true; timer = setTimeout(() => { timer = 0; raf = requestAnimationFrame(loop); }, Math.max(0, ms)); }
+const onMotion = () => { reduced = !!motionQuery?.matches; poke(); };
+motionQuery?.addEventListener?.("change", onMotion);
+// Off screen (scrolled away): no frames at all.
+const io = typeof IntersectionObserver === "function" ? new IntersectionObserver((es) => { const v = es.some(e => e.isIntersecting); if (v === onScreen) return; onScreen = v; if (v) invalidate(); }) : null;
+io?.observe(canvas);
+
+function loop(now) {
+  running = false; if (disposed || document.hidden) return;
+  if (!active && !need) return;
+  // Idle rate: skip animation frames until this one is due (an event draws straight away).
+  if (!need && due && now < due - 4) { running = true; raf = requestAnimationFrame(loop); return; }
+  due = 0;
+  let busy = dragging, nextBlink = Infinity;
+  for (const a of actors) { if (a.tick(now)) busy = true; nextBlink = Math.min(nextBlink, a.nextBlink()); }
+  renderer.render(scene, camera);
+  need = false;
+  if (!active) return;
+  const b = { now, lastEvent, busy, calm: stillAll || reduced, hidden: document.hidden || !onScreen, maxFps };
+  const d = frameDelay(b);
+  if (d === 0) { running = true; raf = requestAnimationFrame(loop); }
+  else if (d !== null) { due = now + d; running = true; raf = requestAnimationFrame(loop); }
+  else { const w = wakeAt(b, nextBlink); if (w !== null) later(w - now); }
+}
+const onVisible = () => { if (!document.hidden) invalidate(); };
+document.addEventListener("visibilitychange", onVisible);
+
+/** One frame of the pose without scheduling another (for pictures taken before anything moved). */
+function loopOnce() { const a = active, n = need; active = false; need = true; const r = running; running = false; loop(performance.now()); running = r; active = a; need = n; }
+
+/**
+ * A picture of the stage as it is now: the pose made current, then framed on `boxFn()` (or the
+ * scene camera when there's none), with the plum backdrop unless `clear`.
+ */
+function capture(boxFn, framing = "portrait", px = 1024, clear = false, size = null) {
+  const w = size ? size[0] : px, h = size ? size[1] : framing === "full" ? Math.round(px * 1.25) : px;
+  const pr = renderer.getPixelRatio(), pos = camera.position.clone(), quat = camera.quaternion.clone(), aspect = camera.aspect;
+  // pictures never include the room or its time-of-day light
+  const hadRoom = room; if (hadRoom) { hadRoom.group.visible = false; room = null; relight(); }
+  loopOnce();
+  const box = boxFn ? boxFn() : null;
+  const shadows = actors.map(a => a.shadowShown(clear ? false : null)); // no floor shadow on a see-through picture
+  renderer.setPixelRatio(1); renderer.setSize(w, h, false); camera.aspect = w / h;
+  if (box) aimAt(box, framing); else { camera.updateProjectionMatrix(); if (view) aimView(); }
+  renderer.render(scene, camera);
+  const out = document.createElement("canvas"); out.width = w; out.height = h; const g = out.getContext("2d");
+  if (!clear) { g.fillStyle = "#211520"; g.fillRect(0, 0, w, h); const r = g.createRadialGradient(w / 2, h * .42, 0, w / 2, h * .42, Math.max(w, h) * .7); r.addColorStop(0, "rgba(231,180,238,.30)"); r.addColorStop(1, "rgba(231,180,238,0)"); g.fillStyle = r; g.fillRect(0, 0, w, h); }
+  g.drawImage(renderer.domElement, 0, 0, w, h);
+  actors.forEach((a, i) => a.shadowShown(shadows[i]));
+  if (hadRoom) { room = hadRoom; hadRoom.group.visible = true; relight(); }
+
+  renderer.setPixelRatio(pr); camera.position.copy(pos); camera.quaternion.copy(quat); camera.aspect = box ? 1 : aspect; resize(); invalidate();
+  return out;
+}
+
+const S = {
+  THREE, scene, small,
+  poke, invalidate, loopOnce, capture, reframe, relight,
+  /** An event happened at `now` (a mood change): full speed for a moment, without asking for a frame. */
+  mark(now) { lastEvent = now; },
+  reduced: () => reduced,
+  isDragging: (api) => dragging && dragTarget()?.api === api,
+};
+
+// ── tidy up ────────────────────────────────────────────────────────────────────────
+function dispose() {
+  if (disposed) return;
+  disposed = true; cancelAnimationFrame(raf); clearTimeout(timer); ro.disconnect(); io?.disconnect(); motionQuery?.removeEventListener?.("change", onMotion);
+  document.removeEventListener("visibilitychange", onVisible);
+  canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointermove", onMove);
+  canvas.removeEventListener("pointerup", onUp); canvas.removeEventListener("pointercancel", onUp);
+  for (const a of actors.splice(0)) a.dispose();
+  clearInterval(roomTimer); room?.dispose(); room = null;
+  if (scene.environment) scene.environment.dispose();
+  pmrem.dispose(); renderer.dispose();
+  try { renderer.forceContextLoss(); } catch { /* fine */ }
+}
+
+resize();
+return {
+  /** Puts a character on the stage. Returns its actor (see Actor in engine.d.ts). */
+  addActor(look = DEFAULT_LOOK, aopts = {}) {
+    const a = makeActor(S, look, { still: stillAll, ...aopts, small });
+    actors.push(a); a.apply(); relight(); poke();
+    return a.api;
+  },
+  removeActor(api) { const i = actors.findIndex(a => a.api === api); if (i < 0) return; actors.splice(i, 1)[0].dispose(); relight(); reframe(); poke(); },
+  get actors() { return actors.map(a => a.api); },
+  /** The scene camera: every actor in view, from a fixed angle ("front", "above", "below", "close", "wide"). Null: back to the single-character framing. */
+  setView(v) { view = v ? { angle: ANGLES[v.angle] ? v.angle : "front" } : null; resize(); poke(); },
+  setStill(s) { stillAll = !!s; for (const a of actors) a.setStillRaw(stillAll); poke(); },
+  /** Pip's room behind the characters: { hour?, lowPower?, pictures? } (image URLs), or null for none. */
+  setRoom,
+  setActive(a) { active = !!a; poke(); },
+  /** Where the top of an actor's head is on screen, as fractions (x from the left, y from the top). */
+  headOf(api) {
+    const a = actors.find(x => x.api === api); if (!a) return null;
+    const b = a.framingBox("full"); if (b.isEmpty()) return null;
+    const v = new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2).project(camera);
+    return { x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
+  },
+  /** A picture of the whole scene as the scene camera sees it (see-through, for drawing over a backdrop). */
+
+  sceneSnapshot(w, h, clear = true) { return capture(null, "full", w, clear, [w, h]); },
+  /** Framing helpers for actors' own pictures. */
+  capture,
+  dispose,
+};
+}
+
+/** Builds one character: its look, face, materials and motion, on stage S. */
+function makeActor(S, look, opts) {
+const { scene } = S;
+const invalidate = () => S.invalidate(), poke = () => S.poke(), loopOnce = () => S.loopOnce();
+const small = opts.small;
+let state = toState(look);
+// Music playing on her Mac: headphones (with the notes and the head-bob) on top of the look's own
+// things. Shown only: never in a picture (snapshot, moodPictures) and never part of the look.
+let ownWear = new Set(state.wear), music = !!opts.music, lending = false;
+if (music) state.wear = musicWear(ownWear, true);
+if (opts.mood) state.mood = opts.mood;
+if (opts.activity) state.activity = opts.activity;
+let still = !!opts.still;
+let yaw = opts.yaw ?? -0.25, yawV = 0;
+// Talking: how open the mouth is (0 = the mood's own mouth), set from the voice while it plays.
+let talkOpen = 0, talkShape = null;
+const VISEME_SET = new Set(["A", "E", "I", "O", "U", "MBP", "FV", "rest"]);
+
+// A gesture or a little reaction playing now (react(), gesture()): { kind, t0 } in seconds. A held
+// pose (pose()) stays at its peak: the scene composer's fixed poses.
+let move = null;
+// Building a model to download (export3d.js): the chibi's parts stay separate, with their own colours.
+let exportBuild = false;
+const MOVE_SECS = { tilt: 1.2, bounce: .5, nod: .9, wave: 1.8, clap: 1.4, shrug: 1.4, think: 2.2 };
+/** How far into the current move (0–1), or -1 when there's none. */
+function moveAt(t, kind) { if (!move || (kind && move.kind !== kind)) return -1; if (move.hold != null) return move.hold; const p = (t - move.t0) / MOVE_SECS[move.kind]; if (p >= 1) { move = null; return -1; } return Math.max(0, p); }
+const posing = () => move?.hold != null;
 
 // ── textures ─────────────────────────────────────────────────────────────────────
-function canvasTex(w, h, draw, color = true){ const cv = document.createElement("canvas"); cv.width = w; cv.height = h; draw(cv.getContext("2d"), w, h); const t = new THREE.CanvasTexture(cv); if (color) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+function canvasTex(w, h, draw, color = true, repeat = false){ const cv = document.createElement("canvas"); cv.width = w; cv.height = h; draw(cv.getContext("2d"), w, h); const t = new THREE.CanvasTexture(cv); if (color) t.colorSpace = THREE.SRGBColorSpace; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; }
 function patternTex(pal, pattern){
   const [a,b,c] = PALETTES[pal].c;
   return canvasTex(1024, 512, (g, w, h) => {
@@ -87,11 +306,21 @@ function applyStyle(){
   const s = state.style; bodyMat.map?.dispose();
   if (state.kind === "chibi") { bodyMat.map = null; bodyMat.color.set(SKIN[state.skin]); } else { bodyMat.color.set("#ffffff"); bodyMat.map = patternTex(state.palette, state.pattern); }
   Object.assign(bodyMat, { roughness:.35, metalness:0, clearcoat:0, clearcoatRoughness:.1, sheen:0, sheenRoughness:.6, normalMap:null, normalScale:new THREE.Vector2(.25,.25) });
-  if (s === "glossy") Object.assign(bodyMat, { roughness:.32, clearcoat:state.kind === "chibi" ? .35 : 1, clearcoatRoughness:.06 });
+  if (s === "glossy") Object.assign(bodyMat, { roughness:.32, clearcoat:small ? 0 : state.kind === "chibi" ? .35 : 1, clearcoatRoughness:.06 });
   if (s === "clay")   Object.assign(bodyMat, { roughness:.88, normalMap:noiseNormal, normalScale:new THREE.Vector2(.12,.12) });
   if (s === "plush")  Object.assign(bodyMat, { roughness:1, sheen:state.kind === "chibi" ? .4 : 1, sheenRoughness:.75, sheenColor:new THREE.Color("#FFE9F6"), normalMap:noiseNormal, normalScale:new THREE.Vector2(.45,.45) });
   bodyMat.needsUpdate = true;
+  // "Toon": the blob drawn the same way as the chibis (three-step purple-shifted shading, the rim
+  // light and an ink outline), so both kinds can share one look.
+  const toonBlob = s === "toon" && state.kind !== "chibi";
+  if (toonBlob) { toonBody ??= toonMat({ color: 0xffffff, gradientMap: toonRamp }); toonBody.map?.dispose(); toonBody.map = bodyMat.map; bodyMat.map = null; toonBody.needsUpdate = true; }
+  body.material = toonBlob ? toonBody : bodyMat;
+  if (toonBlob && !body.userData.ol) { withOutline(body, "thick"); body.userData.ol = body.children[body.children.length - 1]; }
+  if (body.userData.ol) body.userData.ol.visible = toonBlob;
 }
+let toonBody = null;
+/** What the blob's body (and its ears) is made of now. */
+const blobSkin = () => (state.style === "toon" && toonBody ? toonBody : bodyMat);
 const dark = new THREE.MeshPhysicalMaterial({ color:"#2A1C27", roughness:.25, clearcoat:1, clearcoatRoughness:.05 });
 const irisMat = new THREE.MeshPhysicalMaterial({ color:"#2A1C27", roughness:.25, clearcoat:1, clearcoatRoughness:.05 });
 const pupilMat = new THREE.MeshBasicMaterial({ color:"#1A1018" });
@@ -113,16 +342,29 @@ const phoneMat = new THREE.MeshPhysicalMaterial({ color:"#3A2434", roughness:.4,
 const root = new THREE.Group(); scene.add(root);
 const pip = new THREE.Group(); root.add(pip);
 // blob body: a sphere pushed into a soft egg with a flatter base
-const bodyGeo = new THREE.SphereGeometry(1, 128, 96);
-{ const p = bodyGeo.attributes.position; const v = new THREE.Vector3();
+/** The blob's soft egg shape (a flatter base), applied to a sphere's vertices. */
+function eggShape(geo) { const p = geo.attributes.position; const v = new THREE.Vector3();
   for (let i=0;i<p.count;i++){ v.fromBufferAttribute(p,i); let y=v.y;
     const widen = 1 + 0.10*Math.max(0,-y) - 0.06*Math.max(0,y);
     v.x*=widen*1.02; v.z*=widen*0.96;
     if (y < -0.55) y = -0.55 + (y+0.55)*0.45;
     v.y = y*0.96; p.setXYZ(i,v.x,v.y,v.z); }
-  bodyGeo.computeVertexNormals(); }
+  geo.computeVertexNormals(); return geo; }
+const bodyGeo = eggShape(small ? new THREE.SphereGeometry(1, 64, 48) : new THREE.SphereGeometry(1, 128, 96));
 const head = new THREE.Group(); pip.add(head);
 const body = new THREE.Mesh(bodyGeo, bodyMat); head.add(body);
+// Stickers and drawing (decal.ts): one small canvas, on the blob's tummy or a chibi's hoodie.
+const decalCanvas = document.createElement("canvas"); decalCanvas.width = decalCanvas.height = 256;
+const decalTex = new THREE.CanvasTexture(decalCanvas); decalTex.colorSpace = THREE.SRGBColorSpace; decalTex.anisotropy = 4;
+let decalKey = "";
+const decalMat = (toonish) => { const o = { map: decalTex, alphaTest: .45, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
+  return toonish ? toonMat({ ...o, gradientMap: toonRamp }) : new THREE.MeshStandardMaterial({ ...o, roughness: .5 }); };
+const tummy = new THREE.Mesh(eggShape(new THREE.SphereGeometry(1.006, 32, 16, Math.PI / 2 - .6, 1.2, Math.PI * .585, Math.PI * .18)), decalMat(false));
+tummy.visible = false; body.add(tummy);
+function updateDecal() {
+  const k = JSON.stringify(state.decal ?? null); if (k === decalKey) return; decalKey = k;
+  drawDecal(decalCanvas.getContext("2d"), state.decal, 256); decalTex.needsUpdate = true;
+}
 const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 2.8), new THREE.MeshBasicMaterial({ map:shadowTex, transparent:true, depthWrite:false }));
 shadow.rotation.x = -Math.PI/2; shadow.position.y = -0.83; root.add(shadow);
 
@@ -195,6 +437,17 @@ parts.headphones = (() => { const g = new THREE.Group();
 parts.wolf = earPair(s => { const g = new THREE.Group(); const c = new THREE.Mesh(new THREE.ConeGeometry(.24, .7, 48), bodyMat); c.scale.z = .7; g.add(c);
   const inner = new THREE.Mesh(new THREE.ConeGeometry(.13, .42, 32), pinkInner); inner.position.set(0, -.06, .08); inner.scale.z = .45; g.add(inner);
   g.position.set(s*.47, .95, -.05); g.rotation.z = -s*.3; g.rotation.x = -.15; return g; });
+// extras on the blob: small horns, a bow, little wings (the clips and the backpack are chibi-only)
+const extraMat = (color, o = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: .45, clearcoat: .5, ...o });
+parts.horns = (() => { const g = new THREE.Group(); const m = extraMat("#FFF1D6");
+  for (const s of [-1, 1]) { const h = new THREE.Mesh(new THREE.ConeGeometry(.11, .3, 24), m); h.position.set(s * .36, .92, .05); h.rotation.z = -s * .35; g.add(h); }
+  return g; })();
+parts.bow = (() => { const g = new THREE.Group(); const m = extraMat("#F2A2C4"); g.position.set(.5, .78, .38); g.rotation.set(-.3, .5, -.4);
+  for (const s of [-1, 1]) { const c = new THREE.Mesh(new THREE.ConeGeometry(.13, .24, 24), m); c.rotation.z = s * Math.PI / 2; c.position.x = s * .12; c.scale.z = .55; g.add(c); }
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(.07, 16, 12), m)); return g; })();
+parts.wings = (() => { const g = new THREE.Group(); const m = extraMat("#F3E8FF", { transparent: true, opacity: .92 });
+  for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.SphereGeometry(.32, 24, 16), m); w.scale.set(1, .62, .14); w.position.set(s * .78, .15, -.55); w.rotation.set(0, s * .6, s * .5); g.add(w); }
+  return g; })();
 for (const k in parts) { parts[k].visible = false; head.add(parts[k]); }
 
 // ── anime chibi: hair on the head, a small body below ────────────────────────────
@@ -232,11 +485,12 @@ const tails = {};
 
 // ── ANIME CHIBI v2: cel shading, outlines, layered anime eyes, tapered hair locks, mitten hands, props ──
 const chibiRoot = new THREE.Group(); chibiRoot.visible = false; root.add(chibiRoot);
-const hemi = scene.children.find(o => o.isHemisphereLight);
-const toonRamp = (() => { const d = new Uint8Array([120, 120, 200, 255]); const t = new THREE.DataTexture(d, 4, 1, THREE.RedFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
-const toon = (color) => new THREE.MeshToonMaterial({ color, gradientMap: toonRamp });
-const skinRamp = (() => { const d = new Uint8Array([228, 228, 246, 255]); const t = new THREE.DataTexture(d, 4, 1, THREE.RedFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
-const skinToon = (color) => new THREE.MeshToonMaterial({ color, gradientMap: skinRamp });
+// The toon look (toon.js): purple-shifted three-step ramps and a rim light.
+const toonRamp = makeRamp(TOON_STEPS);
+const skinRamp = makeRamp(SKIN_STEPS);
+const toon = (color) => toonMat({ color, gradientMap: toonRamp });
+const skinToon = (color) => toonMat({ color, gradientMap: skinRamp });
+
 const lighten = (hex, k) => { const c = new THREE.Color(hex); c.lerp(new THREE.Color("#ffffff"), k); return c; };
 const darken = (hex, k) => { const c = new THREE.Color(hex); c.lerp(new THREE.Color("#140a12"), k); return c; };
 function outlineMaterial(width, color = "#2A1C27") {
@@ -247,8 +501,22 @@ function outlineMaterial(width, color = "#2A1C27") {
 const OL = { thick: outlineMaterial(0.035), mid: outlineMaterial(0.022), thin: outlineMaterial(0.012) };
 function withOutline(mesh, kind = "mid", color) {
   const mat = color ? outlineMaterial({ thick: .035, mid: .022, thin: .012 }[kind], color) : OL[kind];
-  const o = new THREE.Mesh(mesh.geometry, mat); o.renderOrder = -1; mesh.add(o); return mesh;
+  const o = new THREE.Mesh(mesh.geometry, mat); o.renderOrder = -1; o.userData.isOutline = { w: { thick: .035, mid: .022, thin: .012 }[kind], color: color || "#2A1C27" }; mesh.add(o); return mesh;
 }
+// Shared materials for merged parts (merge.js): one per toon ramp, and one outline.
+const merged = { outline: mergedOutlineMaterial(), byRamp: new Map(), keep: new Set() };
+merged.toon = (ramp, map = null) => { const k = map ? `${ramp.uuid}:${map.uuid}` : ramp; if (!merged.byRamp.has(k)) { const m = toonMat({ color: 0xffffff, vertexColors: true, gradientMap: ramp, map }); merged.byRamp.set(k, m); merged.keep.add(m); } return merged.byRamp.get(k); };
+// Patterns on an outfit: a light tile with white spots, stripes or stars (multiplied over its colour).
+const outfitTex = {};
+function outfitPatternTex(kind) {
+  return outfitTex[kind] ??= canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = "rgb(206,206,216)"; g.fillRect(0, 0, w, h); g.fillStyle = "#ffffff";
+    if (kind === "stripes") for (let y = 0; y < h; y += 32) g.fillRect(0, y, w, 13);
+    if (kind === "spots") for (const [x, y] of [[32, 32], [96, 96], [96, 32], [32, 96]]) { g.beginPath(); g.arc(x + (y === 96 ? 0 : 0), y, 12, 0, Math.PI * 2); g.fill(); }
+    if (kind === "stars") for (const [x, y] of [[32, 36], [96, 96]]) { g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 6 : 15, a = i * Math.PI / 5 - Math.PI / 2; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); g.fill(); }
+  }, true, true);
+}
+merged.keep.add(merged.outline);
 const sph = (theta, a, r = 1) => new THREE.Vector3(Math.sin(theta) * Math.sin(a) * r, Math.cos(theta) * r, Math.sin(theta) * Math.cos(a) * r);
 
 // a tapered, flattened hair lock (or tail) along a curve; flat side faces away from `center`
@@ -274,7 +542,9 @@ const FACE = { x0: -.78, w: 1.56, y0: .707, h: 1.414 }; // the patch covers phi 
 const fx = x => (x - FACE.x0) / FACE.w * 512, fy = y => (FACE.y0 - y) / FACE.h * 512;
 let faceKey = "";
 function drawFace(o) {
-  const key = [o.gx.toFixed(2), o.gy.toFixed(2), o.lid.toFixed(2), o.mood, o.mouth, o.iris, o.fang, o.skin].join("|");
+  // Only when it would look different: gaze and lids are rounded (frameBudget.faceStep).
+  const [qx, qy, ql] = faceStep(o.gx, o.gy, o.lid); o = { ...o, gx: qx, gy: qy, lid: ql };
+  const key = [qx.toFixed(2), qy.toFixed(2), ql.toFixed(1), o.mood, o.mouth, o.mo ?? 0, o.iris, o.fang, o.skin, o.brow ? 1 : 0, o.eyeSize ?? 1, o.eyeShape ?? 0, o.hairHex].join("|");
   if (key === faceKey) return; faceKey = key;
   const g = faceCanvas.getContext("2d"); g.clearRect(0, 0, 512, 512);
   // blush: soft and low, under the outer eye
@@ -294,7 +564,7 @@ function drawEye(g, cx, cy, side, o) {
   const ink = "#2A1C27";
   g.lineCap = "round"; g.lineJoin = "round";
   // brows: soft short strokes, raised for thinking (one side), lowered when sleepy
-  const browY = cy - 100 - (o.mood === "thinking" && side === 1 ? 10 : 0) + (o.mood === "sleepy" ? 6 : 0) - (o.mood === "surprised" ? 18 : 0) - (o.mood === "cheeky" && side === -1 ? 10 : 0);
+  const browY = cy - 100 - (o.mood === "thinking" && side === 1 ? 10 : 0) + (o.mood === "sleepy" ? 6 : 0) - (o.mood === "surprised" ? 18 : 0) - (o.mood === "cheeky" && side === -1 ? 10 : 0) - (o.brow ? 14 : 0);
   const [bin, bout] = { sad: [-16, 8], shy: [-9, 3], proud: [5, -5], excited: [-6, -6], loving: [-4, 0] }[o.mood] || [0, 0]; // inner / outer end heights
   g.strokeStyle = darken(o.hairHex, .25).getStyle(); g.lineWidth = 7; g.beginPath(); g.moveTo(cx - 24 * side - 4 * side, browY + 4 + bin); g.quadraticCurveTo(cx, browY - 6 + (bin + bout) / 2, cx + 22 * side, browY + 2 + bout); g.stroke();
   if (o.mood === "proud") { // contented closed eyes, lids curving down, with a lash flick
@@ -314,8 +584,9 @@ function drawEye(g, cx, cy, side, o) {
     paintIris(g, cx, cy + 6, o); g.restore();
     g.strokeStyle = ink; g.lineWidth = 9; g.beginPath(); g.moveTo(cx - 38, cy + 12); g.quadraticCurveTo(cx, cy + 2, cx + 38, cy + 14); g.stroke(); return;
   }
-  const big = o.mood === "excited" ? 1.14 : o.mood === "surprised" ? 1.1 : 1, irisS = o.mood === "surprised" ? .68 : big;
-  const ew = 50 * big, eh = 70 * big * Math.max(.15, o.lid);
+  const ts = o.eyeSize ?? 1, shape = o.eyeShape ?? 0; // the sliders: bigger eyes, and round to almond
+  const big = (o.mood === "excited" ? 1.14 : o.mood === "surprised" ? 1.1 : 1) * ts, irisS = o.mood === "surprised" ? .68 * ts : big;
+  const ew = 50 * big * (1 + .1 * shape), eh = 70 * big * (1 - .28 * shape) * Math.max(.15, o.lid);
   g.save(); g.beginPath(); g.ellipse(cx, cy + (1 - o.lid) * 40, ew, eh, 0, 0, Math.PI * 2); g.clip();
   g.fillStyle = "#FFF8FB"; g.fillRect(cx - 80, cy - 100, 160, 210);
   if (o.mood === "loving") { // heart-shaped irises
@@ -370,9 +641,20 @@ function drawMouth(g, cx, cy, o) {
     g.fillStyle = "#E46A7E"; g.beginPath(); g.ellipse(cx + 5, cy + 9, 8, 10, 0, 0, Math.PI * 2); g.fill(); g.lineWidth = 3; g.stroke(); g.lineWidth = 6;
     g.beginPath(); g.moveTo(cx - 15, cy - 3); g.quadraticCurveTo(cx, cy + 8, cx + 15, cy - 3); g.stroke(); return; }
   if (m === "smirk") { g.beginPath(); g.moveTo(cx - 6, cy + 2); g.quadraticCurveTo(cx + 6, cy + 4, cx + 14, cy - 4); g.stroke(); return; }
-  const sh = { A: [17, 16], E: [20, 8], O: [10, 13], "O-small": [7, 6] }[m] || [14, 12];
+  // speaking: eight visemes (A, E, I, O, U, M/B/P, F/V and rest), opened by how loud it is (o.mo, in thirds)
+  const mo = o.mo ?? 1, k = .55 + .45 * mo;
+  if (m === "MBP") { g.lineWidth = 7; g.beginPath(); g.moveTo(cx - 13, cy + 1); g.quadraticCurveTo(cx, cy + 4, cx + 13, cy + 1); g.stroke(); // lips pressed together
+    g.lineWidth = 3; g.beginPath(); g.moveTo(cx - 6, cy + 6); g.quadraticCurveTo(cx, cy + 8, cx + 6, cy + 6); g.stroke(); return; }
+  if (m === "FV") { g.beginPath(); g.ellipse(cx, cy + 4, 15, 6, 0, 0, Math.PI * 2); g.fill(); // top teeth resting on the lower lip
+    g.fillStyle = "#FFFFFF"; g.beginPath(); g.roundRect(cx - 10, cy - 1, 20, 5, 2); g.fill(); return; }
+  if (m === "U") { g.beginPath(); g.ellipse(cx, cy + 4, 6 * k, 7 * k, 0, 0, Math.PI * 2); g.fill(); // pursed, rounded lips
+    g.lineWidth = 4; g.beginPath(); g.ellipse(cx, cy + 4, 6 * k + 4, 7 * k + 4, 0, 0, Math.PI * 2); g.stroke(); return; }
+  if (m === "I") { g.beginPath(); g.ellipse(cx, cy + 3, 19, 5 + 2 * mo, 0, 0, Math.PI * 2); g.fill(); // a wide, narrow smile-shape with teeth showing
+    g.fillStyle = "#FFFFFF"; g.beginPath(); g.roundRect(cx - 13, cy - 1, 26, 3 + mo, 1.5); g.fill(); return; }
+  const sh = { A: [17, 16 * k], E: [20, 8 * k], O: [10 + mo, 13 * k], "O-small": [7, 6] }[m] || [14, 12];
   g.beginPath(); g.ellipse(cx, cy + 4, sh[0], sh[1], 0, 0, Math.PI * 2); g.fill();
-  if (m === "A") { g.fillStyle = "#E46A7E"; g.beginPath(); g.ellipse(cx, cy + 12, sh[0] * .6, sh[1] * .4, 0, 0, Math.PI * 2); g.fill(); }
+  if (m === "A") { g.fillStyle = "#E46A7E"; g.beginPath(); g.ellipse(cx, cy + 4 + sh[1] * .5, sh[0] * .6, sh[1] * .4, 0, 0, Math.PI * 2); g.fill(); }
+  if (m === "E") { g.fillStyle = "#FFFFFF"; g.beginPath(); g.roundRect(cx - 12, cy + 4 - sh[1] + 1, 24, 3, 1.5); g.fill(); }
   if (o.fang && (m === "A" || m === "E")) { g.fillStyle = "#FFFFFF"; g.beginPath(); g.moveTo(cx + 5, cy - sh[1] + 5); g.lineTo(cx + 11, cy - sh[1] + 5); g.lineTo(cx + 8, cy - sh[1] + 13); g.fill(); }
 }
 
@@ -419,8 +701,12 @@ function hairLockGeo(points, rMax, flat, center, offset, ring = true, seg = 30, 
     for (let j = 0; j < radial; j++) { const a = j / radial * Math.PI * 2, cx = Math.cos(a) * r, cy = Math.sin(a) * r * flat;
       pos.push(P.x + S.x * cx + Ov.x * cy, P.y + S.y * cx + Ov.y * cy, P.z + S.z * cx + Ov.z * cy);
       let k = .78 + .22 * Math.min(1, t / .35) + .05 * t;
-      if (ring && Math.sin(a) > -.2) { const band = .5 + .04 * Math.sin(ang * 13); const d = Math.abs(W.y - band); if (d < .05) k = 1.55; else if (d < .075) k = 1.22; }
-      col.push(k, k, k); }
+      // the "angel ring": a shine band round the crown, scalloped lock by lock, brightest in its
+      // middle and tinted cool lilac (it rides in the vertex colours, so it survives the merge)
+      let tint = 0;
+      if (ring && Math.sin(a) > -.2) { const band = .5 + .04 * Math.sin(ang * 13); const d = Math.abs(W.y - band); if (d < .04) { k = 1.62; tint = 1; } else if (d < .075) { k = 1.26; tint = .5; } }
+      col.push(k * (1 - .05 * tint), k * (1 - .03 * tint), k * (1 + .06 * tint)); }
+
   }
   for (let i = 0; i < seg; i++) for (let j = 0; j < radial; j++) { const a = i * radial + j, b = i * radial + (j + 1) % radial, c = a + radial, d = b + radial; idx.push(a, c, b, b, c, d); }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
@@ -431,12 +717,13 @@ const C = { headY: .62, headS: .46 };
 let CH = null; // handles to animated parts
 function buildChibi() {
   // each rebuild makes new geometry, materials and small textures: free the old ones (shared outline materials and the face texture stay)
-  const keep = new Set([OL.thick, OL.mid, OL.thin, bodyMat, hairMat, outfitMat, shoeMat]);
+  const keep = new Set([OL.thick, OL.mid, OL.thin, bodyMat, hairMat, outfitMat, shoeMat, ...merged.keep]);
   chibiRoot.traverse(o => { if (!o.isMesh && !o.isSprite) return; if (o.geometry && !o.userData.keepGeo) o.geometry.dispose();
-    for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (!m || keep.has(m)) continue; if (m.map && m.map !== faceTex) m.map.dispose(); m.dispose(); } });
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (!m || keep.has(m)) continue; if (m.map && m.map !== faceTex && m.map !== decalTex) m.map.dispose(); m.dispose(); } });
   chibiRoot.clear();
-  const hairHex = HAIR[state.hair], skinHex = SKIN[state.skin], outfitHex = OUTFIT[state.outfit];
-  const M = { skin: skinToon(skinHex), hair: toon(hairHex), hairDark: toon(darken(hairHex, .35)), outfit: toon(outfitHex), cuff: toon(lighten(outfitHex, .35)), shoe: toon("#FBF4EA"), sole: toon("#B79CB0"), inner: toon("#F7C9DD"), white: toon("#FFF6EE"), shine: new THREE.MeshBasicMaterial({ color: lighten(hairHex, .55), transparent: true, opacity: .8 }) };
+  const hairHex = hairColour(state), skinHex = SKIN[state.skin], outfitHex = outfitColour(state), tune = tuneOf(state);
+  const pattern = state.outfitPattern && state.outfitPattern !== "plain" ? outfitPatternTex(state.outfitPattern) : null;
+  const M = { skin: skinToon(skinHex), hair: toon(hairHex), hairDark: toon(darken(hairHex, .35)), outfit: pattern ? toonMat({ color: outfitHex, gradientMap: toonRamp, map: pattern }) : toon(outfitHex), cuff: toon(lighten(outfitHex, .35)), shoe: toon("#FBF4EA"), sole: toon("#B79CB0"), inner: toon("#F7C9DD"), white: toon("#FFF6EE"), shine: new THREE.MeshBasicMaterial({ color: lighten(hairHex, .55), transparent: true, opacity: .8 }) };
   const hairOutline = darken(hairHex, .6).getStyle();
   const add = (parent, geo, mat, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1], ol = "mid", olColor) => { const m = new THREE.Mesh(geo, mat); m.position.set(...pos); m.rotation.set(...rot); m.scale.set(...scale); if (ol) withOutline(m, ol, olColor); parent.add(m); return m; };
 
@@ -450,6 +737,13 @@ function buildChibi() {
   const sleeveM = ost === "dungarees" ? shirtM : M.outfit, longSleeves = ost !== "dress" && ost !== "dungarees", trousers = ost === "tracksuit" || ost === "pyjamas";
   if (ost === "hoodie") { // an oversized hoodie: ribbed hem, kangaroo pocket, hood on the back, drawstrings
     lathe(top, M.outfit);
+    if (state.decal) { // stickers and drawing on the chest: a patch that follows the hoodie's front
+      const g = new THREE.PlaneGeometry(.2, .2, 16, 16), p = g.attributes.position;
+      const radius = (y) => { for (let i = 1; i < top.length; i++) if (y <= top[i][1]) { const [r0, y0] = top[i - 1], [r1, y1] = top[i]; return r0 + (r1 - r0) * (y - y0) / (y1 - y0); } return 0; };
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i) - .07; p.setXYZ(i, x, y, Math.sqrt(Math.max(0, radius(y) ** 2 - x * x)) * .84 + .004); }
+      g.computeVertexNormals();
+      const patch = new THREE.Mesh(g, decalMat(true)); patch.userData.noMerge = true; body.add(patch);
+    }
     add(body, new THREE.TorusGeometry(.205, .03, 10, 40), M.cuff, [0, -.33, 0], [Math.PI / 2, 0, 0], [1, .84, 1], "thin");
     add(body, new THREE.CylinderGeometry(.1, .12, .1, 24, 1, true, -Math.PI * .4, Math.PI * .8), M.cuff, [0, -.21, .02], [0, 0, 0], [1, 1, 1.7], null);
     add(body, new THREE.SphereGeometry(.15, 24, 16, 0, Math.PI * 2, 0, Math.PI * .5), M.outfit, [0, .06, -.1], [-1.35, 0, 0], [1.1, .85, .7], "thin");
@@ -507,7 +801,7 @@ function buildChibi() {
   // arms: tapered sleeves from the shoulder line, cuffs, and mitten hands (a palm and a thumb)
   const arms = [];
   for (const sx of [-1, 1]) {
-    const pivot = new THREE.Group(); pivot.position.set(sx * .165, .03, 0); body.add(pivot);
+    const pivot = new THREE.Group(); pivot.position.set(sx * .165, .03, 0); pivot.userData.anim = true; body.add(pivot);
     if (longSleeves) {
       add(pivot, taperTube([new THREE.Vector3(0, 0, 0), new THREE.Vector3(sx * .045, -.1, .005), new THREE.Vector3(sx * .075, -.2, .012)], .078, .058), sleeveM, [0, 0, 0], [0, 0, 0], [1, 1, 1], "mid");
       add(pivot, new THREE.TorusGeometry(.055, .02, 8, 20), M.cuff, [sx * .078, -.205, .012], [Math.PI / 2, 0, sx * .3], [1, 1, 1], null);
@@ -517,17 +811,17 @@ function buildChibi() {
       add(pivot, new THREE.SphereGeometry(.082, 20, 14), sleeveM, [sx * .02, -.04, 0], [0, 0, sx * .3], [1, ost === "dress" ? 1.05 : .9, 1], "mid");
       add(pivot, new THREE.TorusGeometry(.062, .014, 8, 20), ost === "dress" ? M.white : M.cuff, [sx * .036, -.1, .003], [Math.PI / 2, 0, sx * .3], [1, 1, 1], null);
     }
-    const hand = new THREE.Group(); hand.position.set(sx * .085, -.262, .016); pivot.add(hand);
+    const hand = new THREE.Group(); hand.position.set(sx * .085, -.262, .016); hand.userData.anim = true; pivot.add(hand);
     add(hand, new THREE.SphereGeometry(.068, 22, 16), M.skin, [0, 0, 0], [0, 0, sx * .2], [.95, 1.12, .78], "thin");
     add(hand, new THREE.SphereGeometry(.03, 12, 10), M.skin, [-sx * .05, .02, .032], [0, 0, -sx * .5], [1, 1.35, 1], "thin");
     arms.push({ pivot, hand, sx });
   }
   // head: a chibi head shape (wide soft cheeks, small chin, rounder back, flatter face), not a ball
-  const head = new THREE.Group(); head.position.y = C.headY; head.scale.setScalar(C.headS); chibiRoot.add(head);
+  const head = new THREE.Group(); head.position.y = C.headY + (tune.head - 1) * .3; head.scale.setScalar(C.headS * tune.head); chibiRoot.add(head);
   const headGeo = shapeHead(new THREE.SphereGeometry(1, 72, 54));
-  add(head, headGeo, M.skin, [0, 0, 0], [0, 0, 0], [1, 1, 1], "mid");
+  add(head, headGeo, M.skin, [0, 0, 0], [0, 0, 0], [1, 1, 1], "mid").userData.headSkin = true;
   const faceGeo = shapeHead(new THREE.SphereGeometry(1.012, 48, 32, Math.PI / 2 - .9, 1.8, Math.PI * .25, Math.PI * .5), false);
-  const face = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ map: faceTex, transparent: true, depthWrite: false })); face.renderOrder = 2; head.add(face);
+  const face = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ map: faceTex, transparent: true, depthWrite: false })); face.renderOrder = 2; face.userData.faceDecal = true; head.add(face);
   faceKey = "";
 
   // hair: layered, overlapping tapered locks with darker roots, an "angel ring" shine band, split tips, and sway
@@ -536,18 +830,30 @@ function buildChibi() {
   const O = new THREE.Vector3(0, .05, 0);
   const style = state.hairStyle;
   let hs = 11 + style.length; const rnd = () => (hs = (hs * 16807) % 2147483647) / 2147483647; const jit = (k) => (rnd() - .5) * k;
-  const hairToon = new THREE.MeshToonMaterial({ color: hairHex, gradientMap: toonRamp, vertexColors: true });
-  const innerToon = new THREE.MeshToonMaterial({ color: darken(hairHex, .3), gradientMap: toonRamp, vertexColors: true });
+  const hairToon = toonMat({ color: hairHex, gradientMap: toonRamp, vertexColors: true });
+  const innerToon = toonMat({ color: darken(hairHex, .3), gradientMap: toonRamp, vertexColors: true });
   const locks = [];
-  // one lock: geometry built around its root so it can sway from the root
+  // Locks sway in a few groups (fringe and sides, the back, each tail), so each group can be merged
+  // into one mesh; stiff locks (crown, buns, braids, coils) don't sway and merge with the head.
+  const groups = {};
+  const lockGroup = (name, at, amp) => { if (groups[name]) return groups[name].pivot;
+    const pivot = new THREE.Group(); pivot.position.copy(at); hair.add(pivot);
+    const g = { pivot, amp, phase: rnd() * 6.28, side: Math.sign(at.x) || 1, name };
+    if (name !== "still") { pivot.userData.anim = true; locks.push(g); }
+    groups[name] = g; return pivot; };
+  const GROUP_AT = { still: [new THREE.Vector3(), 0], front: [new THREE.Vector3(0, .85, .2), .55], back: [new THREE.Vector3(0, .6, -.35), 1] };
+  // one lock: geometry built around its root, placed in its sway group
   const H = (pts, r, flat = .5, opts = {}) => {
     const P = pts.map(p => p.isVector3 ? p.clone() : new THREE.Vector3(...p));
     const rootP = P[0].clone();
     const geo = hairLockGeo(P.map(p => p.clone().sub(rootP)), r, flat, O.clone().sub(rootP), rootP, opts.ring ?? true);
-    const pivot = new THREE.Group(); pivot.position.copy(rootP); hair.add(pivot);
+    const gname = opts.group ?? (opts.stiff ? "still" : rootP.z < -.2 ? "back" : "front");
+    const [gat, gamp] = opts.at ? [opts.at, 1] : GROUP_AT[gname];
+    const gp = lockGroup(gname, gat, gamp);
+    const pivot = new THREE.Group(); pivot.position.copy(rootP).sub(gp.position); gp.add(pivot);
     const m = new THREE.Mesh(geo, opts.inner ? innerToon : hairToon); withOutline(m, opts.thin ? "thin" : "mid", hairOutline); pivot.add(m);
     const len = P[0].distanceTo(P[P.length - 1]);
-    locks.push({ pivot, amp: Math.min(1, len / 1.6) * (opts.stiff ? .3 : 1), phase: rnd() * 6.28, side: Math.sign(rootP.x) || 1 });
+
     // split tips: a couple of small strands peeling off near the end of longer locks
     if (opts.split && len > .7) for (const s of [-1, 1]) {
       const n = P.length, a = P[n - 2], b = P[n - 1], dir = b.clone().sub(a);
@@ -589,9 +895,9 @@ function buildChibi() {
     H([hsph(Math.PI * .3, a, 1.05), hsph(Math.PI * .56, a, 1.16), hsph(Math.PI * .73, a + jit(.08), 1.07), hsph(Math.PI * .76, a + jit(.1), .93)], .3, .42); }
   const tie = (pos) => { const m = new THREE.Mesh(new THREE.TorusGeometry(.11, .045, 10, 20), toon("#F2A2C4")); m.position.copy(pos); withOutline(m, "thin"); hair.add(m); return m; };
   if (style === "twin") for (const sx of [-1, 1]) { const base = new THREE.Vector3(sx * .98, .45, -.25); tie(base).rotation.set(0, Math.PI / 2, .3 * sx);
-    for (let k = -2; k <= 2; k++) H([base, new THREE.Vector3(sx * (1.5 + jit(.1)), .22 + k * .07, -.28 + k * .08), new THREE.Vector3(sx * (1.68 + jit(.1)), -.55, -.25 + k * .1), new THREE.Vector3(sx * (1.45 + jit(.1)), -1.15, -.12 + k * .06), new THREE.Vector3(sx * (1.25 + jit(.15)), -1.45 - jit(.2), 0)], .24 + jit(.04), .55, { split: true }); }
+    for (let k = -2; k <= 2; k++) H([base, new THREE.Vector3(sx * (1.5 + jit(.1)), .22 + k * .07, -.28 + k * .08), new THREE.Vector3(sx * (1.68 + jit(.1)), -.55, -.25 + k * .1), new THREE.Vector3(sx * (1.45 + jit(.1)), -1.15, -.12 + k * .06), new THREE.Vector3(sx * (1.25 + jit(.15)), -1.45 - jit(.2), 0)], .24 + jit(.04), .55, { split: true, group: `twin${sx}`, at: base }); }
   if (style === "ponytail") { const base = new THREE.Vector3(0, .58, -1.04); tie(base).rotation.x = .9;
-    for (let k = -2; k <= 2; k++) H([base, new THREE.Vector3(k * .1, .35, -1.48), new THREE.Vector3(k * .16 + jit(.08), -.4, -1.55), new THREE.Vector3(k * .1 + jit(.1), -1.1, -1.3), new THREE.Vector3(k * .05, -1.4, -1.1)], .26 + jit(.04), .55, { split: true }); }
+    for (let k = -2; k <= 2; k++) H([base, new THREE.Vector3(k * .1, .35, -1.48), new THREE.Vector3(k * .16 + jit(.08), -.4, -1.55), new THREE.Vector3(k * .1 + jit(.1), -1.1, -1.3), new THREE.Vector3(k * .05, -1.4, -1.1)], .26 + jit(.04), .55, { split: true, group: "pony", at: base }); }
   if (style === "buns") for (const sx of [-1, 1]) { const c = new THREE.Vector3(sx * .62, .9, -.12);
     for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2; H([c.clone().add(new THREE.Vector3(Math.cos(a) * .05, -.15, Math.sin(a) * .05)), c.clone().add(new THREE.Vector3(Math.cos(a) * .3, .05, Math.sin(a) * .3)), c.clone().add(new THREE.Vector3(Math.cos(a + 1) * .22, .25, Math.sin(a + 1) * .22)), c.clone().add(new THREE.Vector3(Math.cos(a + 1.8) * .05, .3, Math.sin(a + 1.8) * .05))], .16, .55, { stiff: true, ring: false }); }
     tie(c.clone().add(new THREE.Vector3(0, -.14, 0))).rotation.x = Math.PI / 2; }
@@ -612,9 +918,9 @@ function buildChibi() {
     sh.bezierCurveTo(-w * 1.05, h * .45, tipX - w * .35 - round, h * .9, tipX - round * .5, h); if (round) sh.quadraticCurveTo(tipX, h + round * .6, tipX + round * .5, h);
     sh.bezierCurveTo(tipX + w * .35 + round, h * .9, w * 1.05, h * .45, w, 0); sh.quadraticCurveTo(0, -w * .25, -w, 0); return sh; };
   const earMesh = (shape, depth, mat, ol = "mid", olc) => { const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelSize: depth * .45, bevelThickness: depth * .45, bevelSegments: 4, curveSegments: 24 }); g.translate(0, 0, -depth / 2); const m = new THREE.Mesh(g, mat); if (ol) withOutline(m, ol, olc); return m; };
-  const furInner = new THREE.MeshToonMaterial({ color: e === "fox" ? "#FFF6EE" : lighten(hairHex, .55), gradientMap: toonRamp, vertexColors: true });
+  const furInner = toonMat({ color: e === "fox" ? "#FFF6EE" : lighten(hairHex, .55), gradientMap: toonRamp, vertexColors: true });
   if (e !== "none") for (const sx of [-1, 1]) {
-    const ear = new THREE.Group(); ears.add(ear); ear.userData.sx = sx;
+    const ear = new THREE.Group(); ears.add(ear); ear.userData.sx = sx; ear.userData.anim = true;
     const spec = { fox: [.33, .9, 0, 0, .14], wolf: [.33, .78, 0, .02, .14], cat: [.32, .58, 0, .07, .13], bunny: [.2, 1.3, sx * .05, .14, .12], bear: [.27, .38, 0, .22, .13] }[e];
     const [w, h, tipX, round, d] = spec;
     const outer = earMesh(earShape(w, h, tipX, round), d, M.hair, "mid", hairOutline); ear.add(outer);
@@ -629,12 +935,13 @@ function buildChibi() {
     ear.position.copy(sph(pos[0], sx * pos[1], .97));
     ear.rotation.set(-.12, sx * -.35, -sx * ({ fox: .42, wolf: .38, cat: .4, bunny: .12, bear: .45 }[e]));
     ear.userData.baseRot = ear.rotation.clone();
+    ear.scale.setScalar(tune.ears);
   }
   // tail: a fluffy bundle of fur locks from a tuft on the lower back (fox plume with a white tip, bushy wolf, slim cat, bunny puff)
   let tail = null;
-  if (e !== "none") { tail = new THREE.Group(); tail.position.set(0, -.27, -.17); body.add(tail);
-    const furToon = new THREE.MeshToonMaterial({ color: hairHex, gradientMap: toonRamp, vertexColors: true });
-    const tipToon = new THREE.MeshToonMaterial({ color: "#FFF6EE", gradientMap: toonRamp, vertexColors: true });
+  if (e !== "none") { tail = new THREE.Group(); tail.position.set(0, -.27, -.17); tail.userData.anim = true; body.add(tail);
+    const furToon = toonMat({ color: hairHex, gradientMap: toonRamp, vertexColors: true });
+    const tipToon = toonMat({ color: "#FFF6EE", gradientMap: toonRamp, vertexColors: true });
     const Z = new THREE.Vector3();
     const fur = (pts, r, mat = furToon, flat = .75) => { const m = new THREE.Mesh(hairLockGeo(pts.map(p => new THREE.Vector3(...p)), r, flat, new THREE.Vector3(0, .1, .1), Z, false, 26, 12), mat); withOutline(m, "thin", hairOutline); tail.add(m); return m; };
     if (e === "fox" || e === "wolf") {
@@ -643,7 +950,7 @@ function buildChibi() {
       for (const [dx, dy, dz, r] of [[0, 0, 0, .17], [.03, .03, .02, .14], [-.03, .02, -.02, .14], [.0, -.03, .03, .13]])
         fur(spine.map(([x, y, z], i) => [x + dx * i * .5, y + dy * i * .5, z + dz * i * .5]), r * big);
       if (e === "fox") fur([[.24, rise * .62, -.42], [.27, rise * .86, -.41], [.28, rise * 1.12, -.38]], .13, tipToon, .8);
-      else fur([[.25, rise * .75, -.41], [.27, rise * .95, -.4], [.27, rise * 1.1, -.38]], .1, new THREE.MeshToonMaterial({ color: darken(hairHex, .3), gradientMap: toonRamp, vertexColors: true }), .8);
+      else fur([[.25, rise * .75, -.41], [.27, rise * .95, -.4], [.27, rise * 1.1, -.38]], .1, toonMat({ color: darken(hairHex, .3), gradientMap: toonRamp, vertexColors: true }), .8);
       for (const s2 of [-1, 1]) fur([[0, .02, 0], [s2 * .05, .03, -.06], [s2 * .07, .0, -.1]], .06);  // base tuft
     }
     if (e === "cat") { fur([[0, 0, 0], [.04, -.08, -.15], [.12, .05, -.28], [.06, .3, -.33], [.13, .45, -.3], [.2, .48, -.24]], .055, furToon, .9); }
@@ -664,6 +971,22 @@ function buildChibi() {
   if (state.wear.has("glasses") || state.activity === "study") { const gl = new THREE.Group(); gl.position.set(0, -.01, 1.03); head.add(gl);
     for (const x of [-.27, .27]) add(gl, new THREE.TorusGeometry(.2, .025, 10, 32), toon("#2A1C27"), [x, 0, 0], [0, 0, 0], [1, 1, 1], null);
     add(gl, new THREE.TorusGeometry(.06, .02, 8, 12, Math.PI), toon("#2A1C27"), [0, .03, 0], [0, 0, 0], [1, 1, 1], null); }
+  // extras: small and cute, from a set list
+  const accent = state.hair === "pink" && !state.hairHex ? "#6C8FE6" : "#F2A2C4";
+  const starShape = (r) => { const st = new THREE.Shape(); for (let i = 0; i < 10; i++) { const rr = i % 2 ? r * .45 : r, an = i * Math.PI / 5 + Math.PI / 2; st[i ? "lineTo" : "moveTo"](Math.cos(an) * rr, Math.sin(an) * rr); } return new THREE.ExtrudeGeometry(st, { depth: r * .35, bevelEnabled: true, bevelSize: r * .12, bevelThickness: r * .12, bevelSegments: 2 }); };
+  if (state.wear.has("bow")) { const bw = new THREE.Group(); bw.position.copy(sph(Math.PI * .2, -.95, 1.12)); bw.rotation.set(-.2, -.6, .35); head.add(bw);
+    for (const sx of [-1, 1]) add(bw, new THREE.ConeGeometry(.17, .3, 16), toon(accent), [sx * .16, 0, 0], [0, 0, sx * Math.PI / 2], [1, 1, .5], "thin");
+    add(bw, new THREE.SphereGeometry(.08, 12, 10), toon(darken(accent, .15)), [0, 0, .02], [0, 0, 0], [1, 1, .8], "thin"); }
+  if (state.wear.has("hairclip")) add(head, new THREE.CapsuleGeometry(.035, .2, 4, 10), toon("#F4C542"), sph(Math.PI * .3, .62, 1.12).toArray(), [0, .62, .9], [1, 1, .7], "thin");
+  if (state.wear.has("starclips")) for (const [th, a] of [[.28, .72], [.36, .5]]) { const m = add(head, starShape(.09), toon("#F4C542"), sph(Math.PI * th, a, 1.13).toArray(), [0, 0, 0], [1, 1, 1], "thin"); m.lookAt(m.position.clone().multiplyScalar(2)); }
+  if (state.wear.has("horns")) for (const sx of [-1, 1]) add(head, taperTube([new THREE.Vector3(0, 0, 0), new THREE.Vector3(sx * .05, .16, 0), new THREE.Vector3(sx * .14, .27, -.02)], .09, .02, 12, 12), toon("#FFF1D6"), sph(Math.PI * .14, sx * .75, 1.1).toArray(), [0, 0, 0], [1, 1, 1], "thin");
+  if (state.wear.has("wings")) for (const sx of [-1, 1]) { const wg = new THREE.Shape(); wg.moveTo(0, 0); wg.bezierCurveTo(.12, .14, .28, .2, .32, .1); wg.bezierCurveTo(.3, .02, .22, -.02, .2, -.04); wg.bezierCurveTo(.2, -.12, .1, -.14, 0, -.04);
+    const geo = new THREE.ExtrudeGeometry(wg, { depth: .02, bevelEnabled: true, bevelSize: .012, bevelThickness: .012, bevelSegments: 2 });
+    add(body, geo, toon("#F3E8FF"), [sx * .06, .02, -.16], [0, sx > 0 ? -.5 : Math.PI + .5, 0], [1, 1, 1], "thin"); }
+  if (state.wear.has("backpack")) { const bpC = state.outfit === "peach" ? "#6C8FE6" : "#F7A055";
+    add(body, new THREE.SphereGeometry(.15, 20, 14), toon(bpC), [0, -.08, -.22], [0, 0, 0], [1.05, 1.15, .6], "mid");
+    add(body, new THREE.SphereGeometry(.07, 14, 10), toon(darken(bpC, .15)), [0, -.14, -.3], [0, 0, 0], [1.2, .8, .5], "thin");
+    for (const sx of [-1, 1]) add(body, taperTube([new THREE.Vector3(sx * .09, .06, -.15), new THREE.Vector3(sx * .1, .1, 0), new THREE.Vector3(sx * .1, .02, .16)], .014, .014, 10, 8), toon(darken(bpC, .2)), [0, 0, 0], [0, 0, 0], [1, 1, 1], null); }
 
   // props: built in the body's space where they're used, facing her; the arms then reach for them (see animateChibi)
   const act = state.activity;
@@ -676,7 +999,7 @@ function buildChibi() {
     g.rotation.x = -.75; return g; };
   if (act === "study" || act === "writing") {
     P.book = book(act === "study" ? "#6C8FE6" : "#CDA4E8"); P.book.position.set(0, -.11, .23); propRoot.add(P.book);
-    P.tool = new THREE.Group(); propRoot.add(P.tool);
+    P.tool = new THREE.Group(); P.tool.userData.anim = true; propRoot.add(P.tool);
     if (act === "study") { add(P.tool, new THREE.CylinderGeometry(.013, .013, .2, 8), toon("#F4C542"), [0, .1, 0], [0, 0, 0], [1, 1, 1], "thin"); add(P.tool, new THREE.ConeGeometry(.013, .035, 8), toon("#E3AE8A"), [0, -.017, 0], [Math.PI, 0, 0], [1, 1, 1], null); add(P.tool, new THREE.CylinderGeometry(.014, .014, .025, 8), toon("#F2A2C4"), [0, .21, 0], [0, 0, 0], [1, 1, 1], null); }
     else { add(P.tool, new THREE.CylinderGeometry(.007, .007, .07, 6), toon("#2A1C27"), [0, .02, 0], [0, 0, 0], [1, 1, 1], null); add(P.tool, lockGeo([[0, .04, 0], [.02, .14, -.01], [.05, .26, -.03]], .045, .25, new THREE.Vector3(0, .1, -1)), toon("#FFF6EE"), [0, 0, 0], [0, 0, 0], [1, 1, 1], "thin"); }
   }
@@ -684,7 +1007,7 @@ function buildChibi() {
     P.palette = new THREE.Group(); P.palette.position.set(-.15, -.12, .17); P.palette.rotation.set(-.9, .4, .2); propRoot.add(P.palette);
     add(P.palette, new THREE.CylinderGeometry(.11, .11, .016, 28), toon("#E9C46A"), [0, 0, 0], [0, 0, 0], [1.25, 1, 1], "thin");
     ["#E25C6E", "#6C8FE6", "#4FB27A", "#F7A055", "#FFF6EE"].forEach((c, i) => add(P.palette, new THREE.SphereGeometry(.02, 10, 8), toon(c), [Math.cos(i * 1.25 + .3) * .085, .012, Math.sin(i * 1.25 + .3) * .06], [0, 0, 0], [1, .45, 1], null));
-    P.tool = new THREE.Group(); propRoot.add(P.tool);
+    P.tool = new THREE.Group(); P.tool.userData.anim = true; propRoot.add(P.tool);
     add(P.tool, new THREE.CylinderGeometry(.011, .009, .2, 8), toon("#8D5A3C"), [0, .06, 0], [0, 0, 0], [1, 1, 1], "thin"); add(P.tool, new THREE.CylinderGeometry(.013, .013, .02, 8), toon("#D9D6E6"), [0, -.045, 0], [0, 0, 0], [1, 1, 1], null); add(P.tool, new THREE.ConeGeometry(.016, .05, 10), toon("#6C8FE6"), [0, -.08, 0], [Math.PI, 0, 0], [1, 1, 1], null);
     const br = new THREE.Group(); br.position.set(-.1, 1.0, -.08); br.rotation.set(-.12, 0, .28); head.add(br);
     add(br, new THREE.SphereGeometry(1.08, 40, 20), toon("#C2473F"), [0, 0, 0], [0, 0, 0], [1, .3, 1], "mid");
@@ -692,7 +1015,7 @@ function buildChibi() {
     add(br, new THREE.CylinderGeometry(.04, .025, .16, 8), toon("#C2473F"), [0, .38, 0], [0, 0, 0], [1, 1, 1], "thin");
   }
   if (act === "cocoa") {
-    P.mug = new THREE.Group(); propRoot.add(P.mug);
+    P.mug = new THREE.Group(); P.mug.userData.anim = true; propRoot.add(P.mug);
     add(P.mug, new THREE.CylinderGeometry(.06, .054, .1, 24), toon("#F7B288"), [0, 0, 0], [0, 0, 0], [1, 1, 1], "thin");
     add(P.mug, new THREE.TorusGeometry(.028, .01, 8, 16), toon("#F7B288"), [.066, 0, 0], [0, 0, 0], [1, 1, 1], "thin");
     add(P.mug, new THREE.CylinderGeometry(.054, .054, .006, 24), toon("#6B4430"), [0, .046, 0], [0, 0, 0], [1, 1, 1], null);
@@ -708,7 +1031,7 @@ function buildChibi() {
   // put body and head in an "actor" group so we can move the whole character (turn to the easel, climb into bed)
   const actor = new THREE.Group(); chibiRoot.add(actor); actor.add(body); actor.add(head);
   const stage = {};
-  const popIn = (g) => { g.scale.setScalar(0.001); g.userData.pop = true; return g; };
+  const popIn = (g) => { g.scale.setScalar(0.001); g.userData.pop = true; g.userData.anim = true; return g; };
   if (act === "art") { // easel with a canvas, turned to face her (and partly towards you)
     const easel = popIn(new THREE.Group()); easel.position.set(.66, -.6, .3); easel.rotation.y = -1.0; easel.scale.setScalar(1.15); chibiRoot.add(easel); stage.easel = easel;
     const wood = toon("#B07A4F");
@@ -737,7 +1060,17 @@ function buildChibi() {
     const zTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"); g.font = "bold 52px Nunito, sans-serif"; g.fillStyle = "#E7B4EE"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("Z", 32, 34); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
     stage.zs = [0, 1, 2].map(() => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: zTex, transparent: true, depthWrite: false })); sp.scale.setScalar(.16); sp.visible = false; chibiRoot.add(sp); return sp; });
   }
+  // Fewer draw calls: the rigid parts under each moving node become one mesh per toon ramp, plus one
+  // outline (merge.js). Merged at full size, so the pop-in scale doesn't squash anything.
+  actor.userData.anim = body.userData.anim = head.userData.anim = true;
+  const popped = [stage.easel, stage.bed, stage.blanket].filter(Boolean), was = popped.map(g => g.scale.clone());
+  for (const g of popped) g.scale.setScalar(1);
+  if (!exportBuild) mergeRigid(chibiRoot, merged); // a model to download keeps its parts (export3d.js)
+  popped.forEach((g, i) => g.scale.copy(was[i]));
+  // hair length: the hanging groups stretch from where they hang (the fringe only a little)
+  for (const l of locks) l.pivot.scale.y = l.name === "front" ? 1 + (tune.hair - 1) * .35 : tune.hair;
   CH = { actor, stage, t0: performance.now() / 1000, body, head, hair, locks, ears, tail, arms, P, act, fang: e === "wolf" || e === "cat" || e === "fox", last: 0, hop: 0 };
+
   for (const a of arms) a.rest = a.hand.position.clone().normalize();
 }
 
@@ -758,18 +1091,32 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   if (!CH) return;
   const t = now / 1000, dt = Math.min(.05, CH.last ? t - CH.last : .016); CH.last = t;
   const k = still ? 1 : 1 - Math.exp(-dt * 9), kSlow = still ? 1 : 1 - Math.exp(-dt * 4);
-  const act = CH.act, talking = mouth === "A" || mouth === "E" || mouth === "O" || mouth === "M";
+  const act = CH.act, talking = talkOpen > 0;
   const sipCycle = (t % 6) / 6, sipping = act === "cocoa" && sipCycle > .72 && sipCycle < .95;
   if (CH.mood !== mood) { CH.mood = mood; CH.moodT = t; } const ms = t - (CH.moodT ?? 0);
   let faceMood = mood; if (sipping) faceMood = "happy";
-  drawFace({ gx: sipping ? 0 : gaze.x, gy: sipping ? -.3 : gaze.y, lid, mood: faceMood, mouth: sipping ? "M" : mouth, iris: IRIS[state.eyesC], fang: CH.fang, skin: state.skin, hairHex: HAIR[state.hair] });
-  // body: breathing; a little hop when excited, a bounce when happy, slower deeper breaths when sleepy
+  // the move playing now (a gesture from the reply, or a reaction to a sentence)
+  const pTilt = moveAt(t, "tilt"), pThink = moveAt(t, "think"), pBounce = moveAt(t, "bounce"), pNod = moveAt(t, "nod");
+  const pWave = moveAt(t, "wave"), pClap = moveAt(t, "clap"), pShrug = moveAt(t, "shrug"), env = (p) => p < 0 ? 0 : Math.sin(Math.PI * p);
+  const brow = env(pTilt) > .25 || env(pThink) > .2 || env(pShrug) > .3;
+  const tn = tuneOf(state);
+  drawFace({ gx: sipping ? 0 : gaze.x, gy: sipping ? -.3 : gaze.y, lid, mood: faceMood, mouth: sipping ? "M" : mouth, mo: Math.ceil(talkOpen * 3) / 3, iris: eyeColour(state), fang: CH.fang, skin: state.skin, hairHex: hairColour(state), brow, eyeSize: tn.eyes, eyeShape: tn.eyeShape });
+  // body: breathing; a little hop when excited, a bounce when happy, slower deeper breaths when sleepy.
+  // "surprised" crouches first (anticipation), then jumps.
   const breathRate = mood === "sleepy" || act === "sleepy" ? .9 : 1.6, br = still ? 0 : Math.sin(t * breathRate * Math.PI / 1.6);
-  const hopT = still ? 0 : mood === "excited" ? Math.abs(Math.sin(t * 5)) * 1.6 : mood === "surprised" ? Math.sin(Math.min(1, ms / .4) * Math.PI) * 2.2 : mood === "cheeky" ? Math.abs(Math.sin(t * 2.5)) * .25 : 0;
-  CH.hop += ((hopT * .06) - CH.hop) * (mood === "surprised" ? 1 : k);
+  const ANT = .14, crouch = mood === "surprised" && ms < ANT && !still;
+  const hopT = still ? 0 : (mood === "excited" ? Math.abs(Math.sin(t * 5)) * 1.6 : mood === "surprised" ? (crouch ? -.25 * Math.sin(Math.PI * ms / ANT) : Math.sin(Math.min(1, (ms - ANT) / .4) * Math.PI) * 2.2) : mood === "cheeky" ? Math.abs(Math.sin(t * 2.5)) * .25 : 0) + env(pBounce) * 1.1;
+  const hop0 = CH.hop, vy0 = CH.vy ?? 0;
+  CH.hop += ((hopT * .06) - CH.hop) * (mood === "surprised" || pBounce >= 0 ? 1 : k);
+  // squash and stretch: taller in the air, squashed on landing and in the crouch
+  CH.vy = still ? 0 : (CH.hop - hop0) / Math.max(dt, 1e-3); const lift = Math.max(-25, Math.min(25, (CH.vy - vy0) / Math.max(dt, 1e-3)));
+  if (vy0 < -.15 && CH.vy >= -.02 && CH.hop < .02) CH.land = Math.min(.12, -vy0 * .12);
+  CH.land = (CH.land ?? 0) * Math.exp(-dt * 10);
+  const ss = still ? 1 : squashStretch(CH.vy, CH.land + (crouch ? .08 * Math.sin(Math.PI * ms / ANT) : 0));
   const squash = mood === "excited" && !still ? (1 - Math.abs(Math.sin(t * 5))) * .04 : 0;
   CH.body.scale.set(1.2 * (1 + br * .012 + squash), 1.2 * (1 - br * .018 - squash), 1.2 * (1 + br * .012 + squash));
-  chibiRoot.position.y = CH.hop; chibiRoot.rotation.y = yaw + (still ? 0 : mood === "shy" ? -.25 + Math.sin(t * 1.2) * .08 : 0);
+  const feet = -.6; chibiRoot.scale.set(1 / Math.sqrt(ss), ss, 1 / Math.sqrt(ss));
+  chibiRoot.position.y = CH.hop + feet * (1 - ss); chibiRoot.rotation.y = yaw + (still ? 0 : mood === "shy" ? -.25 + Math.sin(t * 1.2) * .08 : 0);
   // whole-body sway: content and gentle when happy or loving, a cheeky lean, a slump when sad, chest out when proud
   const swayZ = still ? 0 : mood === "happy" || mood === "loving" ? Math.sin(t * 1.6) * .05 : 0;
   CH.actor.rotation.x = (CH.act === "none" || CH.act === "cocoa") ? (mood === "sad" ? .07 : mood === "proud" ? -.05 : mood === "surprised" ? -.06 * Math.max(0, 1 - ms / 1.2) : 0) : CH.actor.rotation.x;
@@ -786,6 +1133,12 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   if (state.wear.has("headphones") && !still && act !== "sleepy") { hx += Math.max(0, Math.sin(t * 6.4)) * .06; hz += Math.sin(t * 3.2) * .04; } // bopping along to the music
   if (mood === "loving") { hz += .14 + (still ? 0 : Math.sin(t * 1.6) * .04); }
   if (talking && !still) hx += Math.sin(t * 9) * .035;
+  // reactions and gestures (none touch anyone: a tilt, a nod, a wave, a clap, a shrug, a think)
+  if (!still || posing()) {
+    hz += env(pTilt) * .17 + env(pThink) * .12 + (pShrug < 0 ? 0 : Math.sin(pShrug * Math.PI * 2) * .1);
+    if (pNod >= 0) hx += Math.sin(pNod * Math.PI * 4) * .14 * (1 - pNod);
+    if (pWave >= 0) hz += Math.sin(t * 7) * .04 * env(pWave);
+  }
   if ((mood === "sleepy" || act === "sleepy") && !(act === "sleepy" && t - CH.t0 > 1.3)) { hx += .16 + (still ? 0 : Math.max(0, Math.sin(t * .6)) * .12); hz += .18; }
   if (act === "study" || act === "writing") hx += .22; // looking down at the page
   if (act === "art") { hx += .1; hy += .12; } // eyes on the canvas
@@ -830,16 +1183,30 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     if (talking && !["excited", "happy", "thinking", "surprised", "loving", "cheeky", "proud", "shy"].includes(mood)) tr = T(.22 + (still ? 0 : Math.sin(t * 2.1) * .04), -.08 + (still ? 0 : Math.sin(t * 3.3) * .05), .17);
     if (mood === "sleepy") { tl = T(-.2, -.3, .05); tr = T(.2, -.3, .05); }
   } else if (mood === "excited" || mood === "happy") { if (act !== "cocoa" && act !== "sleepy") tl = T(-.26, .3 + (still ? 0 : Math.sin(t * 9) * .03), .05); }
+  if ((!still || posing()) && act === "none") { // arm gestures, only when her hands are free
+    if (pWave >= 0) tr = T(.3 + Math.sin(t * 14) * .05, .42, .12);
+    if (pClap >= 0) { const c = .015 + Math.abs(Math.sin(t * 11)) * .085; tl = T(-c, .0, .24); tr = T(c, .0, .24); }
+    if (pShrug >= 0) { tl = T(-.34, -.02 + env(pShrug) * .06, .14); tr = T(.34, -.02 + env(pShrug) * .06, .14); }
+    if (pThink >= 0) tr = T(.04, .14, .17);
+  }
   aimArm(Lf, tl, k); if (tr) aimArm(Rt, tr, k);
+  // secondary motion: springs lag behind the head's turn and bounce with the hops
+  const turnX = (CH.head.rotation.x - (CH.prevHX ?? CH.head.rotation.x)) / Math.max(dt, 1e-3);
+  const yawNow = chibiRoot.rotation.y + CH.head.rotation.y, turnY = (yawNow - (CH.prevYaw ?? yawNow)) / Math.max(dt, 1e-3);
+  CH.prevHX = CH.head.rotation.x; CH.prevYaw = yawNow;
+  CH.springs ??= {};
+  const spr = (id, spec) => { const s = CH.springs[id] = still ? spring() : stepSpring(CH.springs[id] ?? spring(), spec, dt, Math.max(-6, Math.min(6, turnX)), Math.max(-6, Math.min(6, turnY)), lift); return s; };
   // hands turn inward to grip when holding
   for (const a of CH.arms) { const hold = act !== "none"; a.hand.rotation.y += ((hold ? -a.sx * .9 : 0) - a.hand.rotation.y) * k; }
   // ears: a quick twitch now and then, perk up when excited, droop when sleepy
   CH.ears.children.forEach(ear => { const b = ear.userData.baseRot; if (!b) return; const tw = still ? 0 : Math.max(0, Math.sin(t * 2.7 + ear.userData.sx * 2.1) - .93) * 4;
     const droop = mood === "sleepy" || act === "sleepy" ? .35 : mood === "sad" ? .5 : mood === "shy" ? .3 : mood === "excited" || mood === "surprised" ? -.15 : mood === "proud" ? -.08 : 0;
-    ear.rotation.x = b.x + tw * .3 + droop * .6; ear.rotation.z = b.z - ear.userData.sx * droop * .5; });
+    const s = spr(`ear${ear.userData.sx}`, SPRINGS.ear);
+    ear.rotation.x = b.x + tw * .3 + droop * .6 + s.x; ear.rotation.z = b.z - ear.userData.sx * droop * .5 + s.z; });
   // tail: wag speed and size follow the mood
   if (CH.tail) { const wag = { excited: 8, happy: 3, loving: 3.5, cheeky: 4.5, proud: 2.5, surprised: 0, shy: 1.4, sad: .8 }[mood] ?? (mood === "sleepy" || act === "sleepy" ? 1.1 : 2.2), amp = { excited: .65, happy: .35, loving: .4, cheeky: .45, shy: .18, sad: .1, sleepy: .15 }[mood] ?? .38;
-    CH.tail.rotation.y = still ? 0 : Math.sin(t * wag) * amp; CH.tail.rotation.x = (still ? 0 : Math.sin(t * wag * 2) * .05) + (mood === "sleepy" || mood === "sad" ? .4 : mood === "surprised" ? -.3 : mood === "shy" ? .2 : 0); }
+    const s = spr("tail", SPRINGS.animalTail);
+    CH.tail.rotation.y = (still ? 0 : Math.sin(t * wag) * amp) - s.z; CH.tail.rotation.x = (still ? 0 : Math.sin(t * wag * 2) * .05) + (mood === "sleepy" || mood === "sad" ? .4 : mood === "surprised" ? -.3 : mood === "shy" ? .2 : 0) - s.x; }
   // ── stage moments ──
   const since = t - CH.t0, S = CH.stage;
   for (const g of [S.easel, S.bed]) if (g && g.userData.pop) { const q = clamp01(since / .45); g.scale.setScalar(Math.max(.001, easeBack(q))); if (q >= 1) g.userData.pop = false; }
@@ -866,10 +1233,12 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     if (S.blanket.userData.pop && since > 2.2) { const q = clamp01((since - 2.2) / .45); S.blanket.scale.setScalar(Math.max(.001, easeBack(q))); if (q >= 1) S.blanket.userData.pop = false; }
     if (!S.blanket.userData.pop) S.blanket.scale.set(1, 1 + (still ? 0 : Math.sin(t * 1.2) * .04), 1);
     S.zs.forEach((z, i) => { z.visible = since > 2.8 && !still; const q = ((t * .35 + i / 3) % 1); z.position.set(-.3 + q * .3 + Math.sin(q * 6) * .03, .85 + q * .5, .25); z.material.opacity = Math.sin(q * Math.PI); z.scale.setScalar(.1 + q * .12); });
-    drawFace({ gx: 0, gy: 0, lid: 0, mood: "sleepy", mouth: since > 0.6 && since < 1.1 ? "O" : "O-small", iris: IRIS[state.eyesC], fang: CH.fang, skin: state.skin, hairHex: HAIR[state.hair] });
+    drawFace({ gx: 0, gy: 0, lid: 0, mood: "sleepy", mouth: since > 0.6 && since < 1.1 ? "O" : "O-small", iris: eyeColour(state), fang: CH.fang, skin: state.skin, hairHex: hairColour(state), eyeSize: tn.eyes, eyeShape: tn.eyeShape });
   }
   // hair: each lock sways and lags behind head turns
-  for (const l of CH.locks) { const sw = still ? 0 : l.amp; l.pivot.rotation.z = sw * Math.sin(t * 1.7 + l.phase) * .035; l.pivot.rotation.x = sw * (Math.sin(t * 1.3 + l.phase * 1.3) * .025 - CH.head.rotation.x * .2) + (CH.hop * -1.2 * sw); l.pivot.rotation.y = sw * -CH.head.rotation.y * .2; }
+  for (const l of CH.locks) { const sw = still ? 0 : l.amp, s = spr(l.name, l.name === "front" ? SPRINGS.front : l.name === "back" ? SPRINGS.back : SPRINGS.tail);
+    l.pivot.rotation.z = sw * Math.sin(t * 1.7 + l.phase) * .035 + s.z * (l.name === "front" ? .6 : 1);
+    l.pivot.rotation.x = sw * Math.sin(t * 1.3 + l.phase * 1.3) * .025 + s.x; }
 }
 // ── mood effects: Zs drift up when sleepy; a thought bubble fills with dots when thinking ──
 const moodFxG = new THREE.Group(); root.add(moodFxG);
@@ -923,112 +1292,31 @@ function moodFx(t, still, m, ms = 9) {
 // ── state → scene ────────────────────────────────────────────────────────────────
 function apply() {
   applyStyle();
+  updateDecal();
+  tummy.visible = state.kind !== "chibi" && !!state.decal;
   beanieMat.color.set(state.beanie);
   const isChibi = state.kind === "chibi";
   pip.visible = !isChibi; chibiRoot.visible = isChibi;
-  renderer.toneMapping = isChibi ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-  key.intensity = isChibi ? 2.2 : 1.6; rim.intensity = isChibi ? 0 : 1.2; if (hemi) { hemi.intensity = isChibi ? 1.1 : .5; hemi.groundColor.set(isChibi ? "#6a4a78" : "#2a1020"); }
   if (isChibi) buildChibi();
   chibi.visible = hair.visible = isChibi;
-  head.position.y = isChibi ? .5 : 0; head.scale.setScalar(isChibi ? .62 : 1);
+  const tn = tuneOf(state);
+  head.position.y = isChibi ? .5 : 0; head.scale.setScalar(isChibi ? .62 : tn.head);
   shadow.position.y = isChibi ? -.6 : -.83;
-  hairMat.color.set(HAIR[state.hair]); irisMat.color.set(isChibi ? IRIS[state.eyesC] : "#2A1C27"); outfitMat.color.set(OUTFIT[state.outfit]);
+  hairMat.color.set(hairColour(state)); irisMat.color.set(isChibi ? eyeColour(state) : "#2A1C27"); outfitMat.color.set(outfitColour(state));
   longHair.visible = state.hairStyle === "long"; twin.visible = state.hairStyle === "twin"; bob.visible = state.hairStyle === "bob";
   for (const k in tails) tails[k].visible = isChibi && state.ears === k;
   parts.scarf.position.y = isChibi ? -.18 : 0;
-  for (const e of ["wolf", "fox", "cat", "bunny", "bear"]) { parts[e].visible = state.ears === e; parts[e].traverse(o => { if (o.isMesh && o.material !== pinkInner) o.material = isChibi ? hairMat : bodyMat; }); }
-  for (const w of ["beanie", "scarf", "glasses", "headphones"]) parts[w].visible = state.wear.has(w);
-  if (opts.framing === "portrait" || opts.framing === "full") { frameBox = framingBox(opts.framing); resize(); }
+  for (const e of ["wolf", "fox", "cat", "bunny", "bear"]) { parts[e].visible = state.ears === e; parts[e].traverse(o => { if (o.isMesh && o.material !== pinkInner) o.material = isChibi ? hairMat : blobSkin(); }); }
+  for (const w of ["beanie", "scarf", "glasses", "headphones", "horns", "bow", "wings"]) parts[w].visible = state.wear.has(w);
+  for (const e of ["wolf", "fox", "cat", "bunny", "bear"]) parts[e].children.forEach(c => c.scale.setScalar(tn.ears));
+  S.relight(); S.reframe();
   invalidate();
 }
 
-// ── pointer: drag turns (the eyes never follow the pointer) ───────────────────────────
-const onDown = e => { dragging = true; lastX = e.clientX; try { canvas.setPointerCapture(e.pointerId); } catch { /* fine */ } canvas.style.cursor = "grabbing"; invalidate(); };
-const onMove = e => { if (!dragging) return; yawV = (e.clientX - lastX) * 0.01; yaw += yawV; lastX = e.clientX; invalidate(); };
-const onUp = () => { dragging = false; canvas.style.cursor = "grab"; invalidate(); };
-canvas.addEventListener("pointerdown", onDown); canvas.addEventListener("pointermove", onMove);
-canvas.addEventListener("pointerup", onUp); canvas.addEventListener("pointercancel", onUp);
-canvas.style.cursor = "grab"; canvas.style.touchAction = "pan-y";
-
-// ── animation loop (renders only while needed; pauses when hidden or inactive) ──────────
-function invalidate() { need = true; if (!running && !disposed) { running = true; raf = requestAnimationFrame(loop); } }
 let nextBlink = performance.now() + 2500, blinkT = -1, nextLook = 0, lastMood = "", moodT = 0;
 const gaze = new THREE.Vector2(), wander = new THREE.Vector2(), zero = new THREE.Vector2();
 
-function loop(now) {
-  running = false; if (disposed || document.hidden) return;
-  if (!active && !need) return;
-  // a small picture (the header) runs at a lower frame rate to save battery
-  if (maxFps && !need && now - lastFrame < 1000 / maxFps - 2) { running = true; raf = requestAnimationFrame(loop); return; }
-  lastFrame = now;
-  // gaze: where it likes to look, mostly at you, sometimes a glance away or up
-  if (now > nextLook) { const r = Math.random();
-    if (r < .5) wander.set((Math.random() - .5) * .15, (Math.random() - .5) * .1); else if (r < .75) wander.set((Math.random() < .5 ? -1 : 1) * (.5 + Math.random() * .5), (Math.random() - .4) * .4); else wander.set((Math.random() - .5) * .8, .45 + Math.random() * .3);
-    nextLook = now + (r < .5 ? 2200 : 900) + Math.random() * 2200; }
-  gaze.lerp(still ? zero : wander, still ? 1 : 0.08);
-  const gx = gaze.x * .055, gy = gaze.y * .04;
-  for (const e of [eL, eR]) e.position.y = gy, e.children.forEach(c => c.position.x = (c.userData.ox ??= c.position.x) + gx);
-  pip.rotation.y = yaw + (still ? 0 : gaze.x * .22); pip.rotation.x = still ? 0 : -gaze.y * .08;
-  if (!dragging) { yaw += yawV; yawV *= .9; if (Math.abs(yawV) < 1e-4) yawV = 0; }
-  // breathe + idle bob
-  const t = now / 1000;
-  const breathe = still ? 0 : Math.sin(t * 1.6) * .018;
-  pip.scale.set(1 + breathe * .6, 1 - breathe, 1 + breathe * .6); pip.position.y = still ? 0 : Math.sin(t * 1.6) * .015;
-  // blink
-  if (!still && now > nextBlink) { blinkT = now; nextBlink = now + 2500 + Math.random() * 3500; }
-  let lid = 1; if (blinkT > 0) { const k = (now - blinkT) / 160; lid = k < 1 ? Math.abs(1 - 2 * k) * .9 + .1 : 1; if (k >= 1) blinkT = -1; }
-  // mood → face
-  const m = state.mood;
-  const closedUp = m === "happy", closedDown = m === "sleepy" || m === "proud";
-  eyes.visible = !(closedUp || closedDown || m === "loving"); eR.visible = m !== "cheeky"; heartEyes.visible = m === "loving";
-  happyEyes.visible = closedUp || m === "cheeky"; happyEyes.children[0].visible = m !== "cheeky"; sleepyEyes.visible = closedDown;
-  if (m === "loving") heartEyes.children.forEach((h, i) => h.scale.setScalar(still ? 1 : 1 + Math.max(0, Math.sin(t * 6 + i * .3)) * .12)); // heartbeat
-  const big = m === "excited" ? 1.18 : m === "surprised" ? 1.28 : 1, sq = m === "sad" ? .8 : m === "shy" ? .85 : 1;
-  eL.scale.set(big, big * lid * sq, big); eR.scale.set(big, big * lid * sq, big);
-  if (m === "shy") for (const e of [eL, eR]) { e.position.y = -.04; e.children.forEach(c => c.position.x = c.userData.ox + .045); }
-  if (m === "sad") for (const e of [eL, eR]) { e.position.y = -.03; e.children.forEach(c => c.position.x = c.userData.ox); }
-  for (const c of blobCheeks) { const b = m === "shy" || m === "loving" ? 1.45 : m === "excited" ? 1.15 : 1; c.scale.set(1.25 * b, .8 * b, 1); }
-  if (m === "thinking") { eL.position.y = eR.position.y = .05; for (const e of [eL, eR]) e.children.forEach(c => c.position.x = c.userData.ox + .045); }
-  smile.visible = open.visible = flat.visible = smirk.visible = tongueOut.visible = false; smile.rotation.z = Math.PI; smile.position.y = 0; flat.scale.set(1, 1, 1);
-  const moodMouth = { happy: "smile", excited: "grin", thinking: "smirk", sleepy: "O-small", surprised: "O", shy: "wavy", sad: "frown", proud: "smirk", loving: "smile", cheeky: "tongue" }[m] || "smile-small";
-  // while talking, the voice picks the shape: a closed "M", then "E", "O" and a wide "A" as it gets louder
-  const mouth = talkOpen <= 0 ? moodMouth : talkOpen < .3 ? "M" : talkOpen < .55 ? "E" : talkOpen < .8 ? "O" : "A";
-  if (mouth === "smile") { smile.visible = true; smile.scale.set(1.25, 1.25, 1); }
-  else if (mouth === "smile-small") { smile.visible = true; smile.scale.set(.85, .7, 1); }
-  else if (mouth === "smirk") smirk.visible = true;
-  else if (mouth === "frown") { smile.visible = true; smile.rotation.z = 0; smile.scale.set(.85, .75, 1.6); smile.position.y = -.03; }
-  else if (mouth === "wavy") { flat.visible = true; flat.scale.set(1, .7, 1); }
-  else if (mouth === "tongue") { smile.visible = true; smile.scale.set(.8, .7, 1); tongueOut.visible = true; }
-  else if (mouth === "grin") { open.visible = true; open.scale.set(1.6, 1.3, 1); tongue.visible = true; }
-  else if (mouth === "M") { flat.visible = true; flat.scale.set(.8, 1, 1); }
-  else if (mouth === "E") { open.visible = true; open.scale.set(1.15, .5, 1); tongue.visible = false; }
-  else if (mouth === "A") { open.visible = true; open.scale.set(1.05, 1.15, 1); tongue.visible = true; }
-  else { open.visible = true; const s = { O: [.75, 1.05], "O-small": [.55, .55] }[mouth] || [1, 1]; open.scale.set(s[0], s[1], 1); tongue.visible = false; }
-  // gentle sway of the blob's ears and the chibi's tail
-  const sway = still ? 0 : Math.sin(t * 2.2) * .04;
-  for (const t2 of Object.values(tails)) if (t2.visible) t2.rotation.y = still ? 0 : Math.sin(t * 2.6) * .35;
-  for (const e of ["wolf", "fox", "cat", "bunny", "bear"]) parts[e].children.forEach((c, i) => c.rotation.y = (i ? -1 : 1) * sway);
-  if (state.kind === "chibi") animateChibi(now, still, gaze, lid, m, mouth);
-  if (m !== lastMood) { lastMood = m; moodT = t; }
-  const ms = t - moodT;
-  if (state.kind !== "chibi" && !still) { // the blob moves with its mood too
-    pip.rotation.z = m === "happy" || m === "loving" ? Math.sin(t * 1.6) * .07 : m === "shy" ? .1 + Math.sin(t * 1.1) * .03 : m === "cheeky" ? -.12 : 0;
-    if (m === "excited") pip.position.y += Math.abs(Math.sin(t * 5)) * .14;
-    if (m === "surprised") pip.position.y += Math.sin(Math.min(1, ms / .45) * Math.PI) * .22;
-    if (m === "sad") { pip.rotation.x += .14; pip.position.y -= .03; }
-    if (m === "proud") pip.rotation.x -= .12;
-    if (m === "shy") pip.rotation.y -= .25;
-  } else if (state.kind !== "chibi") pip.rotation.z = 0;
-  moodFx(t, still, m, ms);
-  renderer.render(scene, camera);
-  const animating = active && (!still || blinkT > 0 || dragging || yawV !== 0);
-  need = false;
-  if (animating) { running = true; raf = requestAnimationFrame(loop); }
-}
-const onVisible = () => { if (!document.hidden) invalidate(); };
-document.addEventListener("visibilitychange", onVisible);
-
-// ── pictures: render into an image, framed on the head and shoulders or the whole character ──
+// ── pictures: framed on the head and shoulders or the whole character ──
 function visBox(obj) { const b = new THREE.Box3(), tb = new THREE.Box3(); obj.updateWorldMatrix(true, true);
   (function walk(o) { if (!o.visible) return; if (o.isMesh && o.geometry) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); tb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); b.union(tb); } for (const c of o.children) walk(c); })(obj);
   return b; }
@@ -1041,66 +1329,84 @@ function framingBox(framing) {
   box.min.y = hc.y - .78; box.min.x = Math.max(box.min.x, hc.x - .75); box.max.x = Math.min(box.max.x, hc.x + .75);
   return box;
 }
-function aimAt(box, framing, margin) {
-  const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
-  const half = Math.max(sz.y / 2, sz.x / 2 / camera.aspect) * (margin ?? (framing === "full" ? 1.08 : 1.12));
-  camera.position.set(c.x, c.y, c.z + half / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) + sz.z / 2); camera.lookAt(c);
-  camera.updateProjectionMatrix();
-}
 /** Runs `fn` with the look's own things only (no music headphones), for pictures. */
 function plain(fn) {
   if (!music || lending || ownWear.has("headphones")) return fn();
   lending = true; state.wear = new Set(ownWear); apply();
   try { return fn(); } finally { lending = false; state.wear = musicWear(ownWear, music); apply(); }
 }
-function snapshot(framing, px, clear) { return plain(() => snapshotNow(framing, px, clear)); }
-function snapshotNow(framing = "portrait", px = 1024, clear = false) {
-  const w = px, h = framing === "full" ? Math.round(px * 1.25) : px;
-  const pr = renderer.getPixelRatio(), pos = camera.position.clone(), quat = camera.quaternion.clone();
+function snapshotNow(framing = "portrait", px = 1024, clear = false, fixedBox = null) {
   if (state.kind === "chibi" && !CH) buildChibi();
-  // make sure the pose is current, even when nothing has animated yet
-  loopOnce();
-  const box = framingBox(framing);
-  const shadowWas = shadow.visible; if (clear) shadow.visible = false; // no floor shadow on a see-through picture
-  renderer.setPixelRatio(1); renderer.setSize(w, h, false); camera.aspect = w / h;
-  aimAt(box, framing);
-  renderer.render(scene, camera);
-  const out = document.createElement("canvas"); out.width = w; out.height = h; const g = out.getContext("2d");
-  if (!clear) { g.fillStyle = "#211520"; g.fillRect(0, 0, w, h); const r = g.createRadialGradient(w / 2, h * .42, 0, w / 2, h * .42, Math.max(w, h) * .7); r.addColorStop(0, "rgba(231,180,238,.30)"); r.addColorStop(1, "rgba(231,180,238,0)"); g.fillStyle = r; g.fillRect(0, 0, w, h); }
-  g.drawImage(renderer.domElement, 0, 0, w, h);
-  shadow.visible = shadowWas; renderer.setPixelRatio(pr); camera.position.copy(pos); camera.quaternion.copy(quat); camera.aspect = 1; resize(); invalidate();
-  return out;
+  return S.capture(() => fixedBox ?? framingBox(framing), framing, px, clear);
 }
-/** One frame of the pose without scheduling another (for pictures taken before anything moved). */
-function loopOnce() { const a = active, n = need; active = false; need = true; const r = running; running = false; loop(performance.now()); running = r; active = a; need = n; }
+function snapshot(framing, px, clear) { return plain(() => snapshotNow(framing, px, clear)); }
+/**
+ * Pictures from several angles (yaw in radians, 0 = facing you), posed with no movement and framed
+ * the same for every angle (so a turntable doesn't wobble).
+ */
+function turnaround(yaws, framing = "full", px = 512, clear = false) {
+  return plain(() => {
+    const wasStill = still, wasYaw = yaw, wasV = yawV; still = true; yawV = 0;
+    try {
+      if (state.kind === "chibi" && !CH) buildChibi();
+      let box = null;
+      for (const y of yaws) { yaw = y; loopOnce(); const b = framingBox(framing); box = box ? box.union(b) : b; }
+      return yaws.map(y => { yaw = y; return snapshotNow(framing, px, clear, box); });
+    } finally { still = wasStill; yaw = wasYaw; yawV = wasV; invalidate(); }
+  });
+}
 
 // ── tidy up ────────────────────────────────────────────────────────────────────────
 function dispose() {
-  if (disposed) return;
-  disposed = true; cancelAnimationFrame(raf); ro.disconnect();
-  document.removeEventListener("visibilitychange", onVisible);
-  canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointermove", onMove);
-  canvas.removeEventListener("pointerup", onUp); canvas.removeEventListener("pointercancel", onUp);
+  S.scene.remove(root);
   const mats = new Set(), texs = new Set();
-  scene.traverse(o => { if (o.geometry) o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []; for (const m of ms) mats.add(m); });
-  for (const m of [bodyMat, dark, irisMat, pupilMat, hairMat, outfitMat, shoeMat, white, mouthMat, tongueMat, cheekMat, pinkInner, beanieMat, scarfMat, frameMat, lensMat, phoneMat, OL.thick, OL.mid, OL.thin]) mats.add(m);
+  root.traverse(o => { if (o.geometry) o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []; for (const m of ms) mats.add(m); });
+  for (const m of [bodyMat, ...(toonBody ? [toonBody] : []), dark,
+ irisMat, pupilMat, hairMat, outfitMat, shoeMat, white, mouthMat, tongueMat, cheekMat, pinkInner, beanieMat, scarfMat, frameMat, lensMat, phoneMat, OL.thick, OL.mid, OL.thin, ...merged.keep]) mats.add(m);
   for (const m of mats) { for (const k of ["map", "normalMap", "gradientMap"]) if (m[k]) texs.add(m[k]); m.dispose(); }
-  for (const t of [noiseNormal, shadowTex, faceTex, toonRamp, skinRamp, ...texs]) t.dispose();
-  if (scene.environment) scene.environment.dispose();
-  pmrem.dispose(); renderer.dispose();
-  try { renderer.forceContextLoss(); } catch { /* fine */ }
+  for (const t of [noiseNormal, shadowTex, faceTex, decalTex, toonRamp, skinRamp, ...texs]) t.dispose();
+
 }
 
-resize(); apply();
-return {
-  setLook(l) { state = toState(l); ownWear = new Set(state.wear); state.wear = musicWear(ownWear, music); apply(); },
-  setMusic(on) { on = !!on; if (on === music) return; music = on; state.wear = musicWear(ownWear, music); apply(); },
-  setMood(m) { state.mood = m; invalidate(); },
-  setActivity(a) { if (state.activity === a) return; state.activity = a; apply(); },
-  setStill(s) { still = !!s; invalidate(); },
-  setActive(a) { active = !!a; invalidate(); },
-  setMouth(open) { const v = Math.max(0, Math.min(1, Number(open) || 0)); if (v === talkOpen) return; talkOpen = v; invalidate(); },
+const api = {
+  setLook(l) { state = toState(l); ownWear = new Set(state.wear); state.wear = musicWear(ownWear, music); apply(); poke(); },
+  setMusic(on) { on = !!on; if (on === music) return; music = on; state.wear = musicWear(ownWear, music); apply(); poke(); },
+  setMood(m) { if (state.mood !== m) S.mark(performance.now()); state.mood = m; invalidate(); },
+  setActivity(a) { if (state.activity === a) return; state.activity = a; apply(); poke(); },
+  /** A little reaction to a sentence: "tilt" (a question), "bounce" (an exclamation), "nod" (a yes). */
+  react(kind) { if (!MOVE_SECS[kind] || still || S.reduced()) return; move = { kind, t0: performance.now() / 1000 }; poke(); },
+  /** A gesture from the reply (a closed list: nod, wave, clap, shrug, think). */
+  gesture(name) { if (!isGesture(name) || still || S.reduced()) return; move = { kind: name, t0: performance.now() / 1000 }; poke(); },
+  /** A held pose for a picture (the scene composer): one of the gestures at its peak, or null for none. */
+  pose(name) { move = isGesture(name) ? { kind: name, t0: 0, hold: name === "nod" ? .12 : name === "shrug" ? .25 : .5 } : null; poke(); },
+  /** Talking: a number (how open, 0–1) or { open, shape } with a viseme (A, E, I, O, U, MBP, FV, rest). */
+  setMouth(m) {
+    const o = typeof m === "object" && m ? m : { open: m };
+    const v = Math.max(0, Math.min(1, Number(o.open) || 0)), s = VISEME_SET.has(o.shape) ? o.shape : null;
+    if (v === talkOpen && s === talkShape) return; talkOpen = v; talkShape = s; poke(); },
+  /** Where it stands on the stage (x, z) and which way it faces (yaw, radians). */
+  place(x = 0, z = 0, facing = yaw) { root.position.set(x, 0, z); yaw = facing; yawV = 0; S.reframe(); poke(); },
   snapshot,
+  turnaround,
+  getLook() { return normaliseLook({ ...state, wear: [...ownWear] }); },
+  /** The character as a 3D file to keep: "glb" (glTF) or "usdz" (iPhone AR). Made here, at rest, without the music headphones. */
+  exportModel(format = "glb") {
+    const group = plain(() => {
+      const wasStill = still, wasYaw = yaw, wasV = yawV; still = true; yaw = 0; yawV = 0;
+      const chibiNow = state.kind === "chibi";
+      try {
+        if (chibiNow) { exportBuild = true; buildChibi(); }
+        S.loopOnce(); // the pose at rest, and the face drawn
+        const headTexture = chibiNow ? bakedHeadTexture(faceCanvas, SKIN[state.skin]) : null;
+        return prepareExport(chibiNow ? chibiRoot : pip, { format, headTexture });
+      } finally {
+        if (chibiNow) { exportBuild = false; buildChibi(); }
+        still = wasStill; yaw = wasYaw; yawV = wasV; invalidate();
+      }
+    });
+    return writeModel(group, format);
+  },
+
   /** A still head-and-shoulders picture (PNG data URL) for each mood, posed with no movement. */
   moodPictures(moods, px = 256) {
     return plain(() => {
@@ -1111,6 +1417,108 @@ return {
       return out;
     });
   },
-  dispose,
 };
+
+// What the stage needs from an actor.
+return {
+  api, apply, dispose, framingBox,
+  kind: () => state.kind,
+  nextBlink: () => nextBlink,
+  setStillRaw(s) { still = s; },
+  turnBy(d) { yawV = d; yaw += d; },
+  shadowShown(v) { const was = shadow.visible; if (v !== null) shadow.visible = v; return was; },
+  toneMapped(on) { chibiRoot.traverse(o => { for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) if (m.toneMapped !== on) { m.toneMapped = on; m.needsUpdate = true; } }); },
+  /** One frame of motion. True while something is moving (a blink, talking, a gesture, a spin). */
+  tick(now) {
+    // gaze: where it likes to look, mostly at you, sometimes a glance away or up
+    if (now > nextLook) { const r = Math.random();
+      if (r < .5) wander.set((Math.random() - .5) * .15, (Math.random() - .5) * .1); else if (r < .75) wander.set((Math.random() < .5 ? -1 : 1) * (.5 + Math.random() * .5), (Math.random() - .4) * .4); else wander.set((Math.random() - .5) * .8, .45 + Math.random() * .3);
+      nextLook = now + (r < .5 ? 2200 : 900) + Math.random() * 2200; }
+    gaze.lerp(still ? zero : wander, still ? 1 : 0.08);
+    const gx = gaze.x * .055, gy = gaze.y * .04;
+    for (const e of [eL, eR]) e.position.y = gy, e.children.forEach(c => c.position.x = (c.userData.ox ??= c.position.x) + gx);
+    pip.rotation.y = yaw + (still ? 0 : gaze.x * .22); pip.rotation.x = still ? 0 : -gaze.y * .08;
+    if (!S.isDragging(api)) { yaw += yawV; yawV *= .9; if (Math.abs(yawV) < 1e-4) yawV = 0; }
+    // breathe + idle bob
+    const t = now / 1000;
+    const breathe = still ? 0 : Math.sin(t * 1.6) * .018;
+    pip.scale.set(1 + breathe * .6, 1 - breathe, 1 + breathe * .6); pip.position.y = still ? 0 : Math.sin(t * 1.6) * .015;
+    // blink
+    if (!still && now > nextBlink) { blinkT = now; nextBlink = now + 2500 + Math.random() * 3500; }
+    let lid = 1; if (blinkT > 0) { const k = (now - blinkT) / 160; lid = k < 1 ? Math.abs(1 - 2 * k) * .9 + .1 : 1; if (k >= 1) blinkT = -1; }
+    // mood → face
+    const m = state.mood;
+    const closedUp = m === "happy", closedDown = m === "sleepy" || m === "proud";
+    eyes.visible = !(closedUp || closedDown || m === "loving"); eR.visible = m !== "cheeky"; heartEyes.visible = m === "loving";
+    happyEyes.visible = closedUp || m === "cheeky"; happyEyes.children[0].visible = m !== "cheeky"; sleepyEyes.visible = closedDown;
+    if (m === "loving") heartEyes.children.forEach((h, i) => h.scale.setScalar(still ? 1 : 1 + Math.max(0, Math.sin(t * 6 + i * .3)) * .12)); // heartbeat
+    const big = m === "excited" ? 1.18 : m === "surprised" ? 1.28 : 1, sq = m === "sad" ? .8 : m === "shy" ? .85 : 1;
+    { const tn = tuneOf(state), b2 = big * tn.eyes, sh = 1 - .28 * tn.eyeShape; eL.scale.set(b2, b2 * lid * sq * sh, b2); eR.scale.set(b2, b2 * lid * sq * sh, b2); }
+
+    if (m === "shy") for (const e of [eL, eR]) { e.position.y = -.04; e.children.forEach(c => c.position.x = c.userData.ox + .045); }
+    if (m === "sad") for (const e of [eL, eR]) { e.position.y = -.03; e.children.forEach(c => c.position.x = c.userData.ox); }
+    for (const c of blobCheeks) { const b = m === "shy" || m === "loving" ? 1.45 : m === "excited" ? 1.15 : 1; c.scale.set(1.25 * b, .8 * b, 1); }
+    if (m === "thinking") { eL.position.y = eR.position.y = .05; for (const e of [eL, eR]) e.children.forEach(c => c.position.x = c.userData.ox + .045); }
+    smile.visible = open.visible = flat.visible = smirk.visible = tongueOut.visible = false; smile.rotation.z = Math.PI; smile.position.y = 0; flat.scale.set(1, 1, 1);
+    const moodMouth = { happy: "smile", excited: "grin", thinking: "smirk", sleepy: "O-small", surprised: "O", shy: "wavy", sad: "frown", proud: "smirk", loving: "smile", cheeky: "tongue" }[m] || "smile-small";
+    // while talking, the voice picks the shape: a closed "M", then "E", "O" and a wide "A" as it gets louder
+    // while talking, the voice picks the shape (a viseme: audio.ts and visemes.ts); loudness alone if there's none
+    const mouth = talkOpen <= 0 ? moodMouth : talkShape && talkShape !== "rest" ? talkShape : talkOpen < .3 ? "MBP" : talkOpen < .55 ? "E" : talkOpen < .8 ? "O" : "A";
+    if (mouth === "smile") { smile.visible = true; smile.scale.set(1.25, 1.25, 1); }
+    else if (mouth === "smile-small") { smile.visible = true; smile.scale.set(.85, .7, 1); }
+    else if (mouth === "smirk") smirk.visible = true;
+    else if (mouth === "frown") { smile.visible = true; smile.rotation.z = 0; smile.scale.set(.85, .75, 1.6); smile.position.y = -.03; }
+    else if (mouth === "wavy") { flat.visible = true; flat.scale.set(1, .7, 1); }
+    else if (mouth === "tongue") { smile.visible = true; smile.scale.set(.8, .7, 1); tongueOut.visible = true; }
+    else if (mouth === "grin") { open.visible = true; open.scale.set(1.6, 1.3, 1); tongue.visible = true; }
+    else if (mouth === "M" || mouth === "MBP") { flat.visible = true; flat.scale.set(.8, mouth === "MBP" ? 1.25 : 1, 1); }
+    else if (mouth === "FV") { flat.visible = true; flat.scale.set(1.05, .8, 1); open.visible = true; open.scale.set(.9, .28, 1); tongue.visible = false; }
+    else if (mouth === "E") { open.visible = true; open.scale.set(1.15, .5 * (.6 + .4 * talkOpen), 1); tongue.visible = false; }
+    else if (mouth === "I") { open.visible = true; open.scale.set(1.3, .3, 1); tongue.visible = false; }
+    else if (mouth === "U") { open.visible = true; open.scale.set(.48, .58, 1); tongue.visible = false; }
+    else if (mouth === "A") { open.visible = true; open.scale.set(1.05, 1.15 * (.6 + .4 * talkOpen), 1); tongue.visible = true; }
+    else { open.visible = true; const s = { O: [.75, 1.05], "O-small": [.55, .55] }[mouth] || [1, 1]; open.scale.set(s[0], s[1], 1); tongue.visible = false; }
+    // gentle sway of the blob's ears and the chibi's tail
+    const sway = still ? 0 : Math.sin(t * 2.2) * .04;
+    for (const t2 of Object.values(tails)) if (t2.visible) t2.rotation.y = still ? 0 : Math.sin(t * 2.6) * .35;
+    for (const e of ["wolf", "fox", "cat", "bunny", "bear"]) parts[e].children.forEach((c, i) => c.rotation.y = (i ? -1 : 1) * sway);
+    if (state.kind === "chibi") animateChibi(now, still, gaze, lid, m, mouth);
+    if (m !== lastMood) { lastMood = m; moodT = t; S.mark(now); }
+    const ms = t - moodT;
+    if (state.kind !== "chibi" && !still) { // the blob moves with its mood too
+      pip.rotation.z = m === "happy" || m === "loving" ? Math.sin(t * 1.6) * .07 : m === "shy" ? .1 + Math.sin(t * 1.1) * .03 : m === "cheeky" ? -.12 : 0;
+      if (m === "excited") pip.position.y += Math.abs(Math.sin(t * 5)) * .14;
+      if (m === "surprised") pip.position.y += Math.sin(Math.min(1, ms / .45) * Math.PI) * .22;
+      if (m === "sad") { pip.rotation.x += .14; pip.position.y -= .03; }
+      if (m === "proud") pip.rotation.x -= .12;
+      if (m === "shy") pip.rotation.y -= .25;
+      // reactions and gestures on the blob: it has no arms, so the whole body says it
+      const env = (p) => p < 0 ? 0 : Math.sin(Math.PI * p), pAt = (k) => moveAt(t, k);
+      const pN = pAt("nod"), pB = pAt("bounce"), pT = pAt("tilt"), pW = pAt("wave"), pC = pAt("clap"), pS = pAt("shrug"), pK = pAt("think");
+      if (pN >= 0) pip.rotation.x += Math.sin(pN * Math.PI * 4) * .12 * (1 - pN);
+      if (pB >= 0) pip.position.y += env(pB) * .1;
+      pip.rotation.z += env(pT) * .14 + env(pK) * .1 + (pW >= 0 ? Math.sin(t * 12) * .08 * env(pW) : 0) + (pS >= 0 ? Math.sin(pS * Math.PI * 2) * .1 : 0);
+      if (pC >= 0) pip.position.y += Math.abs(Math.sin(t * 11)) * .05 * env(pC);
+    } else if (state.kind !== "chibi") pip.rotation.z = 0;
+    moodFx(t, still, m, ms);
+    return blinkT > 0 || talkOpen > 0 || (move !== null && move.hold == null) || yawV !== 0;
+  },
+};
+}
+
+export function createPipStage(canvas, look = DEFAULT_LOOK, opts = {}) {
+  const stage = createStage(canvas, opts);
+  const a = stage.addActor(look, opts);
+  if (opts.room) stage.setRoom(opts.room);
+
+  const api = {
+    ...a,
+    setStill: (s) => stage.setStill(s),
+    setActive: (v) => stage.setActive(v),
+    setRoom: (r) => stage.setRoom(r),
+    dispose: () => stage.dispose(),
+  };
+  // In development only: the stage on its canvas, for poking at from the console and the screenshot scripts.
+  if (import.meta.env?.DEV) canvas.__pipStage = api;
+  return api;
 }

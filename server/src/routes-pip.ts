@@ -10,7 +10,10 @@ import { energyNow } from "./companion/chat.js";
 import { loadProfile, saveProfile } from "./settings.js";
 import { checkOutputRules } from "./safety/rules.js";
 import { screenInput } from "./reporting/outside.js";
-import { OC_TRAITS } from "./desk/oc.js";
+import { getCharacter, OC_TRAITS } from "./desk/oc.js";
+import { checkOutputAll } from "./safety/chunks.js";
+import { PanelBody, panelSvg } from "./pip/panel.js";
+import { decalWords } from "./pip/look.js";
 import { describe, Look, loadPipLook, PICTURE_MOODS, pipPicture, PICTURE_MAX_BYTES, pngFromDataUrl, savePipLook, type PictureMood } from "./pip/look.js";
 import type { AppDeps } from "./routes.js";
 
@@ -50,7 +53,26 @@ Catchphrase: ${or(b.catchphrase, "none")}
 Creator's notes: ${or(b.notes, "none")}`;
 }
 
+/**
+ * Text stamps on a look (stickers and drawing): checked like chat before a look is saved, here and
+ * for characters (routes.ts). The input check reports a worry (she's told first); then the output
+ * check. False when refused (the reply is already sent).
+ */
+export async function stampsOk(d: AppDeps, reply: FastifyReply, words: string[], where: string): Promise<boolean> {
+  if (!words.length) return true;
+  const text = words.join("\n");
+  const ok = await screenInput({ db: d.db, reporters: d.reporters, safety: d.safety, childName: childName(d.db) }, reply, text, where, {
+    categories: ["sexual", "romance", "personal_info"],
+    message: (bad) => bad.includes("personal_info") ? "Leave out personal details like your address or school." : COSY,
+  });
+  if (!ok) return false;
+  const v = await checkOutputAll(d.safety, words, text, "chat");
+  if (!v.ok) { reply.code(422).send({ error: `${COSY} Try different words on the sticker?` }); return false; }
+  return true;
+}
+
 export function registerPip(app: FastifyInstance, d: AppDeps) {
+
   const { db, llm, safety } = d;
   /** Text she typed here gets the same check as anywhere outside chat (worries reported, she's told first). */
   const okText = async (reply: FastifyReply, text: string, where: string) => {
@@ -83,6 +105,7 @@ export function registerPip(app: FastifyInstance, d: AppDeps) {
       moods[m] = buf;
     }
     if (b.data.look.name && !(await okText(reply, b.data.look.name, "Pip's name in My Pip"))) return;
+    if (!(await stampsOk(d, reply, decalWords(b.data.look), "a sticker on My Pip"))) return;
     // The name on My Pip is Pip's name everywhere (the header, profile, chat), so it renames Pip too.
     const name = b.data.look.name.trim();
     const profile = name && name !== loadProfile(db).name ? saveProfile(db, { ...loadProfile(db), name: name.slice(0, 24) }) : null;
@@ -124,6 +147,30 @@ export function registerPip(app: FastifyInstance, d: AppDeps) {
     } catch (err) {
       if (err instanceof OfflineError) return reply.code(503).send({ error: err.message });
       throw err;
+    }
+  });
+
+  // ── A comic panel from the scene composer, saved on the desk ──────────────────────────────
+  // The picture is drawn in the app (procedural 3D, never photo-real); every word in it (the title
+  // and each bubble) gets the input check (worries reported) and the output check before anything
+  // is saved, and the bubbles are drawn here from that checked text.
+  app.post("/api/pip/panel", { preHandler: child, bodyLimit: 600_000, config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const parsed = PanelBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "That panel can’t be saved." });
+    const p = parsed.data;
+    if (p.characterIds.some((id) => !getCharacter(db, id))) return reply.code(400).send({ error: "One of those characters isn’t there any more." });
+    const words = [p.title, ...p.bubbles.map((b) => b.text)];
+    if (!(await okText(reply, words.join("\n"), "a comic panel"))) return;
+    const v = await checkOutputAll(safety, words, words.join("\n"), "desk");
+    if (!v.ok) return reply.code(422).send({ error: `${COSY} Try different words in the bubbles?` });
+    try {
+      const n = p.bubbles.length;
+      return await d.studio.desk.create({
+        kind: "panel", title: p.title, icon: "💬", format: "svg", characterIds: p.characterIds,
+        summary: n ? `a comic panel · ${n} speech bubble${n === 1 ? "" : "s"}` : "a comic panel", content: panelSvg(p),
+      });
+    } catch (err) {
+      return reply.code(502).send({ error: `The desk couldn’t save it: ${(err as Error).message}` });
     }
   });
 }
