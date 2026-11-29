@@ -187,6 +187,7 @@ export function Builder(props: BuilderProps) {
   if (query) {
     const hits: [ThumbKind, string, Part[], (id: string) => void, (id: string) => boolean][] = [
       ...SLOTS.map((s) => [s, SLOT_NAMES[s], CAT.clothes[s].filter((p) => match(p, query, tag)), (id: string) => setPiece(s, { id }), (id: string) => R.clothes[s].id === id] as [ThumbKind, string, Part[], (id: string) => void, (id: string) => boolean]),
+      ["hairStyle", "Hair", CAT.hairStyles.filter((p) => match(p, query, tag)), (id) => set({ hairStyle: id }), (id) => look.hairStyle === id],
       ["hat", "Hats", CAT.hats.filter((p) => match(p, query, tag)), (id) => set({ hat: { id } }), (id) => R.hat?.id === id],
       ["acc", "Accessories", CAT.accessories.filter((p) => match(p, query, tag)), (id) => toggleAcc(id), (id) => R.acc.some((a) => a.id === id)],
       ["ear", "Ears", CAT.ears.filter((p) => match(p, query, tag)), (id) => pickEar(id), (id) => R.ear?.id === id],
