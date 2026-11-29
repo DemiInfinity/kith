@@ -215,6 +215,10 @@ describe("model lines", () => {
     }
     expect(remarkState(db, NOON).count).toBe(0);
   });
+  it("never invites the model to guess which character it is", () => {
+    expect(eventWords({ kind: "oc.look", part: "hat", characterId: 999 }, factsFor(db, { kind: "oc.look", part: "hat", characterId: 999 }))).toMatch(/don't name or guess/);
+    expect(eventWords({ kind: "oc.look", part: "hat" }, factsFor(db, { kind: "oc.look", part: "hat" }))).toMatch(/don't guess a name/);
+  });
   it("the prompt keeps to the rules and uses profile.name", () => {
     const p = { ...loadProfile(db), name: "Nova" };
     const s = remarkSystem(p, "");

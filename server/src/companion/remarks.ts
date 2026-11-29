@@ -281,13 +281,14 @@ const SCREEN_WORDS: Record<RemarkScreen, string> = {
 };
 /** What happened, in plain words for the model (names from her data, as data). */
 export function eventWords(e: RemarkEvent, f: Facts): string {
-  const who = f.name || "a character";
+  // An unnamed (or unsaved) character: the model mustn't guess one of her others.
+  const who = f.name || "one of her characters (which one isn't known: don't name or guess them)";
   switch (e.kind) {
     case "oc.created": return `made a new character${f.name ? ` called ${f.name}` : ""}`;
     case "oc.renamed": return `renamed a character to ${who}`;
     case "oc.saved": return `saved ${who}`;
     case "oc.world": return `put ${who} in the world ${f.world || "(unnamed)"}`;
-    case "oc.look": return `changed ${who}'s ${e.part ? PART_WORD[e.part] : "look"}`;
+    case "oc.look": return e.characterId || f.name ? `changed the ${e.part ? PART_WORD[e.part] : "look"} of ${who}` : `changed the ${e.part ? PART_WORD[e.part] : "look"} (of the character or look she's building; don't guess a name)`;
     case "oc.relationship": return `gave ${who} a ${f.rel?.kind ?? "relationship"}${f.rel?.with ? ` (${f.rel.with})` : ""}`;
     case "oc.timeline": return `added an event to ${f.world || "a world"}'s timeline`;
     case "map.pin": return `put a new place on the map${f.map ? ` ${f.map}` : ""}`;
