@@ -139,7 +139,7 @@ export component SortBanner inherits Rectangle {
     accessible-live-region: polite;
     bl := HorizontalLayout {
         padding-left: 14px; padding-right: 14px; padding-top: 12px; padding-bottom: 12px; spacing: 12px;
-        Text { text: OcStore.banner + ": " + OcStore.banner-names; font-family: Theme.sans; font-size: 15px; color: Theme.text; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; accessible-role: none; }
+        HorizontalLayout { horizontal-stretch: 1; Text { text: OcStore.banner; font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.text; vertical-alignment: center; accessible-role: none; } Text { text: ": " + OcStore.banner-names; font-family: Theme.sans; font-size: 15px; color: Theme.text; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; accessible-role: none; } }
         LButton { kind: LKind.ghost; text: @tr("Sort them"); clicked => { OcStore.sort-open(); } }
     }
 }

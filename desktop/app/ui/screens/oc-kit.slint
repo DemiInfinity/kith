@@ -90,7 +90,7 @@ export component MkRange inherits Rectangle {
         if (s != root.value) { root.changed(s); }
     }
     Rectangle { y: (parent.height - 6px) / 2; height: 6px; border-radius: 3px; background: Theme.line; }
-    Rectangle { y: (parent.height - 6px) / 2; width: root.f * (parent.width - 20px) + 10px; height: 6px; border-radius: 3px; background: Theme.lilac; }
+    Rectangle { x: 0; y: (parent.height - 6px) / 2; width: root.f * (parent.width - 20px) + 10px; height: 6px; border-radius: 3px; background: Theme.lilac; }
     Rectangle {
         x: root.f * (parent.width - 20px); y: (parent.height - 20px) / 2; width: 20px; height: 20px; border-radius: 10px;
         background: Theme.lilac-soft; border-width: fs.has-focus ? 3px : 0px; border-color: Theme.text;

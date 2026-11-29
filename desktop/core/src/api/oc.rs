@@ -49,6 +49,9 @@ pub const ROUTES: &[&str] = &[
     "GET /api/oc/maps/:id",
     "PUT /api/oc/maps/:id",
     "DELETE /api/oc/maps/:id",
+    // Little comments while she creates (the hub is crate::remarks; the status is the bubble's).
+    "POST /api/pip/remark",
+    "GET /api/pip/remark/status",
 ];
 
 /// The personality chips (OC_TRAITS in packages/core/src/types.ts).
