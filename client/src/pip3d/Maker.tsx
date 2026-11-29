@@ -73,8 +73,10 @@ export function useSay(): [string, (t: string) => void] {
 }
 
 /** The stage: the character in 3D (or its picture when WebGL isn't there), name plate and picture menu. */
-export function MakerStage({ look, still, onStage, title, say, fallback, menu, music = false, room }: {
+export function MakerStage({ look, still, onStage, title, say, fallback, menu, music = false, room, before }: {
   look: Look; still: boolean; onStage: (s: PipStage | null) => void; title: string; say: string; fallback: React.ReactNode; menu: React.ReactNode;
+  /** Hold to see the look from before this visit's changes. */
+  before?: { peek: (on: boolean) => void };
   /** My Pip: Pip's room behind it, with a switch. */
   room?: { spec: RoomSpec | null; toggle: () => void };
   /** My Pip, while music plays on her Mac: headphones on the stage only (not in the look or its pictures). */
@@ -83,7 +85,11 @@ export function MakerStage({ look, still, onStage, title, say, fallback, menu, m
   return (
     <section className="mk-stage" aria-label={`${title} in 3D`}>
       <Pip3D look={look} still={still} onStage={onStage} music={music} room={room?.spec ?? null} label={`${title} in 3D. Drag to turn round.`} fallback={<div className="mk-fallback">{fallback}</div>} />
-      {room && <button className="mk-snapbtn" style={{ position: "absolute", left: 14, top: 14 }} aria-pressed={!!room.spec} onClick={room.toggle}><Icon name="home" size={18} />{room.spec ? `${title}’s room` : "Show the room"}</button>}
+      <div className="mk-stagebtns">
+        {room && <button className="mk-snapbtn" aria-pressed={!!room.spec} onClick={room.toggle}><Icon name="home" size={18} />{room.spec ? "Room on" : "Room"}</button>}
+        {before && <button className="mk-snapbtn" aria-label="Before: hold to compare" onPointerDown={() => before.peek(true)} onPointerUp={() => before.peek(false)} onPointerLeave={() => before.peek(false)}
+          onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") before.peek(true); }} onKeyUp={() => before.peek(false)} onBlur={() => before.peek(false)}>↺ Before</button>}
+      </div>
       {say && <div className="mk-say" role="status">{say}</div>}
       <div className="mk-name"><b>{title}</b><span>{describeLook(look)}</span></div>
       <span className="mk-hint">drag to turn · looks around by itself</span>

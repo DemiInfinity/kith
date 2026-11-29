@@ -1105,7 +1105,7 @@ dialog.sheet h3:focus { outline: none; }
 .mk-head { display: flex; flex-direction: column; gap: 2px; }
 .mk-head .screen-title { margin-top: 0; }
 .mk-head .hand { font-size: 1.25rem; }
-.maker { flex: none; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; align-items: stretch; min-height: min(78dvh, 820px); height: min(84dvh, 880px); }
+.maker { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(440px, 1fr); gap: 16px; align-items: stretch; min-height: 560px; height: max(560px, calc(var(--app-height, 100dvh) - 176px)); }
 .mk-stage { position: relative; min-height: 420px; border-radius: 24px; overflow: hidden; background: radial-gradient(ellipse 70% 60% at 50% 45%, rgba(231,180,238,0.22), rgba(0,0,0,0) 70%), linear-gradient(180deg, #2a1830, #160c14); box-shadow: inset 0 0 0 1px var(--line); }
 .p3d { position: absolute; inset: 0; }
 .p3d canvas { width: 100%; height: 100%; display: block; }
@@ -1249,3 +1249,65 @@ dialog.sheet h3:focus { outline: none; }
 .emote { display: inline-block; margin: 2px 0 0 6px; padding: 3px 10px; border-radius: 999px; background: rgba(231,180,238,0.12); color: var(--lilac-soft); font-weight: 800; }
 .bd-size { display: grid; gap: 4px; }
 .bd-ends { color: var(--faint); font-weight: 800; }
+
+/* ── The builder layout (My Pip and the OC workshop): one big fixed preview, one row of category tabs,
+   one category's tiles at a time, and one action bar. 8 px grid, 44 px targets. ─────────────────── */
+.mk-stagebtns { position: absolute; left: 16px; top: 16px; display: flex; gap: 8px; z-index: 2; }
+.mk-stagebtns .mk-snapbtn { min-height: 44px; }
+.mk-body:has(> .bd) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.bd { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 0; }
+.bd-top { display: flex; flex-direction: column; gap: 8px; padding: 16px 16px 8px; background: var(--card-2); border-radius: 20px 20px 0 0; }
+.bd-search .input { min-height: 44px; }
+.bd-cats { display: flex; gap: 4px; padding: 4px; overflow-x: auto; scrollbar-width: none; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-soft); }
+.bd-cats button { flex: 1 0 auto; min-height: 56px; min-width: 56px; padding: 4px 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: 12px; background: transparent; color: var(--text-3); }
+.bd-cats button.on { background: var(--gradient); color: var(--ink); }
+.bd-cats button:focus-visible { outline: 3px solid var(--text); outline-offset: -3px; }
+.bd-cat-ic { font-size: 1.25rem; line-height: 1; }
+.bd-cat-w { font-size: 0.75rem; font-weight: 900; white-space: nowrap; }
+.bd-panel { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 16px; }
+.bd-panel .mk-row { gap: 8px; }
+.bd-h { margin: 8px 0 0; font-size: 1rem; font-weight: 900; color: var(--text-2); }
+.bd-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.bd-card { min-height: 112px; padding: 8px 4px; gap: 4px; }
+.bd-thumb, .bd-thumb img { width: 72px; height: 72px; }
+.bd-name { font-size: 0.75rem; }
+.bd-more { border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-soft); }
+.bd-more > summary { min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px; cursor: pointer; font-weight: 900; font-size: 0.875rem; color: var(--text-2); list-style: none; }
+.bd-more > summary::-webkit-details-marker { display: none; }
+.bd-more > summary::before { content: "▸"; transition: transform .15s ease; }
+.bd-more[open] > summary::before { transform: rotate(90deg); }
+.bd-more-in { display: flex; flex-direction: column; gap: 16px; padding: 8px 16px 16px; }
+.bd-describe { border-radius: 16px; padding: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-soft); }
+.bd-describe .mk-pane h2 { font-size: 1.125rem; }
+.bd-actions { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line-soft); background: var(--card-2); border-radius: 0 0 20px 20px; }
+.bd-act { min-height: 44px; min-width: 44px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-soft); color: var(--text-2); font-weight: 900; font-size: 0.875rem; }
+.bd-act:disabled { opacity: .45; }
+.bd-rand { position: relative; }
+.bd-menu { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 5; display: flex; flex-direction: column; gap: 8px; min-width: 220px; padding: 16px; border-radius: 16px; background: var(--hearth); box-shadow: inset 0 0 0 1.5px var(--line), 0 12px 30px rgba(0,0,0,.45); }
+.bd-save { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bd-state { font-size: 0.75rem; font-weight: 800; color: var(--faint); text-align: right; }
+.bd-state.dirty { color: var(--ember-2); }
+.bd-savebtn { min-height: 44px; white-space: nowrap; }
+.bd-oacts { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+.bd .chip { min-height: 44px; padding: 0 16px; }
+.bd-oacts .chip { min-height: 36px; padding: 0 8px; font-size: 0.75rem; }
+/* Mid widths: Pip's picture hangs from the top bar in the middle; the maker's title stays to its left. */
+@media (min-width: 900px) and (max-width: 1299px) { .maker-screen .mk-head, .oc-screen .mk-head { max-width: calc(50% - 72px); } }
+@media (max-width: 480px) { .maker-screen .mk-head .hand, .oc-screen .mk-head .hand { display: none; } .bd-rand .bd-act-w { display: none !important; } .bd-actions { gap: 4px; } .bd-act { padding: 0 8px; } .bd-savebtn { padding: 0 16px; } }
+@media (max-width: 1299px) { .bd-act-w { display: none; } .bd-rand .bd-act-w { display: inline; } .mk-stagebtns { flex-direction: column; align-items: flex-start; } }
+@media (max-width: 899px) {
+  /* Phone: the preview stays at the top (sticky), the options flow below like a sheet, the action bar sits at the bottom. */
+  .maker { --stage-h: min(36dvh, 320px); }
+  .maker .mk-stage { position: sticky; top: calc(8px - (10px + var(--safe-top) + var(--hang, 14px))); height: var(--stage-h); min-height: 0; z-index: 3; box-shadow: inset 0 0 0 1px var(--line), 0 8px 16px var(--hearth); }
+  .maker .mk-tabs { position: static; box-shadow: inset 0 0 0 1px var(--line-soft); }
+  .mk-body:has(> .bd) { overflow: visible; }
+  .bd-top { position: sticky; top: calc(8px - (10px + var(--safe-top) + var(--hang, 14px)) + var(--stage-h) + 8px); z-index: 2; padding: 8px; }
+  .bd-panel { overflow: visible; padding: 8px 8px 16px; }
+  .bd-actions { position: sticky; bottom: 0; z-index: 2; padding: 8px; }
+  .bd-cards { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+  .bd-cats button { flex-basis: 60px; min-width: 60px; }
+  .mk-name { display: none; }
+  .mk-stagebtns { left: 8px; top: 8px; }
+  .mk-snap { right: 8px; top: 8px; }
+  .bd-save .bd-state { display: none; }
+}
