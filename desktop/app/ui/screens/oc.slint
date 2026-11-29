@@ -1,16 +1,323 @@
-// OC workshop: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
-// stub with the real screen; keep the component name (OcScreen) so the shell finds it.
+// The OC workshop (client/src/screens/OC.tsx): her characters as cards (their saved picture, or
+// their icon), New character, their world (who knows who, a world map, a timeline), and the
+// gallery of things on the desk that star them. One character opens in oc-maker.slint.
+// Driven by app/src/features/oc.rs through OcStore (oc-store.slint).
 
-import { ComingSoon } from "../components/bits.slint";
-import { ShellStore } from "../shell-store.slint";
+import { Theme } from "../theme.slint";
+import { ScreenTitle, Hand, SmallText, LButton, LKind, Chip, Chips, Input, TextArea, XButton, Pair, Half, Confirm } from "../components/learning.slint";
+import { ScrollView } from "std-widgets.slint";
+import { OcStore, OcCard, OcGalleryItem } from "oc-store.slint";
+import { OcMaker } from "oc-maker.slint";
+import { MkLabel, Thumb } from "oc-bits.slint";
 
-export component OcScreen inherits ComingSoon {
-    title: @tr("OC workshop");
-    about: @tr("Your characters and their world.");
-    open-web => { ShellStore.open-web("oc"); }
+export { OcStore }
+
+component CharCard inherits Rectangle {
+    in property <OcCard> c;
+    in property <bool> is-new;
+    in property <string> pip;
+    callback clicked;
+    width: 156px;
+    height: 196px;
+    border-radius: 22px;
+    background: ta.has-hover ? Theme.card-hi : Theme.card-2;
+    border-width: 1px;
+    border-color: Theme.line;
+    accessible-role: button;
+    accessible-label: is-new ? @tr("New character") : @tr("Open {}", c.name);
+    accessible-action-default => { root.clicked(); }
+    VerticalLayout {
+        padding: 14px; spacing: 6px;
+        alignment: start;
+        HorizontalLayout { alignment: center; Thumb { picture: c.thumb; has-picture: c.has-thumb && !is-new; icon: c.icon; plus: is-new; size: 88px; } }
+        Text { text: is-new ? @tr("New character") : c.name; font-family: Theme.serif; font-size: 18px; font-weight: 600; color: is-new ? Theme.lilac-soft : Theme.text; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
+        Text { text: is-new ? @tr("{} helps you make them", pip) : c.kind; font-family: Theme.sans; font-size: 13px; font-weight: 800; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px; border-radius: 24px; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
 }
 
-/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
-export global OcStore {
-    in property <bool> loaded;
+/// Who knows who: every character round a circle, lines for the links between them.
+component RelationshipWeb inherits HorizontalLayout {
+    alignment: center;
+    property <length> side: min(560px, self.width);
+    property <float> k: side / 400px;
+    Rectangle {
+        width: side; height: side;
+        border-radius: 22px;
+        background: @radial-gradient(circle, #e7b4ee1a 0%, Theme.card-2 70%);
+        border-width: 1px; border-color: Theme.line-soft;
+        accessible-role: AccessibleRole.text;
+        accessible-label: OcStore.web-label;
+        Path {
+            width: parent.width; height: parent.height;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 400; viewbox-height: 400;
+            commands: OcStore.leaf-path;
+            stroke: Theme.faint; stroke-width: 1.2px;
+        }
+        Path {
+            width: parent.width; height: parent.height;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 400; viewbox-height: 400;
+            commands: OcStore.web-path;
+            stroke: #d9a3e0b3; stroke-width: 2px;
+        }
+        for l in OcStore.web-leaves: Rectangle {
+            x: l.x * k * 1px - 5px; y: l.y * k * 1px - 5px; width: 10px; height: 10px; border-radius: 5px; background: Theme.faint;
+            Text { y: 14px; x: (parent.width - self.width) / 2; text: l.name; font-family: Theme.sans; font-size: 11px; font-weight: 800; color: Theme.muted; accessible-role: none; }
+        }
+        for e in OcStore.web-edges: Text {
+            x: (e.x1 + e.x2) / 2 * k * 1px - self.width / 2;
+            y: ((e.y1 + e.y2) / 2 - 4) * k * 1px - self.height;
+            text: e.label; font-family: Theme.sans; font-size: 12px; font-weight: 800; color: Theme.lilac-soft;
+            stroke: Theme.card-2; stroke-width: 3px; stroke-style: outside;
+            accessible-role: none;
+        }
+        for n in OcStore.web-nodes: Rectangle {
+            property <length> r: OcStore.web-r * k * 1px;
+            x: n.x * k * 1px - r - 3px; y: n.y * k * 1px - r - 3px;
+            width: 2 * r + 6px; height: 2 * r + 6px;
+            border-radius: self.width / 2;
+            background: Theme.card-hi;
+            border-width: fs.has-focus || ta.has-hover ? 3px : 2px;
+            border-color: fs.has-focus || ta.has-hover ? Theme.ember : Theme.lilac;
+            accessible-role: button;
+            accessible-label: @tr("Open {}", n.name);
+            accessible-action-default => { OcStore.open(n.id); }
+            Rectangle {
+                x: 3px; y: 3px; width: 2 * r; height: 2 * r; border-radius: r; clip: true;
+                background: Theme.line;
+                if n.has-thumb: Image { width: parent.width; height: parent.height; source: n.thumb; image-fit: cover; }
+                if !n.has-thumb: Text { text: n.icon; font-size: r; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            Text {
+                y: parent.height + 2px; x: (parent.width - self.width) / 2;
+                text: n.name; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text;
+                stroke: Theme.card-2; stroke-width: 3px; stroke-style: outside;
+                accessible-role: none;
+            }
+            ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); OcStore.open(n.id); } }
+            fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { OcStore.open(n.id); return accept; } reject } }
+        }
+    }
+}
+
+/// The place, event or group being added or changed (EntryEditor in World.tsx).
+component EntryEditor inherits Rectangle {
+    property <string> what: OcStore.ed-kind == "place" ? @tr("place") : OcStore.ed-kind == "event" ? @tr("event") : @tr("group");
+    background: Theme.card;
+    border-radius: 18px;
+    border-width: 1px; border-color: Theme.line;
+    accessible-role: groupbox;
+    accessible-label: OcStore.ed-id > 0 ? @tr("Change this {}", what) : @tr("A new {}", what);
+    VerticalLayout {
+        padding: 14px; spacing: 10px;
+        HorizontalLayout {
+            Text { text: OcStore.ed-id > 0 ? @tr("Change this {}", what) : @tr("A new {}", what); font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+            XButton { label: @tr("Close"); clicked => { OcStore.ed-close(); } }
+        }
+        if OcStore.ed-kind == "event": Input { label: @tr("WHEN"); placeholder: @tr("Year 1, Day 3, the night of the storm"); text <=> OcStore.ed-when; max-length: 40; }
+        Input { label: @tr("NAME"); placeholder: OcStore.ed-kind == "place" ? "Lantern Bay" : OcStore.ed-kind == "event" ? "The Great Kite Race" : "The Night Owls"; text <=> OcStore.ed-name; max-length: 60; }
+        Text { text: @tr("NOTE"); font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text-3; }
+        TextArea { placeholder: @tr("What happens there, or why it matters"); label: @tr("NOTE"); text <=> OcStore.ed-note; min-lines-height: 70px; }
+        if OcStore.ed-err != "": SmallText { warn: true; text: OcStore.ed-err; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: assertive; }
+        HorizontalLayout {
+            alignment: start; spacing: 10px;
+            LButton { text: @tr("Save"); enabled: OcStore.tlen(OcStore.ed-name) > 0; clicked => { OcStore.ed-save(); } }
+            if OcStore.ed-id > 0: LButton { kind: LKind.ghost; text: @tr("Remove"); clicked => { OcStore.ed-remove(); } }
+        }
+    }
+}
+
+component WorldMap inherits VerticalLayout {
+    spacing: 10px;
+    map := Rectangle {
+        height: self.width * 0.7;
+        border-radius: 22px;
+        clip: true;
+        background: #20283a;
+        border-width: 1px; border-color: Theme.line;
+        accessible-role: AccessibleRole.text;
+        accessible-label: OcStore.map-label;
+        Path {
+            width: parent.width; height: parent.height;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 100; viewbox-height: 70;
+            fill: #3b5a45; stroke: #6d8f6a; stroke-width: 2px;
+            commands: "M8 20 C14 6 34 4 44 12 C54 3 74 6 82 16 C95 22 96 40 86 50 C80 63 60 66 48 60 C36 67 16 64 10 52 C2 44 3 30 8 20 Z";
+        }
+        Path {
+            width: parent.width; height: parent.height;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 100; viewbox-height: 70;
+            fill: #4d6e4e;
+            commands: "M30 30 C36 24 48 26 50 33 C53 40 44 46 36 44 C29 42 26 36 30 30 Z";
+        }
+        // Tap the map to put a place exactly there.
+        TouchArea {
+            mouse-cursor: crosshair;
+            clicked => { OcStore.map-tap(self.mouse-x / self.width * 100, self.mouse-y / self.height * 100); }
+        }
+        for p in OcStore.pins: Rectangle {
+            property <length> pw: map.width * 0.044 + 2px;
+            x: p.x / 100 * map.width - pw / 2;
+            y: p.y / 100 * map.height - pw * 2;
+            width: pw; height: pw * 2;
+            Path {
+                width: parent.width; height: parent.height;
+                viewbox-x: -2.6; viewbox-y: -10.2; viewbox-width: 5.2; viewbox-height: 10.4;
+                fill: Theme.ember; stroke: Theme.ember-ink; stroke-width: 1px;
+                commands: "M0 0 L-2.2 -4.4 A2.6 2.6 0 1 1 2.2 -4.4 Z";
+            }
+            Rectangle { x: parent.width / 2 - 3px; y: parent.height * 0.32 - 3px; width: 6px; height: 6px; border-radius: 3px; background: Theme.ember-ink; }
+            TouchArea { mouse-cursor: pointer; clicked => { OcStore.edit-entry(p.id); } }
+        }
+        for p in OcStore.pins: Rectangle {
+            x: p.x / 100 * map.width - self.width / 2;
+            y: p.y / 100 * map.height + 2px;
+            width: min(map.width * 0.4, pt.preferred-width + 16px);
+            height: 28px;
+            border-radius: 14px;
+            background: #0a040ab3;
+            accessible-role: button;
+            accessible-label: p.name;
+            accessible-action-default => { OcStore.edit-entry(p.id); }
+            pt := Text { text: p.name; font-family: Theme.sans; font-size: 12.5px; font-weight: 800; color: Theme.text; overflow: elide; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+            TouchArea { mouse-cursor: pointer; clicked => { pfs.focus(); OcStore.edit-entry(p.id); } }
+            pfs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { OcStore.edit-entry(p.id); return accept; } reject } }
+            Rectangle { border-radius: 14px; border-width: pfs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        LButton { kind: LKind.ghost; text: "📍 " + @tr("Add a place"); label: @tr("Add a place"); clicked => { OcStore.new-entry("place"); } }
+        SmallText { text: @tr("Tap the map to put a place exactly there."); vertical-alignment: center; }
+    }
+    if OcStore.editing: EntryEditor {}
+}
+
+component Timeline inherits VerticalLayout {
+    spacing: 10px;
+    if OcStore.events.length == 0: SmallText { text: @tr("No events yet. Add one, or ask in chat (“add the storm to the timeline”)."); }
+    if OcStore.events.length > 0: HorizontalLayout {
+        padding-left: 8px;
+        Rectangle { width: 2px; background: Theme.line; }
+        VerticalLayout {
+            padding-left: 18px; spacing: 10px;
+            accessible-role: list;
+            for e in OcStore.events: Rectangle {
+                min-height: tl.preferred-height;
+                border-radius: 16px;
+                background: Theme.card-2;
+                border-width: fs.has-focus || ta.has-hover ? 2px : 1px;
+                border-color: fs.has-focus || ta.has-hover ? Theme.lilac-soft : Theme.line-soft;
+                accessible-role: button;
+                accessible-label: (e.when == "" ? @tr("When?") : e.when) + ": " + e.name;
+                accessible-action-default => { OcStore.edit-entry(e.id); }
+                Rectangle { x: -26px; y: 16px; width: 12px; height: 12px; border-radius: 6px; background: Theme.ember; border-width: 3px; border-color: Theme.hearth; }
+                tl := VerticalLayout {
+                    padding-left: 14px; padding-right: 14px; padding-top: 10px; padding-bottom: 10px; spacing: 3px;
+                    Text { text: e.when == "" ? @tr("When?") : e.when; font-family: Theme.sans; font-size: 12.5px; font-weight: 900; color: Theme.ember-2; accessible-role: none; }
+                    Text { text: e.name; font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.text; wrap: word-wrap; accessible-role: none; }
+                    if e.note != "": SmallText { text: e.note; accessible-role: none; }
+                }
+                ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); OcStore.edit-entry(e.id); } }
+                fs := FocusScope { key-pressed(ev) => { if (ev.text == " " || ev.text == Key.Return) { OcStore.edit-entry(e.id); return accept; } reject } }
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: start; spacing: 10px;
+        LButton { kind: LKind.ghost; text: "📜 " + @tr("Add an event"); label: @tr("Add an event"); clicked => { OcStore.new-entry("event"); } }
+        LButton { kind: LKind.ghost; text: "👥 " + @tr("Add a group"); label: @tr("Add a group"); clicked => { OcStore.new-entry("group"); } }
+    }
+    if OcStore.groups.length > 0: VerticalLayout {
+        spacing: 8px;
+        MkLabel { text: @tr("GROUPS"); }
+        Chips { for g in OcStore.groups: Chip { text: g.name; clicked => { OcStore.edit-entry(g.id); } } }
+    }
+    if OcStore.editing: EntryEditor {}
+}
+
+component Workshop inherits ScrollView {
+    content-width: self.visible-width;
+    VerticalLayout {
+        width: root.visible-width;
+        padding-left: 36px; padding-right: 36px; padding-top: 36px; padding-bottom: 56px;
+        spacing: 14px;
+        alignment: start;
+        VerticalLayout {
+            spacing: 2px;
+            ScreenTitle { text: @tr("OC workshop"); }
+            Hand { font-size: 22px; text: @tr("your characters in 3D, with their whole story. {} isn’t one of them.", OcStore.pip-name); }
+        }
+        MkLabel { text: @tr("MY CHARACTERS"); }
+        // The cards in rows (.oc-grid): as many to a row as fit, New character last.
+        VerticalLayout {
+            property <int> per-row: max(1, floor((root.visible-width - 72px + 18px) / 168px));
+            property <int> n: OcStore.characters.length + 1;
+            spacing: 18px;
+            accessible-role: list;
+            for row in ceil(n / per-row): HorizontalLayout {
+                spacing: 18px;
+                alignment: start;
+                for j in per-row: Rectangle {
+                    property <int> k: row * per-row + j;
+                    width: k < n ? 156px : 0px;
+                    height: k < n ? 196px : 0px;
+                    if k < n - 1: CharCard { c: OcStore.characters[k]; pip: OcStore.pip-name; clicked => { OcStore.open(OcStore.characters[k].id); } }
+                    if k == n - 1: CharCard { is-new: true; pip: OcStore.pip-name; clicked => { OcStore.open-new(); } }
+                }
+            }
+        }
+        if OcStore.chars-loaded && OcStore.characters.length == 0: SmallText { text: @tr("No characters yet. Tap New character: describe them, pick their look and write their story, with {} helping.", OcStore.pip-name); }
+        MkLabel { text: @tr("THEIR WORLD"); }
+        Chips {
+            accessible-role: tab-list;
+            accessible-label: @tr("Their world");
+            Chip { tab: true; min-height: 40px; text: @tr("Who knows who"); on: OcStore.world-tab == "web"; clicked => { OcStore.world-tab = "web"; } }
+            Chip { tab: true; min-height: 40px; text: @tr("World map"); on: OcStore.world-tab == "map"; clicked => { OcStore.world-tab = "map"; } }
+            Chip { tab: true; min-height: 40px; text: @tr("Timeline"); on: OcStore.world-tab == "timeline"; clicked => { OcStore.world-tab = "timeline"; } }
+        }
+        if OcStore.world-tab == "web" && OcStore.characters.length == 0: SmallText { text: @tr("Make a character or two, then link them in Story › Relationships to see the web."); }
+        if OcStore.world-tab == "web" && OcStore.characters.length > 0: RelationshipWeb {}
+        if OcStore.world-tab == "map": WorldMap {}
+        if OcStore.world-tab == "timeline": Timeline {}
+        Text { text: @tr("Gallery"); font-family: Theme.sans; font-size: 16px; font-weight: 800; color: Theme.text; }
+        if OcStore.gallery.length == 0: SmallText { text: @tr("Sketches, palettes, comics and stories starring your OCs will show up here (and on {}’s desk).", OcStore.pip-name); }
+        for i in ceil(OcStore.gallery.length / 2): Pair {
+            for j in 2: Half {
+                if i * 2 + j < OcStore.gallery.length: Rectangle {
+                    property <OcGalleryItem> it: OcStore.gallery[i * 2 + j];
+                    min-height: gl.preferred-height;
+                    border-radius: 18px;
+                    background: gta.has-hover ? Theme.card-hi : Theme.card;
+                    border-width: 1px; border-color: Theme.line;
+                    accessible-role: button;
+                    accessible-label: it.title;
+                    accessible-action-default => { OcStore.open-item(it.id); }
+                    gl := HorizontalLayout {
+                        padding: 14px; spacing: 12px;
+                        Text { text: it.icon; font-size: 24px; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: it.title; font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.text; wrap: word-wrap; accessible-role: none; }
+                            SmallText { text: it.summary; accessible-role: none; }
+                        }
+                    }
+                    gta := TouchArea { mouse-cursor: pointer; clicked => { OcStore.open-item(it.id); } }
+                }
+            }
+        }
+        SmallText { text: @tr("Friendships, rivalries and adventures: yes. Romance: not here. Pictures you take download to this device; uploading your own drawings isn’t switched on yet, as it needs an extra safety check first."); }
+    }
+}
+
+export component OcScreen inherits Rectangle {
+    background: Theme.hearth;
+    init => { OcStore.shown(); }
+    if !OcStore.making: Workshop {}
+    if OcStore.making: OcMaker {}
+    if OcStore.confirm != "": Confirm {
+        question: OcStore.confirm;
+        answered(yes) => { OcStore.confirmed(yes); }
+    }
 }

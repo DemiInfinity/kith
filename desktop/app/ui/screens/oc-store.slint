@@ -1,0 +1,180 @@
+// The OC workshop's state and callbacks (client/src/screens/OC.tsx and screens/oc/), set and
+// answered by app/src/features/oc.rs. Shared by oc.slint (the characters and their world) and
+// oc-maker.slint (one character: interview, story, sheet).
+
+export struct OcCard { id: int, name: string, kind: string, icon: string, thumb: image, has-thumb: bool }
+export struct OcWebNode { id: int, x: float, y: float, name: string, icon: string, thumb: image, has-thumb: bool }
+export struct OcWebEdge { x1: float, y1: float, x2: float, y2: float, label: string }
+export struct OcWebLeaf { x1: float, y1: float, x: float, y: float, name: string }
+export struct OcPin { id: int, x: float, y: float, name: string }
+export struct OcEvent { id: int, when: string, name: string, note: string }
+export struct OcGroup { id: int, name: string }
+export struct OcGalleryItem { id: string, icon: string, title: string, summary: string }
+export struct OcRow { label: string, credit: string, kind: string, value: string }
+export struct OcRel { kind: string, who: string, note: string }
+export struct OcHook { title: string, pitch: string }
+export struct OcSwatch { colour: color, hex: string }
+export struct OcVersion { id: int, when: string, what: string, restore: bool }
+export struct OcSeed { title: string, pitch: string, kept: bool }
+export struct OcRelEdit { kind: int, other: int, with: string, linked: bool }
+
+export global OcStore {
+    in property <bool> loaded;
+    in property <string> pip-name: "Pip";
+    callback shown();
+    pure callback tlen(string) -> int;
+    /// The credit on a field ("you", "you + Pip", "Pip’s idea" or ""); `rev` makes it read again.
+    pure callback credit(string, int) -> string;
+    /// you, pip, both or "" for a field (with `rev`, like `credit`).
+    pure callback credit-kind(string, int) -> string;
+    in property <int> rev;
+
+    // ── The characters and their world ──
+    in property <[OcCard]> characters;
+    in property <bool> chars-loaded;
+    callback open(int);
+    callback open-new();
+    callback back();
+    in-out property <string> world-tab: "web";
+    in property <[OcWebNode]> web-nodes;
+    in property <[OcWebEdge]> web-edges;
+    in property <[OcWebLeaf]> web-leaves;
+    in property <float> web-r: 30;
+    in property <string> web-label;
+    in property <string> web-path;
+    in property <string> leaf-path;
+    in property <[OcPin]> pins;
+    in property <string> map-label;
+    callback map-tap(float, float);
+    in property <[OcEvent]> events;
+    in property <[OcGroup]> groups;
+    // The place, event or group being added or changed
+    in property <bool> editing;
+    in property <int> ed-id;
+    in property <string> ed-kind;
+    in-out property <string> ed-when;
+    in-out property <string> ed-name;
+    in-out property <string> ed-note;
+    in property <string> ed-err;
+    callback edit-entry(int);
+    callback new-entry(string);
+    callback ed-close();
+    callback ed-save();
+    callback ed-remove();
+    in property <[OcGalleryItem]> gallery;
+    callback open-item(string);
+
+    // ── One character ──
+    in property <int> open-id;
+    in property <bool> making;
+    in property <string> tab: "story";
+    callback pick-tab(string);
+    in property <string> title;
+    in property <string> say;
+    in property <string> look-words;
+    in property <image> thumb;
+    in property <bool> has-thumb;
+    in property <bool> saved;
+    in property <string> status;
+    in property <string> wrote;
+    in property <bool> busy;
+    in property <string> err;
+    callback save();
+    callback make-with();
+    callback delete();
+    in property <string> confirm;
+    callback confirmed(bool);
+
+    // Story: every field, and edits to them
+    in-out property <string> name;
+    in-out property <string> icon;
+    in-out property <string> pronouns;
+    in-out property <string> age;
+    in-out property <string> species;
+    in-out property <string> species-guess;
+    in-out property <string> catchphrase;
+    in-out property <string> likes;
+    in-out property <string> dislikes;
+    in-out property <string> look;
+    in-out property <string> personality;
+    in-out property <string> powers;
+    in-out property <string> backstory;
+    in-out property <string> theme-song;
+    callback edited(string, string);
+    in property <[string]> traits;
+    in property <[bool]> traits-on;
+    callback toggle-trait(int);
+    in property <bool> writing;
+    in property <bool> can-put-back;
+    callback help-write();
+    callback put-back();
+    in property <[OcSwatch]> palette;
+    callback palette-set(int, string);
+    callback palette-remove(int);
+    callback palette-add();
+    pure callback swatch(string) -> color;
+    in property <[string]> rel-kinds;
+    in property <[string]> rel-others;
+    in property <[OcRelEdit]> rels;
+    callback rel-kind(int, int);
+    callback rel-other(int, int);
+    callback rel-with(int, string);
+    callback rel-remove(int);
+    callback rel-add();
+
+    // Interview
+    in property <bool> iv-ready;
+    in property <int> iv-index;
+    in property <int> iv-count;
+    in property <bool> iv-done;
+    in property <string> iv-ask;
+    in property <string> iv-hint;
+    in property <int> iv-max;
+    in property <bool> iv-long;
+    in-out property <string> iv-value;
+    in property <[string]> iv-ideas;
+    in property <string> ghost;
+    in property <bool> iv-busy;
+    in property <string> iv-err;
+    callback iv-ask-ideas();
+    callback iv-pick(string);
+    callback iv-own();
+    callback iv-type(string);
+    callback iv-take(bool);
+    callback iv-no-thanks();
+    callback iv-go(int);
+    callback iv-restart();
+
+    // Sheet
+    in property <string> sh-name;
+    in property <string> sh-kind;
+    in property <string> sh-quote;
+    in property <[string]> sh-traits;
+    in property <[OcSwatch]> sh-palette;
+    in property <[OcRow]> sh-rows;
+    in property <[OcRel]> sh-rels;
+    in property <[OcHook]> sh-hooks;
+    in property <string> sh-backstory;
+    in property <string> sh-backstory-credit;
+    callback print();
+    in property <string> print-msg;
+    // Story seeds
+    in property <[OcSeed]> seeds;
+    in property <bool> seeds-busy;
+    in property <string> seeds-msg;
+    in property <int> hook-count;
+    callback ask-seeds();
+    callback write-story(int);
+    callback keep-seed(int);
+    callback clear-hooks();
+    // Moodboard
+    in property <image> moodboard;
+    in property <bool> has-moodboard;
+    in property <bool> mood-busy;
+    in property <string> mood-msg;
+    callback keep-moodboard();
+    // History
+    in property <bool> history-loaded;
+    in property <[OcVersion]> versions;
+    callback restore(int);
+}
