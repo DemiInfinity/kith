@@ -75,6 +75,22 @@ pub fn start(ui: &AppWindow) {
                 ui.global::<ShellStore>().invoke_navigate(v.as_str().into());
                 true
             }
+            // desk=<what> works the live desk: an app id opens it (files, todo, journal, about,
+            // browser), start / bell open the menus, full toggles full screen, sleep, make, visits.
+            "desk" if phase == "app" => {
+                let d = ui.global::<crate::DeskStore>();
+                match v.as_str() {
+                    "start" => d.set_start_open(!d.get_start_open()),
+                    "bell" => d.set_bell_open(!d.get_bell_open()),
+                    "full" => d.invoke_set_full(!d.get_full()),
+                    "sleep" => d.invoke_sleep(),
+                    "make" => d.invoke_make(),
+                    "visits" => d.invoke_toggle_visits(),
+                    "list" => d.set_list_view(!d.get_list_view()),
+                    app => d.invoke_open_app(app.into()),
+                }
+                true
+            }
             // profile=<tab> opens Pip's profile panel (desk, today, scheduled, who); profile=0 closes it.
             "profile" if phase == "app" => {
                 if v == "0" {

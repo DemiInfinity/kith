@@ -419,9 +419,11 @@ export component Desktop inherits Rectangle {
                 HorizontalLayout {
                     spacing: 6px;
                     max-width: root.width * 0.32;
+                    min-width: min(root.width * 0.32, nowt.preferred-width + 14px);
+                    horizontal-stretch: 0;
                     accessible-role: text; accessible-label: DeskStore.now-line; accessible-live-region: polite;
                     VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: DeskStore.lively ? Theme.ok : #ffffff59; } }
-                    Text { text: DeskStore.now-line; font-family: Theme.sans; font-size: 13px; color: #ffffffeb; overflow: elide; vertical-alignment: center; accessible-role: none; }
+                    nowt := Text { text: DeskStore.now-line; font-family: Theme.sans; font-size: 13px; color: #ffffffeb; overflow: elide; vertical-alignment: center; accessible-role: none; }
                     if DeskStore.working-pct != "": Text { text: DeskStore.working-pct; font-family: Theme.sans; font-size: 13px; font-weight: 800; color: #ffffffeb; vertical-alignment: center; accessible-role: none; }
                 }
                 if DeskStore.presence-line != "": HorizontalLayout {

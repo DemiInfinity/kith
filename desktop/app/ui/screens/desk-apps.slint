@@ -140,7 +140,7 @@ export component BrowserApp inherits Rectangle {
         // .kb-tabs
         Rectangle {
             background: DK.tb;
-            height: 36px;
+            height: DeskStore.tabs.length > 0 || DeskStore.driving || DeskStore.others-line != "" ? 36px : 6px;
             HorizontalLayout {
                 padding-left: 8px; padding-right: 8px; padding-top: 6px;
                 spacing: 2px;
@@ -438,7 +438,7 @@ export component FilesApp inherits Rectangle {
                 padding: 8px; spacing: 2px; alignment: start;
                 accessible-role: list; accessible-label: @tr("Folders");
                 for f[i] in root.folders: Rectangle {
-                    height: 30px; border-radius: 7px;
+                    height: 25px; border-radius: 7px;
                     background: DeskStore.folder == i ? DK.tb-on : fta.has-hover ? DK.hover : transparent;
                     accessible-role: button; accessible-label: f; accessible-checkable: true; accessible-checked: DeskStore.folder == i;
                     accessible-action-default => { DeskStore.pick-folder(i); }
