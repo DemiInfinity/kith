@@ -118,6 +118,57 @@ pub fn preflight(name: &str, size: u64, images_on: bool, images_reason: &str) ->
     None
 }
 
+/// A photo she sent, when the grown-up OKs photos first (on her message's meta): waiting,
+/// approved, declined or expired.
+pub fn photo_state_of(meta: Option<&str>) -> Option<&'static str> {
+    let m = meta.filter(|m| m.contains("\"photo\""))?;
+    let v: serde_json::Value = serde_json::from_str(m).ok()?;
+    match v.get("photo")?.get("state")?.as_str()? {
+        "waiting" => Some("waiting"),
+        "approved" => Some("approved"),
+        "declined" => Some("declined"),
+        "expired" => Some("expired"),
+        _ => None,
+    }
+}
+
+/// The line under her message, kindly worded (lib/upload.ts's photoStateWords).
+pub fn photo_state_words(state: &str, parent: &str, companion: &str) -> String {
+    match state {
+        "waiting" => format!("Waiting for {parent} to OK it"),
+        "approved" => format!("{parent} OK’d it, so {companion} can see it"),
+        "declined" => format!("{parent} didn’t OK this one, so {companion} hasn’t seen it"),
+        _ => format!("Deleted before {parent} could look. You can share it again"),
+    }
+}
+
+/// The upload chip's line (Chat.tsx): "sending 40%", then "checking it’s safe…" or "reading it…".
+pub fn upload_words(pct: u32, photo: bool) -> String {
+    if pct < 100 {
+        format!("sending {pct}%")
+    } else if photo {
+        "checking it’s safe…".into()
+    } else {
+        "reading it…".into()
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn photo_states_follow_the_web() {
+    assert_eq!(photo_state_of(Some(r#"{"photo":{"state":"waiting","id":"x"}}"#)), Some("waiting"));
+    assert_eq!(photo_state_of(Some(r#"{"photo":{"state":"odd"}}"#)), None);
+    assert_eq!(photo_state_of(Some("{}")), None);
+    assert_eq!(photo_state_of(None), None);
+    assert_eq!(photo_state_words("waiting", "Mum", "Pip"), "Waiting for Mum to OK it");
+    assert_eq!(photo_state_words("approved", "Mum", "Pip"), "Mum OK’d it, so Pip can see it");
+    assert_eq!(photo_state_words("declined", "Mum", "Pip"), "Mum didn’t OK this one, so Pip hasn’t seen it");
+    assert_eq!(photo_state_words("expired", "Mum", "Pip"), "Deleted before Mum could look. You can share it again");
+    assert_eq!(upload_words(40, true), "sending 40%");
+    assert_eq!(upload_words(100, true), "checking it’s safe…");
+    assert_eq!(upload_words(100, false), "reading it…");
+}
+
 /// What happened to one of Pip's changes, in a few words (ChangeCard's outcome()).
 pub fn change_outcome(kind: &str, status: &str, result: &str, name: &str) -> String {
     let failed = |fallback: &str| if result.is_empty() { fallback.to_string() } else { result.to_string() };
