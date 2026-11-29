@@ -80,7 +80,11 @@ characters, a Sheet change at 50 rows of 10 cells, Slides at 4 changes) so the c
 applied.
 
 **3D looks come from fixed lists.** Pip's 3D look and each character's are plain data checked against fixed lists
-(kind, hair, ears, cosy outfits from a set list, a few extras); anything else is refused. "Describe it" asks the small
+(kind, hair, ears and tails, cosy outfits from a set list, extras), all from one catalogue
+(`server/src/pip/catalogue.json`, see `docs/pip-builder.md`); anything else is refused. Every part is modest and
+age-appropriate: there are no body-shape options, no revealing or fetish styles, no hearts in the eyes, props are
+cartoon or fantasy only (no real weapons), and the gestures and idle animations never touch anyone. Styles (girl,
+boy, any) are presets for the face and clothes, not locks, and pronouns are kept separate. "Describe it" asks the small
 model to pick from those lists only (its answer is checked again), and turns down romantic or grown-up looks before
 asking; when the model can't be used, simple word matching does the same. Pictures are made in the browser from the
 3D look and only accepted as small PNGs. "Help me write it" drafts a short, kind backstory and gets the output check
