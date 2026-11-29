@@ -226,3 +226,18 @@
 .ocm-list { margin: 0; padding-left: 18px; font-size: 0.875rem; line-height: 1.5; }
 .oc-printmap { margin-top: 10mm; break-before: page; }
 .oc-printmap svg { width: 100%; height: auto; }
+
+/* ── Sorting characters into worlds ─────────────────────────────────────────────────────────── */
+.oc-sort-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 16px; background: rgba(247,160,85,0.12); box-shadow: inset 0 0 0 1px rgba(247,160,85,0.35); }
+.oc-sort { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 18px; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line-soft); }
+.oc-sort-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.oc-sort-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 8px; max-height: 360px; overflow-y: auto; }
+.oc-sort-item { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 10px; border-radius: 12px; background: var(--card); cursor: pointer; box-shadow: inset 0 0 0 1px var(--line-soft); }
+.oc-sort-item.on { box-shadow: inset 0 0 0 2px var(--lilac); }
+.oc-sort-item input { width: 20px; height: 20px; accent-color: var(--lilac); flex: none; }
+.oc-sort-pic { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--line); flex: none; font-size: 1.3rem; }
+.oc-sort-pic img { width: 100%; height: 100%; object-fit: cover; }
+.oc-sort-name { display: flex; flex-direction: column; min-width: 0; }
+.oc-sort-name b, .oc-sort-name .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-sort-foot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.oc-sort-foot .select, .oc-sort-foot .input { flex: 1 1 180px; min-width: 0; }

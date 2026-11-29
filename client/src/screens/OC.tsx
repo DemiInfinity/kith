@@ -17,6 +17,7 @@ import { Moodboard, StorySeeds } from "./oc/Extras";
 import { RelationshipWeb, Timeline } from "./oc/World";
 import { MapEditor, PrintMap } from "./oc/MapEditor";
 import { CharacterWorlds, countsLine, DeleteWorld, WorldForm, WorldsHome } from "./oc/Worlds";
+import { SortCharacters } from "./oc/Sort";
 import { openStory } from "./Stories";
 import { openSceneFor } from "../lib/sceneFor";
 import type { CreditField } from "../lib/authorship";
@@ -395,6 +396,7 @@ export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: 
   const [open, setOpen] = useState<string | null>(null);
   const [thumbs, setThumbs] = useState<Record<number, string>>({});
   const [form, setForm] = useState(false);
+  const [sorting, setSorting] = useState(false);
   const { desk, reload } = useDesk(10000);
   const load = useCallback(() => api<{ characters: Character[]; worlds: OcWorld[] }>("/api/oc").then((r) => { setChars(r.characters); setWorlds(r.worlds ?? []); }).catch(() => { setChars((c) => c ?? []); }), []);
   useEffect(() => { void load(); }, [load]);
@@ -453,11 +455,23 @@ export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: 
           <div className="row"><button className="btn ghost small" onClick={home}><Icon name="back" size={16} /> All worlds</button></div>
           <span className="mk-lbl">UNSORTED: IN NO WORLD YET</span>
           <CharGrid chars={unsorted} thumbs={thumbs} onPick={setPicked} onNew={() => newCharacter(null)} newHint="in no world yet" />
-          <span className="small">Put a character in a world from their Story tab (Worlds), or make a world first.</span>
+          {unsorted.length > 0 && <SortCharacters chars={unsorted} worlds={worlds} thumbs={thumbs} preselect={unsorted.map((c) => c.id)} onDone={() => { void load(); refreshCharacters(); }} />}
         </div>
       ) : (
         <>
+          {/* Characters made before worlds existed (or outside one) are found here, ready to sort. */}
+          {unsorted.length > 0 && !sorting && (
+            <div className="oc-sort-banner" role="status">
+              <span><b>{unsorted.length === 1 ? "1 character isn’t" : `${unsorted.length} characters aren’t`} in a world yet</b>: {unsorted.slice(0, 4).map((c) => c.sheet.name).join(", ")}{unsorted.length > 4 ? "…" : ""}</span>
+              <button className="btn small" onClick={() => setSorting(true)}>Sort them</button>
+            </div>
+          )}
+          {sorting && (
+            <SortCharacters chars={[...unsorted, ...(chars ?? []).filter((c) => (c.worldIds ?? []).length)]} worlds={worlds} thumbs={thumbs}
+              preselect={unsorted.map((c) => c.id)} onClose={() => setSorting(false)} onDone={() => { void load(); refreshCharacters(); }} />
+          )}
           <WorldsHome worlds={worlds} unsorted={unsorted.length} onOpen={setWhere} onUnsorted={() => setWhere("unsorted")} onNew={() => setForm(true)} />
+          {!sorting && (chars ?? []).length > 0 && worlds.length > 0 && <div className="row"><button className="chip" onClick={() => setSorting(true)}>Move characters between worlds</button></div>}
           {form && <WorldForm world={null} onClose={() => setForm(false)} onSaved={(w) => { setForm(false); void load(); setWhere(w.id); }} />}
           {chars !== null && chars.length === 0 && worlds.length === 0 && <span className="small">Start with a world (a story or universe for your characters), then make characters in it with {name} helping.</span>}
           <b>Gallery</b>
