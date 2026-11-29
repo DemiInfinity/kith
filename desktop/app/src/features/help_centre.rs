@@ -1,10 +1,11 @@
-//! Help (the web's KidHelp in HelpCentre.tsx): the topics and their short answers, searching them,
+//! Help (the web's KidHelp in HelpCentre.tsx, and ParentHelp for Kith Parent): the topics and their short answers, searching them,
 //! and which question is open. Screen: ui/screens/help-centre.slint.
 //!
 //! The answers are the web's words, as Markdown (its <b> is **bold** here), drawn by md.rs.
 
 use crate::runtime::Ctx;
-use crate::{AppWindow, HelpCentreStore, HelpItem, HelpTopic};
+use crate::{AppWindow, HelpCentreStore, HelpItem, HelpTopic, ParentStore};
+use kith_core::types::AppHint;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::RefCell;
 
@@ -88,12 +89,89 @@ pub fn topics(n: &str, g: &str) -> Vec<Topic> {
     ]
 }
 
+/// The grown-up's topics (the web's ParentHelp), with Pip's name (`n`) and the child's (`child`).
+/// The web's <code> is `code` here, its <b> **bold**, and its paragraphs blank-line apart.
+pub fn parent_topics(n: &str, child: &str) -> Vec<Topic> {
+    vec![
+        Topic {
+            icon: "home",
+            title: "Getting started".into(),
+            items: vec![
+                item("What do I need to set up?", "Kith runs with Docker Compose on your home server. In **.env**: `KITH_SESSION_SECRET`, `KITH_DESK_TOKEN` and `KITH_SECRET_KEY` (each `openssl rand -hex 32`), `KITH_PUBLIC_URL`, and sign-in (Pocket ID, below). Then `docker compose up -d`.\n\nThen add the Anthropic API key in Settings › Claude. The full walkthrough is in `docs/setup.md`.", "install docker env"),
+                item("Where does the Anthropic API key go?", "Settings › Claude. It’s checked with Anthropic, stored encrypted with `KITH_SECRET_KEY` and never shown again (only the last four characters). It overrides `ANTHROPIC_API_KEY` in .env.\n\nUse an **API organisation** under Anthropic’s Commercial Terms, and set a monthly spend limit in the Console as your real safety net (see `docs/minors-policy.md`).", "api key claude anthropic console"),
+                item("How do sign-ins work (Pocket ID)?", "Sign-in is OpenID Connect, set in .env because changing it from inside the app could lock you out: `KITH_OIDC_ISSUER`, `KITH_OIDC_CLIENT_ID` (and secret, or a public client with PKCE).\n\nRoles come from Pocket ID groups (`KITH_OIDC_CHILD_GROUP`, `KITH_OIDC_PARENT_GROUP`) or from listed emails/user IDs. Unverified emails are ignored unless `KITH_OIDC_TRUST_EMAIL` is set. Signing out also signs out of Pocket ID.", "oidc login groups passkey"),
+            ],
+        },
+        Topic {
+            icon: "fire",
+            title: "Budgets and power".into(),
+            items: vec![
+                item("How do Full power and Low power switch?", "**Full power** (`claude-sonnet-5-5`) is used while more than your “Low power below” % is left in both this week’s chat budget and the current window (default 5 hours, with rollover from quieter windows).\n\n**Low power** (`claude-haiku-5-5`) takes over when either runs low, and Full power comes back on its own as the window frees up or the week resets. Study always uses Low power. At the monthly **hard stop** everything rests (Grown-up? still works).", "sonnet haiku model money"),
+                item("How is the money split?", "The weekly budget is split between chat and calls, and the desk (Studio, browsing, journal, heartbeat). The desk gets a daily slice; unused days roll on within the week. The Overview shows spending, a month projection and where it went.", ""),
+            ],
+        },
+        Topic {
+            icon: "shield",
+            title: "Safety and reports".into(),
+            items: vec![
+                item("What gets reported to me?", format!("Every message is checked (fixed rules plus a safety model). If something needs you, {n} **tells {child} first**, then sends a report at its level: **Right now**, **Today** or **Just so you know**, through your reporters (e.g. Home Assistant). {child} sees the same list.\n\nUse “Send a test” under Reports to check delivery."), "report alert notify"),
+                item("What are safeguards?", format!("Rules that always come first, ahead of the soul and personality {child} writes, and ahead of any skill. Built-in ones are always on; add your family’s own in Settings › Safeguards. They’re not shown on {child}’s profile."), "rules"),
+                item("Can I read their chats?", format!("No, by design. You see money, reports, the weekly summary you both see, the desk, tools used, and the heartbeat log. That trust is what makes {child} willing to talk to {n} about hard things."), "privacy"),
+                item("How long is data kept?", "Chats (and their archived history) are deleted after your retention setting (max 30 days). Reports, weekly summaries and the journal are kept for a year. Spending for about 13 months.", "retention delete"),
+            ],
+        },
+        Topic {
+            icon: "heart",
+            title: "Heartbeat".into(),
+            items: vec![
+                item("What is the heartbeat?", format!("Every 30 minutes, always (it can’t be switched off), {n} looks at what’s coming up (reminders, exam dates, things it made, things {child} mentioned) against your checklist in Settings › Heartbeat, and decides if anything needs doing. Usually nothing.\n\nWhen something does, it sends **one gentle check-in** (within your daily limit, never in quiet hours, never while they’re chatting, safety-checked) or writes a line in its journal."), "muse schedule"),
+                item("What does it cost?", "Very little: it runs on Low power from the desk’s budget, beats “asleep” in quiet hours without calling Claude, and skips calling Claude when nothing has changed since the last beat. Recent beats are listed under Settings › Heartbeat.", ""),
+            ],
+        },
+        Topic {
+            icon: "desk",
+            title: "The desk and its browser".into(),
+            items: vec![
+                item("What is the desk?", format!("A locked-down container where {n} makes things (games, quizzes, stories, slides). It has no internet except its browser, and can’t touch the rest of your network."), ""),
+                item("How does the browser stay safe?", format!("The whole web minus a block list (categories, your own list, and a public list fetched daily), enforced in three places: the server, the desk browser and the egress proxy. {n} only reads, stops at robot checks, and every page is safety-checked and logged.\n\nWhen someone takes over they can click and type, but sign-ins are blocked. You can clear its saved data in Settings › Browser."), "block list proxy captcha"),
+            ],
+        },
+        Topic {
+            icon: "sparkle",
+            title: "Connectors and skills".into(),
+            items: vec![
+                item("What are connectors?", format!("Things {n} can use beyond chat. They’re MCP servers (Home Assistant, Kin, or any other) unless you choose a specific API instead. You check each server’s tools and approve the ones {n} may use; read-only ones are suggested, and a tool the server adds or changes later waits for you to look again. https only, except on your home network if you tick it. Each is “look only” or “can act”; anything that spends money, messages people or posts online is never offered. Tokens stay on the server. {child} sees what’s on."), "mcp safe mcp home assistant tools review changed"),
+                item("What can it do in my child’s Google account?", format!("By default it only saves what it makes into a Kith folder in their own Drive. In Connections › Google you can also switch on, separately: editing Docs, Sheets and Slides they pick (or Kith made), their Google Calendar, and a Homework list in Google Tasks.\n\nEvery change is shown to {child} first as a short summary, and only happens when they tap Yes. Google keeps every version of an edited file. Coursework is never edited. Calendar events never have guests, and Kith only changes events it added. Nothing is ever deleted, shared or emailed, and Gmail, contacts and photos are never used. Every read and write is in the tool log. Setup steps are in docs/google.md."), "google drive docs sheets slides calendar tasks homework edit"),
+                item("What are skills and /commands?", format!("How-tos you write (Skills page). {n} sees each name and when to use it, and loads the full text only when relevant. Give one a command and {child} can type it in chat, e.g. `/quiz`.\n\nBuilt-in commands (`/usage`, `/connectors`, `/skills`, `/reload-skills`, `/memory`…) show a card without using energy."), "skill command slash"),
+            ],
+        },
+        Topic {
+            icon: "bell",
+            title: "Notifications".into(),
+            items: vec![
+                item("How do I get notifications myself?", format!("Settings › Notifications to you › “Let notifications reach this device”, on each phone or computer you want them on (they’re separate from {child}’s). Choose which reports reach you: “Right now” is on by default and comes through even in quiet hours; “Today” and “Just so you know” are off by default, and wait until quiet hours end. You can also get the weekly summary and budget alerts.\n\nBy default the lock screen only says something needs you. Turn on “Show the report’s one-line summary” if you’d rather see it there. {child}’s chat text is never sent."), "push alert phone parent"),
+                item("Why does my Dock or Home Screen app say “Kith” instead of “Kith Parent”?", "An installed app keeps the name it was installed with. Sign in as the parent first, then add it (Safari › File › Add to Dock, or Share › Add to Home Screen on iPhone). If you added it before this change, remove it and add it again.", "name dock home screen install title"),
+                item("Why aren’t notifications working?", format!("They need VAPID keys in .env (`KITH_VAPID_PUBLIC_KEY`, `KITH_VAPID_PRIVATE_KEY`). On an iPhone, Kith must be added to the Home Screen first. {child} chooses which kinds they get in Settings › Notifications."), "push vapid iphone"),
+            ],
+        },
+        Topic {
+            icon: "warn",
+            title: "Troubleshooting".into(),
+            items: vec![
+                item(format!("{n} says it isn’t switched on yet"), "No API key is set. Add it in Settings › Claude (needs `KITH_SECRET_KEY`).", ""),
+                item("The desk can’t save (EACCES)", "The desk volume belongs to an older user. Run the one-off fix in `docs/setup.md` (chown the desk volume to uid 1001).", ""),
+                item("A site won’t open in the desk browser", "It may be on a block list, need sign-in (blocked), or show a robot check. Check “Every page today” on the desk.", ""),
+            ],
+        },
+    ]
+}
+
 /// The topics with only the questions that match (all of them when the search is empty).
 pub fn search<'a>(all: &'a [Topic], q: &str) -> Vec<(&'a Topic, Vec<&'a Item>)> {
     let t = q.trim().to_lowercase();
     all.iter()
         .map(|tp| {
-            let items: Vec<&Item> = tp.items.iter().filter(|it| t.is_empty() || format!("{} {} {}", it.q, it.a.replace("**", ""), it.words).to_lowercase().contains(&t)).collect();
+            let items: Vec<&Item> = tp.items.iter().filter(|it| t.is_empty() || format!("{} {} {}", it.q, it.a.replace("**", "").replace('`', ""), it.words).to_lowercase().contains(&t)).collect();
             (tp, items)
         })
         .filter(|(_, items)| !items.is_empty())
@@ -107,8 +185,14 @@ thread_local! {
 fn render(ui: &AppWindow, ctx: &Ctx) {
     let me = ctx.session.me().unwrap_or_default();
     let n = if me.profile.name.is_empty() { "Pip".to_string() } else { me.profile.name };
-    let g = if me.parent_label.is_empty() { "your grown-up".to_string() } else { me.parent_label };
-    let all = topics(&n, &g);
+    let all = if me.role == AppHint::Parent {
+        // The parent view's names (the overview sets them; "your child" until it has).
+        let ps = ui.global::<ParentStore>();
+        parent_topics(&ps.get_pip_name(), &ps.get_child_name())
+    } else {
+        let g = if me.parent_label.is_empty() { "your grown-up".to_string() } else { me.parent_label };
+        topics(&n, &g)
+    };
     let hs = ui.global::<HelpCentreStore>();
     let q = hs.get_query().to_string();
     let open = OPEN.with(|o| o.borrow().clone());
@@ -177,5 +261,18 @@ mod tests {
         assert_eq!(r[0].1[0].q, "What’s Grown-up?");
         assert!(search(&all, "MUM").iter().any(|(_, i)| i.iter().any(|x| x.q == "Can your grown-up read my chats?")));
         assert!(search(&all, "zzzz nothing").is_empty());
+    }
+
+    #[test]
+    fn the_parent_help_has_the_webs_topics() {
+        let all = parent_topics("Pip", "Sam");
+        assert_eq!(all.len(), 8);
+        assert_eq!(all.iter().map(|t| t.items.len()).sum::<usize>(), 22);
+        assert_eq!(all[7].items[0].q, "Pip says it isn’t switched on yet");
+        // Code words are searchable without their backticks.
+        let r = search(&all, "kith_vapid_public_key");
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].1[0].q, "Why aren’t notifications working?");
+        assert!(search(&all, "captcha").iter().any(|(_, i)| i.iter().any(|x| x.q == "How does the browser stay safe?")));
     }
 }

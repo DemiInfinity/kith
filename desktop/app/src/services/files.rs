@@ -33,6 +33,37 @@ impl FilePicker for MacFiles {
     fn pick_photo(&self) -> Option<PathBuf> {
         rfd::FileDialog::new().set_title("Show Pip a photo").add_filter("Photos", PHOTO_KINDS).pick_file()
     }
+    fn pasted_file(&self) -> Option<PathBuf> {
+        pasteboard_file()
+    }
+}
+
+/// The clipboard's file (a file copied in Finder), or a picture on it (a copied screenshot), saved
+/// as a PNG in a private temporary folder so it goes the same way as a picked one.
+#[cfg(target_os = "macos")]
+fn pasteboard_file() -> Option<PathBuf> {
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypePNG};
+    let pb = NSPasteboard::generalPasteboard();
+    if let Some(s) = pb.stringForType(unsafe { NSPasteboardTypeFileURL }) {
+        let url = url::Url::parse(&s.to_string()).ok()?;
+        let p = url.to_file_path().ok()?;
+        return p.is_file().then_some(p);
+    }
+    let data = pb.dataForType(unsafe { NSPasteboardTypePNG })?;
+    let bytes = data.to_vec();
+    if bytes.is_empty() {
+        return None;
+    }
+    let dir = std::env::temp_dir().join(format!("kith-paste-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).ok()?;
+    let p = dir.join("image.png");
+    std::fs::write(&p, bytes).ok()?;
+    Some(p)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn pasteboard_file() -> Option<PathBuf> {
+    None
 }
 
 pub fn ext(path: &Path) -> String {

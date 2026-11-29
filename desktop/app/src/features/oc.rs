@@ -13,8 +13,12 @@
 //! "Make something with …" (the desk's Make sheet).
 //! Screen: ui/screens/oc.slint, oc-maker.slint, oc-store.slint. Routes: kith-core api::oc.
 
+mod map;
+mod worlds;
+
+use crate::features::remarks;
 use crate::runtime::Ctx;
-use crate::{AppWindow, OcCard, OcEvent, OcGalleryItem, OcGroup, OcHook, OcPin, OcRel, OcRelEdit, OcRow, OcSeed, OcStore, OcSwatch, OcVersion, OcWebEdge, OcWebLeaf, OcWebNode};
+use crate::{AppWindow, OcHook, OcRel, OcRelEdit, OcRow, OcSeed, OcStore, OcSwatch, OcVersion};
 use kith_core::api::oc::{self as api, Character, GalleryItem, Hook, OcView, Question, Relationship, Seed, Sheet, Version};
 use kith_core::http::ApiError;
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
@@ -26,15 +30,8 @@ use std::collections::HashMap;
 enum Ask {
     Delete,
     RemoveEntry(i64),
+    DeleteMap(i64),
     Restore(i64),
-}
-
-/// A place, event or group being added or changed.
-#[derive(Clone, Default)]
-struct Draft {
-    id: Option<i64>,
-    kind: String,
-    pin: Option<(f64, f64)>,
 }
 
 #[derive(Default)]
@@ -60,7 +57,8 @@ struct State {
     ghost: Option<String>,
     seeds: Vec<Seed>,
     versions: Vec<Version>,
-    draft: Option<Draft>,
+    /// A new character is made in this world (the world open when New character was tapped).
+    new_in: Option<i64>,
     ask: Option<Ask>,
     /// Opened from somewhere else before the screen showed.
     pending: Option<i64>,
@@ -117,80 +115,11 @@ fn colour(hex: &str) -> slint::Color {
 // ── The characters and their world ────────────────────────────────────────────────────────
 
 fn render_list(ui: &AppWindow) {
-    let st = ui.global::<OcStore>();
-    let (chars, world, gallery, loaded) = with(|s| (s.view.characters.clone(), s.view.world.clone(), s.gallery.clone(), s.loaded));
-    let cards: Vec<OcCard> = chars
-        .iter()
-        .map(|c| {
-            let t = thumb_of(c);
-            OcCard { id: c.id as i32, name: c.sheet.name.as_str().into(), kind: api::kind_line(&c.sheet).into(), icon: c.sheet.icon.as_str().into(), has_thumb: t.is_some(), thumb: t.unwrap_or_default() }
-        })
-        .collect();
-    st.set_characters(model(cards));
-    st.set_chars_loaded(loaded);
-
-    // Who knows who
-    let ids: Vec<i64> = chars.iter().map(|c| c.id).collect();
-    let big = chars.len() > 8;
-    let nodes = api::web_layout(&ids, 400.0, if big { 152.0 } else { 128.0 });
-    let links: Vec<(i64, Vec<Relationship>)> = chars.iter().map(|c| (c.id, c.sheet.relationships.clone())).collect();
-    let (edges, leaves) = api::web_links(&links, &nodes, 400.0);
-    let at = |id: i64| nodes.iter().find(|n| n.id == id).copied().unwrap_or(api::WebNode { id, x: 200.0, y: 200.0 });
-    let name = |id: i64| chars.iter().find(|c| c.id == id).map(|c| c.sheet.name.clone()).unwrap_or_default();
-    st.set_web_r(if big { 22.0 } else { 30.0 });
-    st.set_web_nodes(model(
-        nodes
-            .iter()
-            .map(|n| {
-                let c = chars.iter().find(|c| c.id == n.id).cloned().unwrap_or_default();
-                let t = thumb_of(&c);
-                OcWebNode { id: n.id as i32, x: n.x as f32, y: n.y as f32, name: c.sheet.name.chars().take(18).collect::<String>().into(), icon: c.sheet.icon.as_str().into(), has_thumb: t.is_some(), thumb: t.unwrap_or_default() }
-            })
-            .collect(),
-    ));
-    let mut path = String::new();
-    let edge_items: Vec<OcWebEdge> = edges
-        .iter()
-        .map(|e| {
-            let (a, b) = (at(e.from), at(e.to));
-            path.push_str(&format!("M {} {} L {} {} ", a.x, a.y, b.x, b.y));
-            OcWebEdge { x1: a.x as f32, y1: a.y as f32, x2: b.x as f32, y2: b.y as f32, label: e.kinds.join(" · ").into() }
-        })
-        .collect();
-    let mut lpath = String::new();
-    let leaf_items: Vec<OcWebLeaf> = leaves
-        .iter()
-        .map(|l| {
-            let a = at(l.from);
-            lpath.push_str(&format!("M {} {} L {} {} ", a.x, a.y, l.x, l.y));
-            OcWebLeaf { x1: a.x as f32, y1: a.y as f32, x: l.x as f32, y: l.y as f32, name: l.name.chars().take(16).collect::<String>().into() }
-        })
-        .collect();
-    st.set_web_path(path.into());
-    st.set_leaf_path(lpath.into());
-    st.set_web_edges(model(edge_items));
-    st.set_web_leaves(model(leaf_items));
-    let label = if edges.is_empty() {
-        "no links yet".to_string()
-    } else {
-        edges.iter().map(|e| format!("{} and {}: {}", name(e.from), name(e.to), e.kinds.join(", "))).collect::<Vec<_>>().join("; ")
-    };
-    st.set_web_label(format!("Relationship web: {label}").into());
-
-    // The world map, the timeline and the groups
-    let places: Vec<_> = world.iter().filter(|w| w.kind == "place").collect();
-    st.set_pins(model(places.iter().map(|p| OcPin { id: p.id as i32, x: p.x.unwrap_or(50.0) as f32, y: p.y.unwrap_or(50.0) as f32, name: p.name.as_str().into() }).collect()));
-    let names = places.iter().map(|p| p.name.clone()).collect::<Vec<_>>().join(", ");
-    st.set_map_label(format!("World map: {}", if names.is_empty() { "no places yet".into() } else { names }).into());
-    let events: Vec<_> = world.iter().filter(|w| w.kind == "event").cloned().collect();
-    st.set_events(model(api::timeline_order(&events).iter().map(|e| OcEvent { id: e.id as i32, when: e.when.as_str().into(), name: e.name.as_str().into(), note: e.note.as_str().into() }).collect()));
-    st.set_groups(model(world.iter().filter(|w| w.kind == "group").map(|g| OcGroup { id: g.id as i32, name: g.name.as_str().into() }).collect()));
-    st.set_gallery(model(gallery.iter().map(|g| OcGalleryItem { id: g.id.as_str().into(), icon: g.icon.as_str().into(), title: g.title.as_str().into(), summary: g.summary.as_str().into() }).collect()));
-    st.set_loaded(true);
+    worlds::render(ui);
 }
 
 fn load(ctx: &Ctx) {
-    ctx.api(api::view, |ui, _ctx, r| {
+    ctx.api(api::view, |ui, ctx, r| {
         match r {
             Ok(v) => with(|s| {
                 s.view = v;
@@ -199,6 +128,7 @@ fn load(ctx: &Ctx) {
             Err(_) => with(|s| s.loaded = true),
         }
         render_list(ui);
+        worlds::covers(ctx);
         // The maker shows the character as saved now (its "Saved · …" and the others to link to).
         if with(|s| s.making) {
             render_status(ui);
@@ -211,28 +141,6 @@ fn load(ctx: &Ctx) {
             render_list(ui);
         }
     });
-}
-
-fn render_editor(ui: &AppWindow) {
-    let st = ui.global::<OcStore>();
-    match with(|s| s.draft.clone()) {
-        Some(d) => {
-            st.set_editing(true);
-            st.set_ed_id(d.id.unwrap_or(0) as i32);
-            st.set_ed_kind(d.kind.as_str().into());
-        }
-        None => st.set_editing(false),
-    }
-}
-
-fn start_draft(ui: &AppWindow, d: Draft, name: &str, note: &str, when: &str) {
-    with(|s| s.draft = Some(d));
-    let st = ui.global::<OcStore>();
-    st.set_ed_name(name.into());
-    st.set_ed_note(note.into());
-    st.set_ed_when(when.into());
-    st.set_ed_err("".into());
-    render_editor(ui);
 }
 
 // ── One character ─────────────────────────────────────────────────────────────────────────
@@ -276,8 +184,12 @@ fn render_palette(ui: &AppWindow) {
     ui.global::<OcStore>().set_palette(model(p));
 }
 
+/// Everyone else, those in this character's worlds first (anyone can still be picked).
 fn others(s: &State) -> Vec<Character> {
-    s.view.characters.iter().filter(|c| Some(c.id) != s.open).cloned().collect()
+    let mine: Vec<i64> = s.open.and_then(|id| s.view.characters.iter().find(|c| c.id == id)).map(|c| c.world_ids.clone()).unwrap_or_else(|| s.new_in.into_iter().collect());
+    let mut v: Vec<Character> = s.view.characters.iter().filter(|c| Some(c.id) != s.open).cloned().collect();
+    v.sort_by_key(|c| !c.world_ids.iter().any(|w| mine.contains(w)));
+    v
 }
 
 fn render_rels(ui: &AppWindow) {
@@ -534,9 +446,12 @@ fn open_maker(ui: &AppWindow, ctx: &Ctx, id: Option<i64>) {
     st.set_mood_msg("".into());
     st.set_has_moodboard(false);
     st.set_history_loaded(false);
+    st.set_back_label(worlds::back_label().into());
+    st.set_member_msg("".into());
     push_fields(ui);
     render_picture(ui);
     render_status(ui);
+    worlds::render_members(ui);
     // A new character starts where she names them (on the web, Describe, which is the 3D maker's).
     pick_tab(ui, ctx, if id.is_some() { "story" } else { "look" });
 }
@@ -545,11 +460,13 @@ fn back_to_list(ui: &AppWindow, ctx: &Ctx) {
     with(|s| {
         s.open = None;
         s.making = false;
+        s.new_in = None;
     });
     let st = ui.global::<OcStore>();
     st.set_making(false);
     st.set_open_id(0);
     load(ctx);
+    worlds::refresh(ctx);
 }
 
 /// A saved or restored character: the workshop knows the new version.
@@ -581,12 +498,33 @@ fn save(ui: &AppWindow, ctx: &Ctx) {
     if let Some(m) = sheet.model.as_mut().and_then(|m| m.as_object_mut()) {
         m.insert("name".into(), serde_json::json!(short));
     }
-    ctx.api(move |c| api::save(c, id, &sheet), move |ui, ctx, r| {
+    let new_in = with(|s| s.new_in);
+    let was = with(|s| current(s).map(|c| c.sheet));
+    ctx.api(move |c| if id.is_some() { api::save(c, id, &sheet) } else { api::save_new_in(c, &sheet, new_in) }, move |ui, ctx, r| {
         let st = ui.global::<OcStore>();
         st.set_busy(false);
         match r {
             Ok(c) => {
                 take_saved(&c);
+                // What happened, for the companion's little comments (ids only, never the words).
+                use kith_core::remarks::RemarkEvent;
+                match &was {
+                    None => remarks::report("oc", RemarkEvent::new("oc.created").character(c.id)),
+                    Some(w) => {
+                        if w.name != c.sheet.name {
+                            remarks::report("oc", RemarkEvent::new("oc.renamed").character(c.id));
+                        }
+                        // Which parts of the look changed, by category only (OC.tsx's lookParts).
+                        let null = serde_json::Value::Null;
+                        for p in kith_core::remarks::look_parts(w.model.as_ref().unwrap_or(&null), c.sheet.model.as_ref().unwrap_or(&null)) {
+                            remarks::report("oc", RemarkEvent::new("oc.look").part(p).character(c.id));
+                        }
+                        if c.sheet.relationships.len() > w.relationships.len() {
+                            remarks::report("oc", RemarkEvent::new("oc.relationship").character(c.id));
+                        }
+                        remarks::report("oc", RemarkEvent::new("oc.saved").character(c.id));
+                    }
+                }
                 if id.is_none() {
                     // A new character becomes a saved one (the web opens it afresh).
                     open_maker(ui, ctx, Some(c.id));
@@ -638,6 +576,18 @@ fn print(ui: &AppWindow, ctx: &Ctx) {
     let pdf = api::pdf::character_sheet(&sheet, &all, &me, &pip, pic.as_ref().map(|(w, h, rgb)| (*w, *h, rgb.as_slice())));
     let name = if sheet.name.trim().is_empty() { "character".to_string() } else { sheet.name.trim().to_string() };
     let file: String = format!("{name} character sheet.pdf").chars().map(|c| if c == '/' || c == ':' || c.is_control() { '-' } else { c }).collect();
+    // The Mac's own print panel (Print, or PDF › Save as PDF), as the web's window.print().
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (&ctx, &file);
+        if print_panel(&pdf) {
+            ui.global::<OcStore>().set_print_msg("".into());
+        } else {
+            ui.global::<OcStore>().set_print_msg("Couldn’t open the print panel here.".into());
+        }
+        return;
+    }
+    #[allow(unreachable_code)]
     ctx.background(
         move || -> std::io::Result<std::path::PathBuf> {
             let dir = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")).filter(|d| d.is_dir()).unwrap_or_else(std::env::temp_dir);
@@ -656,6 +606,24 @@ fn print(ui: &AppWindow, ctx: &Ctx) {
         },
     );
     let _ = ui;
+}
+
+/// Shows the print panel for a PDF (PDFKit's print operation, run modally on the UI thread).
+#[cfg(target_os = "macos")]
+fn print_panel(pdf: &[u8]) -> bool {
+    use objc2::AllocAnyThread;
+    use objc2_foundation::{MainThreadMarker, NSData};
+    use objc2_pdf_kit::{PDFDocument, PDFPrintScalingMode};
+    let Some(mtm) = MainThreadMarker::new() else { return false };
+    let data = NSData::with_bytes(pdf);
+    // SAFETY: a PDF we made ourselves, opened and printed on the main thread.
+    unsafe {
+        let Some(doc) = PDFDocument::initWithData(PDFDocument::alloc(), &data) else { return false };
+        let Some(op) = doc.printOperationForPrintInfo_scalingMode_autoRotate(None, PDFPrintScalingMode::PageScaleToFit, true, mtm) else { return false };
+        op.setShowsPrintPanel(true);
+        op.runOperation();
+    }
+    true
 }
 
 /// A colour channel on white (the sheet prints on paper).
@@ -692,9 +660,10 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         let st = ui.global::<OcStore>();
         st.set_making(false);
         st.set_open_id(0);
+        worlds::shown(&ui, &c);
         render_list(&ui);
         let c2 = c.clone();
-        c.api(api::view, move |ui, _ctx, r| {
+        c.api(api::view, move |ui, ctx, r| {
             if let Ok(v) = r {
                 with(|s| {
                     s.view = v;
@@ -702,6 +671,7 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
                 });
             }
             render_list(ui);
+            worlds::covers(ctx);
             if let Some(id) = pending {
                 open_maker(ui, &c2, Some(id));
             }
@@ -722,6 +692,7 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
     let c = ctx.clone();
     st.on_open_new(move || {
         if let Some(ui) = c.ui.upgrade() {
+            with(|s| s.new_in = worlds::current_world());
             open_maker(&ui, &c, None);
         }
     });
@@ -739,59 +710,8 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         }
     });
 
-    // The world
-    let c = ctx.clone();
-    st.on_edit_entry(move |id| {
-        let Some(ui) = c.ui.upgrade() else { return };
-        let Some(e) = with(|s| s.view.world.iter().find(|w| w.id == id as i64).cloned()) else { return };
-        let pin = e.x.zip(e.y);
-        start_draft(&ui, Draft { id: Some(e.id), kind: e.kind.clone(), pin }, &e.name, &e.note, &e.when);
-    });
-    let c = ctx.clone();
-    st.on_new_entry(move |kind| {
-        if let Some(ui) = c.ui.upgrade() {
-            start_draft(&ui, Draft { id: None, kind: kind.to_string(), pin: None }, "", "", "");
-        }
-    });
-    let c = ctx.clone();
-    st.on_map_tap(move |x, y| {
-        let Some(ui) = c.ui.upgrade() else { return };
-        let r = |v: f32| ((v as f64 * 10.0).round() / 10.0).clamp(0.0, 100.0);
-        start_draft(&ui, Draft { id: None, kind: "place".into(), pin: Some((r(x), r(y))) }, "", "", "");
-    });
-    let c = ctx.clone();
-    st.on_ed_close(move || {
-        with(|s| s.draft = None);
-        if let Some(ui) = c.ui.upgrade() {
-            render_editor(&ui);
-        }
-    });
-    let c = ctx.clone();
-    st.on_ed_save(move || {
-        let (Some(ui), Some(d)) = (c.ui.upgrade(), with(|s| s.draft.clone())) else { return };
-        let st = ui.global::<OcStore>();
-        st.set_ed_err("".into());
-        let body = api::world_body(&d.kind, &st.get_ed_name(), &st.get_ed_note(), &st.get_ed_when(), d.pin);
-        c.api(move |cl| api::save_world(cl, d.id, body), |ui, ctx, r| match r {
-            Ok(_) => {
-                with(|s| s.draft = None);
-                render_editor(ui);
-                load(ctx);
-            }
-            Err(e) => {
-                let w = words(ui, &e);
-                ui.global::<OcStore>().set_ed_err(w.into());
-            }
-        });
-    });
-    let c = ctx.clone();
-    st.on_ed_remove(move || {
-        let (Some(ui), Some(d)) = (c.ui.upgrade(), with(|s| s.draft.clone())) else { return };
-        let Some(id) = d.id else { return };
-        with(|s| s.ask = Some(Ask::RemoveEntry(id)));
-        let name = ui.global::<OcStore>().get_ed_name();
-        ui.global::<OcStore>().set_confirm(format!("Remove {name}?").into());
-    });
+    worlds::wire(ui, ctx);
+    map::wire(ui, ctx);
 
     // One character
     let c = ctx.clone();
@@ -1003,16 +923,8 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
                     Err(e) => failed(ui, "delete that character", &e),
                 });
             }
-            Ask::RemoveEntry(id) => {
-                c.api(move |cl| api::delete_world(cl, id), |ui, ctx, r| match r {
-                    Ok(_) => {
-                        with(|s| s.draft = None);
-                        render_editor(ui);
-                        load(ctx);
-                    }
-                    Err(e) => failed(ui, "remove that", &e),
-                });
-            }
+            Ask::RemoveEntry(id) => worlds::remove_entry(&c, id),
+            Ask::DeleteMap(id) => map::delete_map(&c, id),
             Ask::Restore(vid) => restore(&c, vid),
         }
     });
@@ -1226,6 +1138,7 @@ pub fn signed_in(ui: &AppWindow, ctx: &Ctx, me: &kith_core::types::Me) {
     st.set_making(false);
     st.set_open_id(0);
     st.set_world_tab("web".into());
+    worlds::reset(ui);
     load(ctx);
 }
 

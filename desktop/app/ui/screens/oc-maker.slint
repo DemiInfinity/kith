@@ -113,6 +113,48 @@ component StoryTab inherits VerticalLayout {
         Input { width: 64px; text <=> OcStore.icon; max-length: 4; placeholder: "⭐"; edited(t) => { OcStore.edited("icon", t); } }
         SmallText { text: @tr("Their icon, for lists and the desk"); vertical-alignment: center; }
     }
+    // Their worlds (CharacterWorlds in Worlds.tsx): home marked, and moving or copying them.
+    if OcStore.open-id > 0: VerticalLayout {
+        spacing: 8px;
+        MkLabel { text: @tr("WORLDS"); }
+        if OcStore.members.length == 0: SmallText { text: @tr("In no world yet (Unsorted)."); }
+        if OcStore.members.length > 0: Chips {
+            spacing: 6px;
+            for m in OcStore.members: Rectangle {
+                height: 36px;
+                width: ml.preferred-width;
+                border-radius: 18px;
+                background: Theme.card;
+                accessible-role: AccessibleRole.text;
+                accessible-label: m.name + (m.home ? ", " + @tr("home") : "");
+                ml := HorizontalLayout {
+                    padding-left: 14px; padding-right: 4px; spacing: 6px;
+                    Text { text: m.icon + " " + m.name; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; vertical-alignment: center; accessible-role: none; }
+                    if m.home: Rectangle {
+                        y: (36px - 18px) / 2; height: 18px; width: ht.preferred-width + 16px; border-radius: 9px; background: #f7a0552e;
+                        accessible-role: none;
+                        ht := Text { text: @tr("home"); font-family: Theme.sans; font-size: 11px; font-weight: 900; color: Theme.ember-2; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                    if !m.home: Rectangle {
+                        y: 4px; height: 28px; width: mt.preferred-width + 16px; border-radius: 14px; background: mta.has-hover ? #ffffff1a : #ffffff0f;
+                        accessible-role: button; accessible-label: @tr("make home") + ": " + m.name;
+                        accessible-action-default => { OcStore.member-act("home", m.id); }
+                        mt := Text { text: @tr("make home"); font-family: Theme.sans; font-size: 11px; font-weight: 800; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
+                        mta := TouchArea { mouse-cursor: pointer; clicked => { OcStore.member-act("home", m.id); } }
+                    }
+                    XButton { label: @tr("Take out of {}", m.name); clicked => { OcStore.member-act("remove", m.id); } }
+                }
+            }
+        }
+        if OcStore.member-others.length > 1: HorizontalLayout {
+            spacing: 6px;
+            Select { name: @tr("Also in another world"); options: OcStore.member-others; index: OcStore.member-pick-add; picked(k) => { OcStore.member-pick("add", k); } }
+            Select { name: @tr("Move to another world"); options: OcStore.member-others-move; index: OcStore.member-pick-move; picked(k) => { OcStore.member-pick("move", k); } }
+            Select { name: @tr("Copy into another world"); options: OcStore.member-others-copy; index: OcStore.member-pick-copy; picked(k) => { OcStore.member-pick("duplicate", k); } }
+        }
+        SmallText { text: @tr("“Also in” keeps one character in both worlds; “Copy into” makes a separate copy you can change on its own."); }
+        if OcStore.member-msg != "": SmallText { text: OcStore.member-msg; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: polite; }
+    }
     if OcStore.open-id > 0: HorizontalLayout {
         spacing: 10px;
         alignment: start;
@@ -461,9 +503,9 @@ export component OcMaker inherits VerticalLayout {
     VerticalLayout {
         spacing: 2px;
         ScreenTitle { text: @tr("OC workshop"); }
-        Hand { font-size: 22px; text: @tr("your characters in 3D, with their whole story. {} isn’t one of them.", OcStore.pip-name); }
+        Hand { font-size: 22px; text: @tr("your characters in 3D, in worlds of their own. {} isn’t one of them.", OcStore.pip-name); }
     }
-    HorizontalLayout { alignment: start; LButton { kind: LKind.ghost; small: false; text: "← " + @tr("My characters"); label: @tr("My characters"); clicked => { OcStore.back(); } } }
+    HorizontalLayout { alignment: start; LButton { kind: LKind.ghost; text: "← " + OcStore.back-label; label: OcStore.back-label; clicked => { OcStore.back(); } } }
     HorizontalLayout {
         spacing: 28px;
         vertical-stretch: 1;

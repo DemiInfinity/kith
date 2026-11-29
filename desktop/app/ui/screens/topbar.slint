@@ -8,6 +8,7 @@ import { ShellStore } from "../shell-store.slint";
 import { PipOrb } from "../components/pip-orb.slint";
 import { RoundIcon } from "../components/kit.slint";
 import { ChatStore } from "chat.slint";
+import { RemarkStore } from "remark.slint";
 
 /// The bar itself; put it above the section, then `TopBarWho` over both.
 export component TopBar inherits Rectangle {
@@ -43,7 +44,9 @@ export component TopBarWho inherits Rectangle {
     accessible-action-default => { ShellStore.open-profile("desk"); }
     pic := PipOrb {
         x: (parent.width - self.width) / 2;
-        y: 0;
+        // A little bounce when it says something (none with reduced motion).
+        y: Theme.reduce-motion ? 0px : RemarkStore.bounce;
+        animate y { duration: 200ms; easing: cubic-bezier(0.22, 1.4, 0.36, 1); }
         size: 64px;
         variant: "side";
         look: ShellStore.look;

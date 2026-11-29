@@ -1,0 +1,362 @@
+// A world's maps (client/src/screens/oc/MapEditor.tsx): the map's tabs, the drawing (an SVG that
+// kith-core writes exactly as the web draws it), zoom, the save state with Save, and the tools at
+// the side: move, paint terrain, regions, paths, places, labels, undo and redo, the background
+// style, layers and extras, the map's name and downloads, and a sheet for what's selected.
+// Driven by app/src/features/oc/map.rs.
+
+import { Theme } from "../theme.slint";
+import { SmallText, LButton, LKind, Chip, Chips, Input, Select } from "../components/learning.slint";
+import { Icon } from "../components/icons.slint";
+import { OcStore } from "oc-store.slint";
+import { MkLabel } from "oc-bits.slint";
+import { IButton, MkCheck, MkRange, Swatches, Panel } from "oc-kit.slint";
+import { EntryEditor } from "oc-world.slint";
+
+/// .ocm-tool: one of the tools (an icon and a word).
+component Tool inherits Rectangle {
+    in property <string> key;
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <bool> flip;
+    callback clicked;
+    width: 52px; height: 52px;
+    border-radius: 12px;
+    opacity: enabled ? 1 : 0.35;
+    background: on ? #e7b4ee29 : ta.has-hover && enabled ? #ffffff0d : transparent;
+    border-width: on ? 1px : 0px; border-color: Theme.lilac;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-checkable: key != "";
+    accessible-checked: on;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (enabled) { root.clicked(); } }
+    VerticalLayout {
+        alignment: center; spacing: 2px;
+        HorizontalLayout { alignment: center; Rectangle { width: 18px; height: 18px; Icon { name: root.icon; size: 18px; tint: root.on ? Theme.lilac-soft : Theme.muted; transform-scale-x: root.flip ? -1 : 1; } } }
+        Text { text: root.text; font-family: Theme.sans; font-size: 11px; font-weight: 800; color: root.on ? Theme.lilac-soft : Theme.muted; horizontal-alignment: center; accessible-role: none; }
+    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { enabled: root.enabled; key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: 12px; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac-soft; }
+}
+
+/// .ocm-fab: zoom buttons on the map.
+component Fab inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    in property <string> icon;
+    callback clicked;
+    width: 40px; height: 40px; border-radius: 12px;
+    background: #140c14bf;
+    accessible-role: button; accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    if root.icon == "": Text { text: root.text; color: #ffffff; font-size: 20px; font-weight: 900; horizontal-alignment: center; vertical-alignment: center; }
+    if root.icon != "": Icon { x: 12px; y: 12px; name: root.icon; size: 16px; tint: #ffffff; }
+    TouchArea { mouse-cursor: pointer; clicked => { ffs.focus(); root.clicked(); } }
+    ffs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: 12px; border-width: ffs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+}
+
+/// A swatch with a word (.ocm-terr and .ocm-style): terrain to paint, or a background style.
+component Opt inherits Rectangle {
+    in property <string> text;
+    in property <brush> fill;
+    in property <brush> fill2: fill;
+    in property <bool> on;
+    in property <bool> erase;
+    callback clicked;
+    height: 40px;
+    border-radius: 10px;
+    background: Theme.card;
+    border-width: on ? 2px : 1px; border-color: on ? Theme.lilac : Theme.line-soft;
+    accessible-role: radio-button; accessible-label: text; accessible-checkable: true; accessible-checked: on;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 8px; padding-right: 8px; spacing: 6px;
+        Rectangle {
+            y: (parent.height - 20px) / 2; width: 20px; height: 20px; border-radius: 6px; clip: true;
+            background: root.erase ? #ffffff : root.fill;
+            border-width: 1px; border-color: #00000040;
+            if !root.erase: Path { width: 20px; height: 20px; viewbox-width: 20; viewbox-height: 20; fill: root.fill2; commands: "M20 9 L20 20 L9 20 Z"; }
+            if root.erase: Path { width: 20px; height: 20px; viewbox-width: 20; viewbox-height: 20; stroke: #cccccc; stroke-width: 3px; commands: "M0 4 L4 0 M0 12 L12 0 M0 20 L20 0 M8 20 L20 8 M16 20 L20 16"; }
+        }
+        Text { text: root.text; font-family: Theme.sans; font-size: 12px; font-weight: 800; color: Theme.text; vertical-alignment: center; overflow: elide; accessible-role: none; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { ofs.focus(); root.clicked(); } }
+    ofs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: 10px; border-width: ofs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac-soft; }
+}
+
+
+/// The map itself, with its zoom buttons and the save state.
+component Stage inherits Rectangle {
+    border-radius: 18px;
+    clip: true;
+    background: #1a1418;
+    height: self.width * 0.7;
+    accessible-role: AccessibleRole.image;
+    accessible-label: OcStore.m-label;
+    Image { width: parent.width; height: parent.height; source: OcStore.m-image; image-fit: fill; accessible-role: none; }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.modifiers.control || e.modifiers.meta) { if (OcStore.m-key(e.text, e.modifiers.shift)) { return accept; } }
+            if (e.text == Key.Escape) { OcStore.m-deselect(); return accept; }
+            reject
+        }
+        ta := TouchArea {
+            mouse-cursor: OcStore.m-tool == "move" ? (self.pressed ? MouseCursor.grabbing : MouseCursor.grab) : MouseCursor.crosshair;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { fs.focus(); OcStore.m-down(self.mouse-x, self.mouse-y, self.width, self.height); }
+                if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) { OcStore.m-up(self.mouse-x, self.mouse-y); }
+                if (e.kind == PointerEventKind.cancel) { OcStore.m-up(-1px, -1px); }
+            }
+            moved => { OcStore.m-move(self.mouse-x, self.mouse-y); }
+            scroll-event(e) => {
+                if (e.delta-y != 0) { OcStore.m-wheel(self.mouse-x, self.mouse-y, self.width, self.height, e.delta-y / 1px); return accept; }
+                reject
+            }
+        }
+    }
+    VerticalLayout {
+        x: parent.width - 48px; y: (parent.height - self.preferred-height) / 2; width: 40px;
+        spacing: 6px;
+        Fab { text: "+"; label: @tr("Zoom in"); clicked => { OcStore.m-zoom(1.3); } }
+        Fab { text: "−"; label: @tr("Zoom out"); clicked => { OcStore.m-zoom(1 / 1.3); } }
+        if OcStore.m-zoomed: Fab { icon: "expand"; label: @tr("Show the whole map"); clicked => { OcStore.m-zoom-full(); } }
+    }
+    // .ocm-save: always visible, with Save (or Try again) when something isn't saved.
+    Rectangle {
+        x: 10px; y: parent.height - self.height - 10px;
+        height: 38px; width: sl.preferred-width;
+        border-radius: 19px;
+        background: #1c1219d1;
+        accessible-role: AccessibleRole.text;
+        accessible-label: OcStore.m-bad ? @tr("Couldn’t save") : OcStore.m-dirty ? OcStore.m-status : OcStore.m-status;
+        accessible-live-region: polite;
+        sl := HorizontalLayout {
+            padding-left: 12px; padding-right: 4px; spacing: 8px;
+            if OcStore.m-bad: Text { text: @tr("Couldn’t save"); color: #ffb4a8; font-family: Theme.sans; font-size: 12px; font-weight: 800; vertical-alignment: center; accessible-role: none; }
+            if !OcStore.m-bad && OcStore.m-dirty: Text { text: OcStore.m-status; color: #ffffff; font-family: Theme.sans; font-size: 12px; font-weight: 800; vertical-alignment: center; accessible-role: none; }
+            if OcStore.m-bad || OcStore.m-dirty: LButton { y: 4px; height: 30px; text: OcStore.m-bad ? @tr("Try again") : @tr("Save"); clicked => { OcStore.m-save(); } }
+            if !OcStore.m-bad && !OcStore.m-dirty: HorizontalLayout {
+                spacing: 4px; padding-right: 8px;
+                Icon { y: (parent.height - 14px) / 2; name: "check"; size: 14px; tint: #b9f0c9; }
+                Text { text: OcStore.m-status; color: #b9f0c9; font-family: Theme.sans; font-size: 12px; font-weight: 800; vertical-alignment: center; accessible-role: none; }
+            }
+        }
+    }
+}
+
+
+export component MapEditor inherits VerticalLayout {
+    spacing: 10px;
+    if OcStore.m-tabs.length == 0: SmallText { text: @tr("This world has no map yet."); }
+    Chips {
+        spacing: 6px;
+        accessible-role: tab-list;
+        accessible-label: @tr("This world's maps");
+        for m in OcStore.m-tabs: Chip { tab: true; min-height: 36px; text: m.name; on: m.on; clicked => { OcStore.m-pick(m.id); } }
+        if OcStore.m-can-new: Chip { min-height: 36px; text: "+ " + @tr("New map"); label: @tr("New map"); clicked => { OcStore.m-new(); } }
+    }
+    if OcStore.m-naming: Panel {
+        title: @tr("What's this map called? (The kingdom, The school, Underground…)");
+        close => { OcStore.m-new-cancel(); }
+        Input { label: @tr("NAME"); text <=> OcStore.m-new-name; max-length: 40; accepted => { OcStore.m-new-go(); } }
+        HorizontalLayout { alignment: start; LButton { text: @tr("Make this map"); enabled: OcStore.tlen(OcStore.m-new-name) > 0; clicked => { OcStore.m-new-go(); } } }
+    }
+    if OcStore.m-tabs.length > 0: HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Stage { horizontal-stretch: 1; }
+        // .ocm-palette
+        Rectangle {
+            width: 300px;
+            height: pal.preferred-height;
+            border-radius: 18px;
+            background: Theme.card;
+            border-width: 1px; border-color: Theme.line;
+            accessible-role: groupbox;
+            accessible-label: @tr("Map tools");
+            pal := VerticalLayout {
+                padding: 10px; spacing: 8px;
+                alignment: start;
+                Chips {
+                    spacing: 4px;
+                    accessible-role: AccessibleRole.groupbox;
+                    accessible-label: @tr("Tools");
+                    Tool { key: "move"; icon: "arrow"; text: @tr("Move"); on: OcStore.m-tool == "move"; clicked => { OcStore.m-pick-tool("move"); } }
+                    Tool { key: "paint"; icon: "brush"; text: @tr("Paint"); on: OcStore.m-tool == "paint"; clicked => { OcStore.m-pick-tool("paint"); } }
+                    Tool { key: "region"; icon: "landmark"; text: @tr("Region"); on: OcStore.m-tool == "region"; clicked => { OcStore.m-pick-tool("region"); } }
+                    Tool { key: "path"; icon: "map"; text: @tr("Path"); on: OcStore.m-tool == "path"; clicked => { OcStore.m-pick-tool("path"); } }
+                    Tool { key: "pin"; icon: "pin"; text: @tr("Place"); on: OcStore.m-tool == "pin"; clicked => { OcStore.m-pick-tool("pin"); } }
+                    Tool { key: "label"; icon: "pencil"; text: @tr("Label"); on: OcStore.m-tool == "label"; clicked => { OcStore.m-pick-tool("label"); } }
+                    Rectangle { width: 1px; height: 52px; Rectangle { y: 10px; height: 32px; background: Theme.line; } }
+                    Tool { icon: "back"; text: @tr("Undo"); enabled: OcStore.m-can-undo; clicked => { OcStore.m-undo(); } }
+                    Tool { icon: "back"; flip: true; text: @tr("Redo"); enabled: OcStore.m-can-redo; clicked => { OcStore.m-redo(); } }
+                }
+                Chips {
+                    spacing: 6px;
+                    Chip { min-height: 34px; text: @tr("Style"); on: OcStore.m-panel == "style"; clicked => { OcStore.m-toggle-panel("style"); } }
+                    Chip { min-height: 34px; text: @tr("Layers"); on: OcStore.m-panel == "layers"; clicked => { OcStore.m-toggle-panel("layers"); } }
+                    Chip { min-height: 34px; text: @tr("Map & download"); on: OcStore.m-panel == "map"; clicked => { OcStore.m-toggle-panel("map"); } }
+                    MkCheck { text: @tr("Snap"); checked: OcStore.m-snap; toggled(v) => { OcStore.m-set-snap(v); } }
+                }
+                if OcStore.m-tool == "region" || OcStore.m-tool == "path": VerticalLayout {
+                    spacing: 6px;
+                    SmallText { text: (OcStore.m-tool == "region" ? @tr("Tap round the edge of the area, then Finish.") : @tr("Tap along the way (tap a place to start or end there), then Finish.")) + (OcStore.m-draft > 0 ? " " + @tr("{} points.", OcStore.m-draft) : ""); }
+                    HorizontalLayout {
+                        alignment: start; spacing: 8px;
+                        LButton { text: @tr("Finish"); enabled: OcStore.m-draft >= (OcStore.m-tool == "region" ? 3 : 2); clicked => { OcStore.m-finish(); } }
+                        if OcStore.m-draft > 0: LButton { kind: LKind.ghost; text: @tr("Back one"); clicked => { OcStore.m-back-one(); } }
+                    }
+                }
+                if OcStore.m-tool == "pin": SmallText { text: @tr("Tap the map to put a new place there."); }
+                if OcStore.m-tool == "label": SmallText { text: @tr("Tap the map to add a label, then write it."); }
+                if OcStore.m-tool == "move" && OcStore.m-sel == "": SmallText { text: @tr("Drag a pin to move it; tap anything to change it. Pinch or scroll to zoom."); }
+
+                if OcStore.m-tool == "paint" && OcStore.m-panel == "tools": Panel {
+                    sheet: true; title: @tr("Paint terrain"); close => { OcStore.m-toggle-panel("tools"); }
+                    VerticalLayout {
+                        spacing: 6px;
+                        accessible-role: list; accessible-label: @tr("Terrain");
+                        for row in 3: HorizontalLayout {
+                            spacing: 6px;
+                            for j in 3: Rectangle {
+                                property <int> k: row * 3 + j;
+                                horizontal-stretch: 1;
+                                height: k <= OcStore.m-terrains.length ? 40px : 0px;
+                                if k < OcStore.m-terrains.length: Opt { text: OcStore.m-terrains[k].name; fill: OcStore.m-terrains[k].colour; on: OcStore.m-terrains[k].on; erase: OcStore.m-terrains[k].key == "."; clicked => { OcStore.m-set-letter(OcStore.m-terrains[k].key); } }
+                            }
+                        }
+                    }
+                    Text { text: @tr("BRUSH SIZE"); font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text-3; }
+                    MkRange { label: @tr("Brush size"); minimum: 1; maximum: 5; step: 0.5; value: OcStore.m-brush; changed(v) => { OcStore.m-set-brush(v); } }
+                    MkCheck { text: @tr("Smooth coastlines"); checked: OcStore.m-smooth; toggled(v) => { OcStore.m-set-smooth(v); } }
+                    if OcStore.m-painted: HorizontalLayout { alignment: start; LButton { kind: LKind.ghost; text: @tr("Clear all terrain"); clicked => { OcStore.m-clear-terrain(); } } }
+                }
+                if OcStore.m-panel == "style": Panel {
+                    sheet: true; title: @tr("Background"); close => { OcStore.m-toggle-panel("style"); }
+                    VerticalLayout {
+                        spacing: 6px;
+                        accessible-role: list; accessible-label: @tr("Background style");
+                        for row in 4: HorizontalLayout {
+                            spacing: 6px;
+                            for j in 3: Rectangle {
+                                property <int> k: row * 3 + j;
+                                horizontal-stretch: 1;
+                                height: row * 3 < OcStore.m-styles.length ? 40px : 0px;
+                                if k < OcStore.m-styles.length: Opt { text: OcStore.m-styles[k].name; fill: OcStore.m-styles[k].bg; fill2: OcStore.m-styles[k].land; on: OcStore.m-styles[k].on; clicked => { OcStore.m-set-style(OcStore.m-styles[k].key); } }
+                            }
+                        }
+                    }
+                }
+                if OcStore.m-panel == "layers": Panel {
+                    sheet: true; title: @tr("Layers and extras"); close => { OcStore.m-toggle-panel("layers"); }
+                    Chips { spacing: 4px; for c in OcStore.m-layers: MkCheck { text: c.label; checked: c.on; toggled(v) => { OcStore.m-set-check(c.key, v); } } }
+                    Chips { spacing: 4px; for c in OcStore.m-decor: MkCheck { text: c.label; checked: c.on; toggled(v) => { OcStore.m-set-check(c.key, v); } } }
+                    Input { label: @tr("TITLE ON THE MAP"); max-length: 40; placeholder: OcStore.m-title-ph; text <=> OcStore.m-title; edited(t) => { OcStore.m-title-edited(t); } left => { OcStore.m-title-done(); } accepted => { OcStore.m-title-done(); } }
+                    if OcStore.m-scale: Input { label: @tr("SCALE SAYS"); max-length: 20; placeholder: "a day's walk"; text <=> OcStore.m-scale-text; edited(t) => { OcStore.m-scale-edited(t); } }
+                }
+                if OcStore.m-panel == "map": Panel {
+                    sheet: true; title: @tr("This map"); close => { OcStore.m-toggle-panel("map"); }
+                    Input { label: @tr("NAME"); max-length: 40; text <=> OcStore.m-name; edited(t) => { OcStore.m-name-edited(t); } }
+                    HorizontalLayout {
+                        alignment: start; spacing: 8px;
+                        LButton { kind: LKind.ghost; text: @tr("Rename"); enabled: OcStore.m-can-rename; clicked => { OcStore.m-rename(); } }
+                        if OcStore.m-can-delete: IButton { icon: "trash"; text: @tr("Delete map"); clicked => { OcStore.m-delete(); } }
+                    }
+                    HorizontalLayout {
+                        alignment: start; spacing: 8px;
+                        LButton { kind: LKind.ghost; text: @tr("Download PNG"); clicked => { OcStore.m-download("png"); } }
+                        LButton { kind: LKind.ghost; text: @tr("Download SVG"); clicked => { OcStore.m-download("svg"); } }
+                    }
+                    SmallText { text: @tr("Downloads stay on this device and carry a small “made in Kith”. To print it with a character, use Print on their sheet."); }
+                }
+
+                if OcStore.m-sel == "region": Panel {
+                    sheet: true; title: @tr("Region"); close => { OcStore.m-deselect(); }
+                    Input { label: @tr("NAME"); max-length: 40; placeholder: "The Northern Kingdom"; text <=> OcStore.m-sel-name; edited(t) => { OcStore.m-sel-name-edited(t); } }
+                    Swatches { label: @tr("Fill colour"); colours: OcStore.m-swatches; picked(c) => { OcStore.m-pick-colour(c); } }
+                    HorizontalLayout { alignment: start; IButton { icon: "trash"; text: @tr("Remove region"); clicked => { OcStore.m-remove(); } } }
+                }
+                if OcStore.m-sel == "path": Panel {
+                    sheet: true; title: @tr("Path"); close => { OcStore.m-deselect(); }
+                    Input { label: @tr("NAME"); max-length: 40; placeholder: "The Old Road"; text <=> OcStore.m-sel-name; edited(t) => { OcStore.m-sel-name-edited(t); } }
+                    Chips {
+                        accessible-role: list; accessible-label: @tr("Kind");
+                        Chip { text: @tr("road"); on: OcStore.m-path-kind == "road"; clicked => { OcStore.m-set-path-kind("road"); } }
+                        Chip { text: @tr("river"); on: OcStore.m-path-kind == "river"; clicked => { OcStore.m-set-path-kind("river"); } }
+                        Chip { text: @tr("route"); on: OcStore.m-path-kind == "route"; clicked => { OcStore.m-set-path-kind("route"); } }
+                    }
+                    Chips {
+                        accessible-role: list; accessible-label: @tr("Line");
+                        Chip { text: @tr("solid"); on: OcStore.m-path-style == "solid"; clicked => { OcStore.m-set-path-style("solid"); } }
+                        Chip { text: @tr("dashed"); on: OcStore.m-path-style == "dashed"; clicked => { OcStore.m-set-path-style("dashed"); } }
+                    }
+                    Text { text: @tr("WIDTH"); font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text-3; }
+                    MkRange { label: @tr("Width"); minimum: 1; maximum: 4; step: 1; value: OcStore.m-width; changed(v) => { OcStore.m-set-width(v); } }
+                    Swatches { label: @tr("Colour"); colours: OcStore.m-swatches; picked(c) => { OcStore.m-pick-colour(c); } }
+                    HorizontalLayout { alignment: start; IButton { icon: "trash"; text: @tr("Remove path"); clicked => { OcStore.m-remove(); } } }
+                }
+                if OcStore.m-sel == "label": Panel {
+                    sheet: true; title: @tr("Label"); close => { OcStore.m-deselect(); }
+                    Input { label: @tr("TEXT"); max-length: 60; text <=> OcStore.m-sel-name; edited(t) => { OcStore.m-sel-name-edited(t); } }
+                    Text { text: @tr("SIZE"); font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text-3; }
+                    MkRange { label: @tr("Size"); minimum: 1; maximum: 4; step: 1; value: OcStore.m-label-size; changed(v) => { OcStore.m-set-label-size(v); } }
+                    Swatches { label: @tr("Colour"); colours: OcStore.m-swatches; picked(c) => { OcStore.m-pick-colour(c); } }
+                    HorizontalLayout { alignment: start; IButton { icon: "trash"; text: @tr("Remove label"); clicked => { OcStore.m-remove(); } } }
+                }
+                if OcStore.m-sel == "pin": Panel {
+                    sheet: true; title: OcStore.m-place-name; close => { OcStore.m-deselect(); }
+                    if OcStore.m-place-note != "": Text { text: OcStore.m-place-note; font-family: Theme.sans; font-size: 14px; color: Theme.text-3; wrap: word-wrap; }
+                    if OcStore.m-place-events.length > 0: VerticalLayout {
+                        spacing: 4px;
+                        MkLabel { text: @tr("WHAT HAPPENS HERE"); }
+                        for e in OcStore.m-place-events: Text { text: "• " + e.when + " " + e.name; font-family: Theme.sans; font-size: 14px; color: Theme.text; wrap: word-wrap; }
+                    }
+                    if OcStore.m-place-chars.length > 0: VerticalLayout {
+                        spacing: 6px;
+                        MkLabel { text: @tr("WHO’S HERE"); }
+                        Chips { for c in OcStore.m-place-chars: Chip { text: c.label; clicked => { OcStore.open(c.id); } } }
+                    }
+                    MkLabel { text: @tr("PIN"); }
+                    VerticalLayout {
+                        spacing: 4px;
+                        accessible-role: list; accessible-label: @tr("Pin");
+                        for row in 2: HorizontalLayout {
+                            spacing: 4px;
+                            for j in 8: Rectangle {
+                                property <int> k: row * 8 + j;
+                                horizontal-stretch: 1;
+                                height: 36px;
+                                if k < OcStore.m-pin-icons.length: Rectangle {
+                                    border-radius: 10px; background: Theme.card;
+                                    border-width: OcStore.m-pin-icons[k].on ? 2px : 1px; border-color: OcStore.m-pin-icons[k].on ? Theme.ember : Theme.line-soft;
+                                    accessible-role: radio-button; accessible-label: OcStore.m-pin-icons[k].name; accessible-checkable: true; accessible-checked: OcStore.m-pin-icons[k].on;
+                                    accessible-action-default => { OcStore.m-set-pin-icon(OcStore.m-pin-icons[k].key); }
+                                    Path { width: 20px; height: 20px; viewbox-width: 24; viewbox-height: 24; fill: OcStore.m-pin-icons[k].on ? Theme.ember-2 : Theme.text-3; commands: OcStore.m-pin-icons[k].glyph; }
+                                    TouchArea { mouse-cursor: pointer; clicked => { pfs.focus(); OcStore.m-set-pin-icon(OcStore.m-pin-icons[k].key); } }
+                                    pfs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { OcStore.m-set-pin-icon(OcStore.m-pin-icons[k].key); return accept; } reject } }
+                                    Rectangle { border-radius: 10px; border-width: pfs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac-soft; }
+                                }
+                            }
+                        }
+                    }
+                    Swatches { label: @tr("Pin colour"); colours: OcStore.m-pin-colours; picked(c) => { OcStore.m-set-pin-colour(c); } }
+                    Chips {
+                        accessible-role: list; accessible-label: @tr("Pin size");
+                        Chip { text: @tr("Small"); on: OcStore.m-pin-size == 1; clicked => { OcStore.m-set-pin-size(1); } }
+                        Chip { text: @tr("Medium"); on: OcStore.m-pin-size == 2; clicked => { OcStore.m-set-pin-size(2); } }
+                        Chip { text: @tr("Big"); on: OcStore.m-pin-size == 3; clicked => { OcStore.m-set-pin-size(3); } }
+                    }
+                    if OcStore.m-map-options.length > 1: Select { label: @tr("ON THE MAP"); options: OcStore.m-map-options; index: OcStore.m-map-index; picked(i) => { OcStore.m-set-pin-map(i); } }
+                    HorizontalLayout { alignment: start; IButton { icon: "pencil"; text: @tr("Name, note and who’s here"); clicked => { OcStore.m-edit-place(); } } }
+                }
+                if OcStore.editing: EntryEditor {}
+                if OcStore.m-err != "": SmallText { warn: true; text: OcStore.m-err; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: assertive; }
+            }
+        }
+    }
+}

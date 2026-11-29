@@ -91,6 +91,8 @@ pub struct Profile {
     pub checkins: Checkins,
     pub notifications: NotificationChoices,
     pub setup_done: bool,
+    /// Little comments while she creates: "off", "sometimes" or "chatty" ("" is the default, sometimes).
+    pub remarks: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -116,6 +118,8 @@ pub struct Uploads {
     pub documents: bool,
     pub images: bool,
     pub images_reason: String,
+    /// Each photo waits for the grown-up's OK before the companion sees it.
+    pub photo_approval: bool,
 }
 
 /// GET /api/me

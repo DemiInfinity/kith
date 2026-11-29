@@ -35,16 +35,18 @@ pub const ROUTES: &[&str] = &[
     "GET /api/oc/characters/:id/versions",
     "POST /api/oc/characters/:id/versions/:vid/restore",
     "DELETE /api/oc/world/:id",
-    // The worlds and their maps (client/src/screens/oc/Worlds.tsx, MapEditor.tsx): listed so the
-    // parity check knows them; not built in the desktop app yet (parity: oc.worlds).
+    // The worlds and their maps (client/src/screens/oc/Worlds.tsx, World.tsx, MapEditor.tsx, Sort.tsx)
     "GET /api/oc/worlds",
     "POST /api/oc/worlds",
+    "GET /api/oc/worlds/:id",
     "PUT /api/oc/worlds/:id",
     "DELETE /api/oc/worlds/:id",
     "GET /api/oc/worlds/:id/cover.svg",
+    "GET /api/oc/worlds/:id/maps",
     "POST /api/oc/worlds/:id/maps",
-    "GET /api/oc/worlds/:id/story",
-    "GET /api/oc/characters/:id/worlds",
+    "POST /api/oc/worlds/:id/story",
+    "POST /api/oc/characters/:id/worlds",
+    "GET /api/oc/maps/:id",
     "PUT /api/oc/maps/:id",
     "DELETE /api/oc/maps/:id",
 ];
@@ -218,6 +220,11 @@ pub struct Character {
     pub ts: f64,
     pub updated: f64,
     pub sheet: Sheet,
+    /// The worlds they're in (none: Unsorted), and the one they're from.
+    #[serde(rename = "worldIds")]
+    pub world_ids: Vec<i64>,
+    #[serde(rename = "homeWorldId")]
+    pub home_world_id: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -231,6 +238,18 @@ pub struct WorldEntry {
     pub when: String,
     pub x: Option<f64>,
     pub y: Option<f64>,
+    #[serde(rename = "worldId")]
+    pub world_id: Option<i64>,
+    /// Places: how the pin looks (none: a star in Kith's orange).
+    pub pin: Option<crate::ocmap::PinLook>,
+    /// Places: which of the world's maps (none, or gone: the first).
+    #[serde(rename = "mapId")]
+    pub map_id: Option<i64>,
+    /// Events: the place it happens at.
+    #[serde(rename = "placeId")]
+    pub place_id: Option<i64>,
+    #[serde(rename = "characterIds")]
+    pub character_ids: Vec<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -238,6 +257,55 @@ pub struct WorldEntry {
 pub struct OcView {
     pub characters: Vec<Character>,
     pub world: Vec<WorldEntry>,
+    pub worlds: Vec<World>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Counts {
+    pub characters: i64,
+    pub places: i64,
+    pub events: i64,
+    pub groups: i64,
+    pub maps: i64,
+}
+
+/// One of her worlds (a story or universe of its own).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct World {
+    pub id: i64,
+    pub name: String,
+    pub icon: String,
+    pub colour: String,
+    pub premise: String,
+    pub created: f64,
+    pub updated: f64,
+    pub archived: bool,
+    pub counts: Counts,
+}
+
+/// One of a world's maps (the document is read with `ocmap::full_doc`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OcMap {
+    pub id: i64,
+    #[serde(rename = "worldId")]
+    pub world_id: i64,
+    pub name: String,
+    pub created: f64,
+    pub updated: f64,
+    pub doc: Value,
+}
+
+/// GET /api/oc/worlds/:id
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorldData {
+    pub world: World,
+    pub characters: Vec<Character>,
+    pub entries: Vec<WorldEntry>,
+    pub maps: Vec<OcMap>,
 }
 
 /// One of the interview's question cards.
@@ -419,6 +487,198 @@ pub fn save_world(c: &Client, id: Option<i64>, body: Value) -> Result<Value> {
 
 pub fn delete_world(c: &Client, id: i64) -> Result<Value> {
     c.delete(&format!("/api/oc/world/{id}"))
+}
+
+// ── Worlds (Worlds.tsx, Sort.tsx, World.tsx, MapEditor.tsx) ──────────────────────────────
+
+/// A new character, at home in a world (or Unsorted).
+pub fn save_new_in(c: &Client, sheet: &Sheet, world: Option<i64>) -> Result<Character> {
+    let mut b = sheet.body();
+    if let (Some(w), Some(o)) = (world, b.as_object_mut()) {
+        o.insert("worldId".into(), json!(w));
+    }
+    c.post("/api/oc/characters", b)
+}
+
+pub fn world(c: &Client, id: i64) -> Result<WorldData> {
+    c.get(&format!("/api/oc/worlds/{id}"))
+}
+
+/// The world form's body (WorldForm: name, icon, colour, premise).
+pub fn world_form(name: &str, icon: &str, colour: &str, premise: &str) -> Value {
+    json!({ "name": name, "icon": icon, "colour": colour, "premise": premise })
+}
+
+/// Makes a world (`None`) or changes one (also `{"archived": bool}`).
+pub fn put_world(c: &Client, id: Option<i64>, body: Value) -> Result<World> {
+    match id {
+        Some(id) => c.put(&format!("/api/oc/worlds/{id}"), body),
+        None => c.post("/api/oc/worlds", body),
+    }
+}
+
+/// Deletes a world; `characters` is "keep" or "delete" (the server needs one).
+pub fn delete_whole_world(c: &Client, id: i64, characters: &str) -> Result<Value> {
+    let how = if characters == "delete" { "delete" } else { "keep" };
+    c.delete(&format!("/api/oc/worlds/{id}?characters={how}"))
+}
+
+/// The world's cover picture (drawn by the server from its name, icon and colour), made safe.
+pub fn cover_svg(c: &Client, id: i64, updated: f64) -> Result<String> {
+    let r = c.send("GET", &format!("/api/oc/worlds/{id}/cover.svg?v={}", updated as i64), Body::None)?;
+    Ok(safe_svg(&String::from_utf8_lossy(&r.bytes)))
+}
+
+/// Membership: add, home, move, remove or duplicate (docs/oc-workshop.md › Membership).
+pub fn membership(c: &Client, id: i64, action: &str, world: i64) -> Result<Character> {
+    c.post(&format!("/api/oc/characters/{id}/worlds"), json!({ "action": action, "worldId": world }))
+}
+
+/// "Write a story here": a Kith story with the world's cast; returns its id.
+pub fn world_story(c: &Client, id: i64) -> Result<i64> {
+    #[derive(Deserialize)]
+    struct R {
+        #[serde(default)]
+        id: i64,
+    }
+    Ok(c.post::<R>(&format!("/api/oc/worlds/{id}/story"), json!({}))?.id)
+}
+
+pub fn new_map(c: &Client, world: i64, name: &str, style: &str) -> Result<OcMap> {
+    c.post(&format!("/api/oc/worlds/{world}/maps"), json!({ "name": cut(name, 40), "doc": { "style": style } }))
+}
+
+/// Saves a map: its drawing, its name, or both (what isn't sent stays).
+pub fn save_map(c: &Client, id: i64, name: Option<&str>, doc: Option<&crate::ocmap::MapDoc>) -> Result<Value> {
+    let mut b = json!({});
+    if let Some(n) = name {
+        b["name"] = json!(n.trim());
+    }
+    if let Some(d) = doc {
+        b["doc"] = serde_json::to_value(d).unwrap_or_default();
+    }
+    c.put(&format!("/api/oc/maps/{id}"), b)
+}
+
+pub fn delete_map(c: &Client, id: i64) -> Result<Value> {
+    c.delete(&format!("/api/oc/maps/{id}"))
+}
+
+/// A pin's look or its map changed (`map`: Some(None) moves it back to the first map).
+pub fn set_pin(c: &Client, id: i64, pin: Option<&crate::ocmap::PinLook>, map: Option<Option<i64>>) -> Result<Value> {
+    let mut b = json!({});
+    if let Some(p) = pin {
+        b["pin"] = json!(p);
+    }
+    if let Some(m) = map {
+        b["mapId"] = json!(m);
+    }
+    c.put(&format!("/api/oc/world/{id}"), b)
+}
+
+/// A place, event or group as EntryEditor saves it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EntryDraft {
+    pub id: Option<i64>,
+    pub kind: String,
+    pub name: String,
+    pub note: String,
+    pub when: String,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub map_id: Option<i64>,
+    pub place_id: Option<i64>,
+    pub character_ids: Vec<i64>,
+}
+
+impl EntryDraft {
+    pub fn new(kind: &str) -> EntryDraft {
+        EntryDraft { kind: kind.into(), ..EntryDraft::default() }
+    }
+    pub fn of(e: &WorldEntry) -> EntryDraft {
+        EntryDraft { id: Some(e.id), kind: e.kind.clone(), name: e.name.clone(), note: e.note.clone(), when: e.when.clone(), x: e.x, y: e.y, map_id: e.map_id, place_id: e.place_id, character_ids: e.character_ids.clone() }
+    }
+    /// The body for POST /api/oc/world (new, in `world`) or PUT /api/oc/world/:id.
+    pub fn body(&self, world: i64) -> Value {
+        let mut b = json!({ "kind": self.kind, "name": self.name.trim(), "note": self.note, "when": self.when, "characterIds": self.character_ids });
+        if self.kind == "place" {
+            if let (Some(x), Some(y)) = (self.x, self.y) {
+                b["x"] = json!(x);
+                b["y"] = json!(y);
+            }
+            if let (None, Some(m)) = (self.id, self.map_id) {
+                b["mapId"] = json!(m);
+            }
+        }
+        if self.kind == "event" {
+            b["placeId"] = json!(self.place_id);
+        }
+        if self.id.is_none() {
+            b["worldId"] = json!(world);
+            if self.place_id.is_none()
+                && let Some(o) = b.as_object_mut() {
+                    o.remove("placeId");
+                }
+        }
+        b
+    }
+}
+
+/// "3 characters" (plural in Worlds.tsx).
+pub fn plural(n: i64, one: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {one}s")
+    }
+}
+
+/// "1 character · 2 places · 0 events" (countsLine).
+pub fn counts_line(w: &World) -> String {
+    [plural(w.counts.characters, "character"), plural(w.counts.places, "place"), plural(w.counts.events, "event")].join(" · ")
+}
+
+/// What deleting a world will do to its characters, in DeleteWorld's words.
+#[derive(Debug, PartialEq)]
+pub struct DeleteWords {
+    pub intro: String,
+    pub keep: String,
+    pub delete: String,
+    pub button_keep: String,
+    pub button_delete: String,
+}
+
+pub fn delete_words(w: &World, chars: &[Character]) -> DeleteWords {
+    let only: Vec<&Character> = chars.iter().filter(|c| c.world_ids.len() == 1).collect();
+    let elsewhere = (chars.len() - only.len()) as i64;
+    let n = only.len() as i64;
+    let things = [plural(w.counts.places, "place"), plural(w.counts.events, "event"), plural(w.counts.groups, "group"), plural(w.counts.maps, "map")].join(", ");
+    let keep = format!(
+        "{}{}.",
+        if n > 0 { format!("{} move{} to Unsorted", plural(n, "character"), if n == 1 { "s" } else { "" }) } else { "No one moves to Unsorted".into() },
+        if elsewhere > 0 { format!("; {elsewhere} stay{} in their other worlds", if elsewhere == 1 { "s" } else { "" }) } else { String::new() }
+    );
+    let delete = format!(
+        "{}{}",
+        if n > 0 { format!("{} {} deleted for good, with their history.", only.iter().map(|c| c.sheet.name.as_str()).collect::<Vec<_>>().join(", "), if n == 1 { "is" } else { "are" }) } else { "No one is deleted.".into() },
+        if elsewhere > 0 { format!(" {} in another world too just leave{} this one.", plural(elsewhere, "character"), if elsewhere == 1 { "s" } else { "" }) } else { String::new() }
+    );
+    DeleteWords {
+        intro: format!("Its {things} go for good. What about its {}?", plural(chars.len() as i64, "character")),
+        keep,
+        delete,
+        button_keep: format!("Delete {}", w.name),
+        button_delete: if n > 0 { format!("Delete {} and {}", w.name, plural(n, "character")) } else { format!("Delete {}", w.name) },
+    }
+}
+
+/// The sort panel's message after moving (SortCharacters' go()).
+pub fn sorted_words(done: usize, failed: &[String], moving: bool, world: &str) -> String {
+    if !failed.is_empty() {
+        format!("{done} {} {world}. Couldn’t move: {}.", if moving { "moved to" } else { "added to" }, failed.join(", "))
+    } else {
+        format!("{} {} {world}.", if done == 1 { "1 character".to_string() } else { format!("{done} characters") }, if moving { "moved to" } else { "now also in" })
+    }
 }
 
 /// The desk's things that star her characters (the gallery).
@@ -714,6 +974,159 @@ pub fn timeline_order(events: &[WorldEntry]) -> Vec<WorldEntry> {
         }
     });
     v
+}
+
+/// One person in a character's relationship tree: one of her OCs, or just a name she wrote.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreeNode {
+    pub key: String,
+    pub char_id: Option<i64>,
+    pub name: String,
+    pub depth: usize,
+    pub x: f64,
+    pub y: f64,
+    /// How this one is linked to the one above it; empty for the top.
+    pub kind: String,
+    pub parent: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tree {
+    pub nodes: Vec<TreeNode>,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A character for the tree: id, name and relationships.
+pub struct TreeChar<'a> {
+    pub id: i64,
+    pub name: &'a str,
+    pub relationships: &'a [Relationship],
+}
+
+/// A character's relationships, branching out from them (relationshipTree in lib/world.ts): the
+/// character at the top, everyone they're linked to underneath, and a level further down the
+/// people those OCs are linked to. Each OC appears once; links count from either side. Laid out as
+/// a tidy tree: leaves `col_w` apart, parents centred over their children, rows `row_h` apart.
+pub fn relationship_tree(chars: &[TreeChar], root_id: i64, max_depth: usize, per_node: usize, col_w: f64, row_h: f64) -> Tree {
+    let by_id = |id: i64| chars.iter().find(|c| c.id == id);
+    let Some(root_c) = by_id(root_id) else { return Tree::default() };
+    struct Link {
+        with_id: Option<i64>,
+        name: String,
+        kind: String,
+    }
+    let mut links: Vec<(i64, Vec<Link>)> = vec![];
+    let mut add = |from: i64, l: Link| {
+        let i = match links.iter().position(|(f, _)| *f == from) {
+            Some(i) => i,
+            None => {
+                links.push((from, vec![]));
+                links.len() - 1
+            }
+        };
+        let list = &mut links[i].1;
+        let dup = list.iter().any(|x| match l.with_id {
+            Some(w) => x.with_id == Some(w),
+            None => x.with_id.is_none() && x.name.to_lowercase() == l.name.to_lowercase(),
+        });
+        if !dup {
+            list.push(l);
+        }
+    };
+    for c in chars {
+        for r in c.relationships {
+            let other = r.with_id.filter(|w| *w != c.id && by_id(*w).is_some());
+            if let Some(o) = other {
+                add(c.id, Link { with_id: Some(o), name: by_id(o).map(|x| x.name.to_string()).unwrap_or_default(), kind: r.kind.clone() });
+                add(o, Link { with_id: Some(c.id), name: c.name.to_string(), kind: r.kind.clone() });
+            } else if !r.with.trim().is_empty() && r.with_id != Some(c.id) {
+                add(c.id, Link { with_id: None, name: r.with.trim().to_string(), kind: r.kind.clone() });
+            }
+        }
+    }
+    struct Raw {
+        key: String,
+        char_id: Option<i64>,
+        name: String,
+        depth: usize,
+        kind: String,
+        parent: Option<String>,
+        kids: Vec<usize>,
+    }
+    let mut raws = vec![Raw { key: format!("c{root_id}"), char_id: Some(root_id), name: root_c.name.to_string(), depth: 0, kind: String::new(), parent: None, kids: vec![] }];
+    let mut seen = vec![root_id];
+    let mut frontier = vec![0usize];
+    for depth in 1..=max_depth {
+        let mut next = vec![];
+        for &p in &frontier {
+            let Some(pid) = raws[p].char_id else { continue };
+            let list = links.iter().find(|(f, _)| *f == pid).map(|(_, l)| l);
+            for l in list.into_iter().flatten().take(per_node) {
+                if let Some(w) = l.with_id {
+                    if seen.contains(&w) {
+                        continue;
+                    }
+                    seen.push(w);
+                }
+                let key = match l.with_id {
+                    Some(w) => format!("c{w}"),
+                    None => format!("{}>{}", raws[p].key, l.name),
+                };
+                let parent = Some(raws[p].key.clone());
+                raws.push(Raw { key, char_id: l.with_id, name: l.name.clone(), depth, kind: l.kind.clone(), parent, kids: vec![] });
+                let k = raws.len() - 1;
+                raws[p].kids.push(k);
+                next.push(k);
+            }
+        }
+        frontier = next;
+    }
+    let mut out: Vec<TreeNode> = vec![];
+    let mut col = 0usize;
+    let mut deepest = 0usize;
+    fn place(i: usize, raws: &[Raw], out: &mut Vec<TreeNode>, col: &mut usize, deepest: &mut usize, col_w: f64, row_h: f64) -> f64 {
+        let n = &raws[i];
+        *deepest = (*deepest).max(n.depth);
+        out.push(TreeNode { key: n.key.clone(), char_id: n.char_id, name: n.name.clone(), depth: n.depth, kind: n.kind.clone(), parent: n.parent.clone(), x: 0.0, y: row_h / 2.0 + n.depth as f64 * row_h });
+        let at = out.len() - 1;
+        let xs: Vec<f64> = n.kids.iter().map(|&k| place(k, raws, out, col, deepest, col_w, row_h)).collect();
+        let x = if xs.is_empty() {
+            let x = col_w / 2.0 + col_w * *col as f64;
+            *col += 1;
+            x
+        } else {
+            (xs[0] + xs[xs.len() - 1]) / 2.0
+        };
+        out[at].x = x;
+        x
+    }
+    place(0, &raws, &mut out, &mut col, &mut deepest, col_w, row_h);
+    Tree { nodes: out, width: col.max(1) as f64 * col_w, height: (deepest + 1) as f64 * row_h }
+}
+
+/// The tree with the web's defaults (maxDepth 2, perNode 6, colW 110, rowH 140).
+pub fn relationship_tree_default(chars: &[TreeChar], root_id: i64) -> Tree {
+    relationship_tree(chars, root_id, 2, 6, 110.0, 140.0)
+}
+
+/// Whoever has the most links (theirs, and others' to them): the tree starts with them.
+pub fn busiest(chars: &[TreeChar]) -> Option<i64> {
+    let mut n: Vec<(i64, usize)> = chars.iter().map(|c| (c.id, 0)).collect();
+    for c in chars {
+        for r in c.relationships {
+            if let Some(x) = n.iter_mut().find(|x| x.0 == c.id) {
+                x.1 += 1;
+            }
+            if let Some(w) = r.with_id.filter(|w| *w != c.id)
+                && let Some(x) = n.iter_mut().find(|x| x.0 == w) {
+                    x.1 += 1;
+                }
+        }
+    }
+    // A stable sort, most first (JS's sort is stable too).
+    n.sort_by_key(|x| std::cmp::Reverse(x.1));
+    n.first().map(|x| x.0)
 }
 
 // ── Version history (History.tsx) ─────────────────────────────────────────────────────────
@@ -1166,5 +1579,89 @@ mod tests {
         assert!(out.contains(r##"<g clip-path="url(#c)">"##), "{out}");
         assert!(out.contains("Luna &amp; Kit</text>"));
         assert!(out.starts_with(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">"##), "{out}");
+    }
+
+    fn tree_chars() -> Vec<(i64, &'static str, Vec<Relationship>)> {
+        let rel = |w: &str, id: Option<i64>, k: &str| Relationship { with: w.into(), with_id: id, kind: k.into(), note: String::new() };
+        vec![
+            (1, "Luna", vec![rel("Kai", Some(2), "best friend"), rel("Mrs Moth", None, "teacher")]),
+            (2, "Kai", vec![rel("Rex", Some(3), "rival")]),
+            (3, "Rex", vec![rel("Luna", Some(1), "cousin")]),
+            (4, "Pickle", vec![]),
+        ]
+    }
+
+    fn tree_of(root: i64) -> Tree {
+        let c = tree_chars();
+        let t: Vec<TreeChar> = c.iter().map(|(id, n, r)| TreeChar { id: *id, name: n, relationships: r }).collect();
+        relationship_tree_default(&t, root)
+    }
+
+    #[test]
+    fn the_tree_puts_the_chosen_one_at_the_top_with_links_from_either_side() {
+        let t = tree_of(1);
+        let top = t.nodes.iter().find(|n| n.depth == 0).unwrap();
+        assert_eq!(top.name, "Luna");
+        let kids: Vec<String> = t.nodes.iter().filter(|n| n.parent.as_deref() == Some(&top.key)).map(|n| format!("{}:{}", n.name, n.kind)).collect();
+        assert_eq!(kids, ["Kai:best friend", "Mrs Moth:teacher", "Rex:cousin"]);
+        assert!(t.nodes.iter().all(|n| n.depth == 0 || n.y > top.y));
+        // Each OC once, so it never loops.
+        let mut ids: Vec<i64> = t.nodes.iter().filter_map(|n| n.char_id).collect();
+        let n = ids.len();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), n);
+    }
+
+    #[test]
+    fn the_tree_goes_a_level_further_and_centres_parents() {
+        let t = tree_of(2);
+        assert_eq!(t.nodes[0].name, "Kai");
+        let luna = t.nodes.iter().find(|n| n.name == "Luna").unwrap();
+        assert_eq!(luna.depth, 1);
+        assert!(t.nodes.iter().any(|n| n.name == "Mrs Moth" && n.parent.as_deref() == Some(&luna.key) && n.depth == 2));
+        let a = tree_of(1);
+        assert_eq!(a, tree_of(1));
+        let kids: Vec<&TreeNode> = a.nodes.iter().filter(|n| n.parent.as_deref() == Some(&a.nodes[0].key)).collect();
+        assert!((a.nodes[0].x - (kids[0].x + kids[kids.len() - 1].x) / 2.0).abs() < 1e-9);
+        assert_eq!(tree_of(4).nodes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["Pickle"]);
+        assert!(tree_of(99).nodes.is_empty());
+    }
+
+    #[test]
+    fn the_busiest_starts_the_tree() {
+        let c = tree_chars();
+        let t: Vec<TreeChar> = c.iter().map(|(id, n, r)| TreeChar { id: *id, name: n, relationships: r }).collect();
+        assert_eq!(busiest(&t), Some(1));
+    }
+
+    #[test]
+    fn worlds_parse_and_entries_go_out_as_the_server_wants() {
+        let v: OcView = serde_json::from_str(r##"{"characters":[{"id":1,"ts":1,"updated":2,"sheet":{"name":"Luna"},"worldIds":[3],"homeWorldId":3}],"world":[{"id":5,"kind":"place","name":"Bay","note":"","when":"","x":10,"y":20,"pin":{"icon":"castle","color":"#E2557A","size":3},"mapId":7,"worldId":3,"characterIds":[1]}],"worlds":[{"id":3,"name":"Skyhold","icon":"🏰","colour":"#7FB3D5","premise":"","created":1,"updated":2,"archived":false,"counts":{"characters":1,"places":1,"events":0,"groups":0,"maps":1}}]}"##).unwrap();
+        assert_eq!(v.characters[0].world_ids, [3]);
+        assert_eq!(v.characters[0].home_world_id, Some(3));
+        assert_eq!(v.world[0].pin.as_ref().unwrap().icon, "castle");
+        assert_eq!(counts_line(&v.worlds[0]), "1 character · 1 place · 0 events");
+        let mut d = EntryDraft::new("event");
+        d.name = " The storm ".into();
+        assert_eq!(d.body(3), json!({ "kind": "event", "name": "The storm", "note": "", "when": "", "characterIds": [], "worldId": 3 }));
+        let e = EntryDraft::of(&v.world[0]);
+        assert_eq!(e.body(3), json!({ "kind": "place", "name": "Bay", "note": "", "when": "", "characterIds": [1], "x": 10.0, "y": 20.0 }));
+        let m: WorldData = serde_json::from_str(r#"{"world":{"id":3,"name":"S"},"characters":[],"entries":[],"maps":[{"id":7,"worldId":3,"name":"World map","created":1,"updated":1,"doc":{"style":"island","smooth":true,"regions":[],"paths":[],"labels":[],"decor":{"compass":true,"scale":false,"cartouche":true,"title":"","scaleText":""},"layers":{"terrain":true,"regions":true,"paths":true,"pins":true,"labels":true},"snap":false}}]}"#).unwrap();
+        assert_eq!(crate::ocmap::full_doc(&m.maps[0].doc).style, "island");
+    }
+
+    #[test]
+    fn deleting_a_world_says_what_happens() {
+        let w = World { name: "Skyhold".into(), counts: Counts { places: 2, events: 1, groups: 0, maps: 1, characters: 2 }, ..World::default() };
+        let a = Character { id: 1, sheet: Sheet { name: "Luna".into(), ..Sheet::default() }, world_ids: vec![1], ..Character::default() };
+        let b = Character { id: 2, sheet: Sheet { name: "Kai".into(), ..Sheet::default() }, world_ids: vec![1, 2], ..Character::default() };
+        let d = delete_words(&w, &[a, b]);
+        assert_eq!(d.intro, "Its 2 places, 1 event, 0 groups, 1 map go for good. What about its 2 characters?");
+        assert_eq!(d.keep, "1 character moves to Unsorted; 1 stays in their other worlds.");
+        assert_eq!(d.delete, "Luna is deleted for good, with their history. 1 character in another world too just leaves this one.");
+        assert_eq!(d.button_delete, "Delete Skyhold and 1 character");
+        assert_eq!(sorted_words(2, &[], true, "Skyhold"), "2 characters moved to Skyhold.");
+        assert_eq!(sorted_words(1, &[], false, "Skyhold"), "1 character now also in Skyhold.");
     }
 }

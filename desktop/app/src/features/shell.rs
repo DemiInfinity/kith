@@ -224,6 +224,7 @@ pub fn navigate(ui: &AppWindow, ctx: &Ctx, id: &str) {
     crate::features::settings::shown(ui, ctx, id);
     crate::features::profile::shown(ui, ctx, id);
     crate::features::help_centre::shown(ui, ctx, id);
+    crate::features::remarks::shown(ui, ctx, id);
 }
 
 /// The first thing the app does: setup, sign-in, or straight in with the saved session.

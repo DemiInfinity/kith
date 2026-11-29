@@ -80,6 +80,10 @@ pub fn timeout_for(path: &str, method: &str) -> Duration {
     if method == "POST" && p == "/api/parent/updates/upload" {
         return Duration::from_secs(600);
     }
+    // A photo or document she shares (the web's two minutes).
+    if method == "POST" && p == "/api/uploads" {
+        return Duration::from_secs(120);
+    }
     // The parent's connectors and voice check wait on other servers (MCP servers, the registry, Wyoming).
     let slow_get = method == "GET" && matches!(p, "/api/parent/connections/status" | "/api/parent/connections/registry" | "/api/parent/voice");
     let slow_parent = method != "GET" && (p == "/api/parent/connections/inspect" || p == "/api/parent/connections/approve");
@@ -94,6 +98,8 @@ pub enum Body<'a> {
     Raw(&'a [u8], &'a str),
     /// A file she shares (POST /api/uploads): its bytes, and its name in X-Kith-Filename.
     File(&'a [u8], &'a str),
+    /// The same, with progress: `seen(sent, total)` is called as the bytes go; false stops it.
+    Upload(&'a [u8], &'a str, &'a dyn Fn(u64, u64) -> bool),
     /// The same, with extra headers (an app update's X-Kith-Signature).
     RawWith(&'a [u8], &'a str, &'a [(&'a str, String)]),
 }
@@ -237,6 +243,13 @@ impl Client {
                     Body::Json(v) => rb.header("Content-Type", "application/json").send(v.to_string()),
                     Body::Raw(b, ct) => rb.header("Content-Type", *ct).send(*b),
                     Body::File(b, name) => rb.header("Content-Type", "application/octet-stream").header("X-Kith-Filename", crate::api::enc(name)).send(*b),
+                    Body::Upload(b, name, seen) => {
+                        let mut r = Watched { bytes: b, pos: 0, seen: *seen };
+                        rb.header("Content-Type", "application/octet-stream")
+                            .header("X-Kith-Filename", crate::api::enc(name))
+                            .header("Content-Length", b.len().to_string())
+                            .send(ureq::SendBody::from_reader(&mut r))
+                    }
                     Body::RawWith(b, ct, extra) => {
                         let mut rb = rb.header("Content-Type", *ct);
                         for (k, v) in extra.iter() {
@@ -252,6 +265,25 @@ impl Client {
         let content_type = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
         let bytes = resp.body_mut().with_config().limit(MAX_BODY).read_to_vec().map_err(transport)?;
         Ok(Reply { status, content_type, bytes })
+    }
+}
+
+/// The bytes of an upload, read out in pieces so its progress can be shown (and stopped).
+struct Watched<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+    seen: &'a dyn Fn(u64, u64) -> bool,
+}
+
+impl std::io::Read for Watched<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if !(self.seen)(self.pos as u64, self.bytes.len() as u64) {
+            return Err(std::io::Error::other("stopped"));
+        }
+        let n = buf.len().min(64 * 1024).min(self.bytes.len() - self.pos);
+        buf[..n].copy_from_slice(&self.bytes[self.pos..self.pos + n]);
+        self.pos += n;
+        Ok(n)
     }
 }
 

@@ -5,10 +5,12 @@
 //! Screen: ui/screens/stories.slint. Routes: kith-core api::stories.
 //!
 //! Pip never contacts the co-writer and keeps nothing about them but the label she gives.
-//! "From a Google Doc…" needs Google's Picker, a web page, so it isn't offered here (parity.json).
+//! "From a Google Doc…": the web opens Google's Picker, which is a web page. Here it lists the
+//! Google Docs Kith can already read through drive.file (ones it made, ones she picked on the web)
+//! and adds the chosen Doc's text as the co-writer's part, as the web does (parity.json).
 
 use crate::runtime::Ctx;
-use crate::{AppWindow, PassageItem, StoriesStore, StoryCastItem, StoryItem};
+use crate::{AppWindow, PassageItem, StoriesStore, StoryCastItem, StoryDocItem, StoryItem};
 use kith_core::api::stories::{self as api, GoogleStatus, StoryDetail};
 use kith_core::http::ApiError;
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -89,6 +91,7 @@ fn render_story(ui: &AppWindow) {
             .collect();
         st.set_passages(model(items));
         st.set_can_export(s.google.as_ref().is_some_and(|g| g.connected && g.enabled));
+        st.set_can_import(s.google.as_ref().is_some_and(|g| g.picker && g.connected));
     });
 }
 
@@ -128,6 +131,7 @@ fn open(ui: &AppWindow, ctx: &Ctx, id: i64) {
     st.set_busy("".into());
     st.set_msg("".into());
     st.set_cast(model(vec![]));
+    st.set_import_open(false);
     render_story(ui);
     load_story(ctx);
     ctx.api(api::google_status, |ui, _ctx, r| {
@@ -225,8 +229,12 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         let (Some(ui), Some(id)) = (c.ui.upgrade(), with(|s| s.open)) else { return };
         let st = ui.global::<StoriesStore>();
         let (author, text) = (st.get_author().to_string(), st.get_text().to_string());
-        c.api(move |cl| api::add_passage(cl, id, &author, &text), |ui, ctx, r| match r {
+        let hers = author == "child";
+        c.api(move |cl| api::add_passage(cl, id, &author, &text), move |ui, ctx, r| match r {
             Ok(_) => {
+                if hers {
+                    crate::features::remarks::report("stories", kith_core::remarks::RemarkEvent { kind: "story.chapter".into(), story_id: Some(id), ..Default::default() });
+                }
                 ui.global::<StoriesStore>().set_text("".into());
                 set_msg(ui, "");
                 load_story(ctx);
@@ -284,6 +292,7 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
             ui.global::<StoriesStore>().set_busy("".into());
         });
     });
+    wire_import(ui, ctx);
     let c = ctx.clone();
     st.on_export_doc(move || {
         let Some(id) = with(|s| s.open) else { return };
@@ -294,6 +303,74 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
             }
             Err(e) => set_msg(ui, &e.message),
         });
+    });
+}
+
+/// "From a Google Doc…": the Docs Kith can read, then the chosen one's text as the co-writer's part.
+fn wire_import(ui: &AppWindow, ctx: &Ctx) {
+    use kith_core::api::google;
+    let st = ui.global::<StoriesStore>();
+    let c = ctx.clone();
+    st.on_import_start(move || {
+        let Some(ui) = c.ui.upgrade() else { return };
+        let st = ui.global::<StoriesStore>();
+        st.set_import_docs(model(vec![]));
+        st.set_import_loading(true);
+        st.set_import_open(true);
+        c.api(google::files, |ui, _ctx, r| {
+            let st = ui.global::<StoriesStore>();
+            st.set_import_loading(false);
+            match r {
+                Ok(files) => {
+                    let items = google::known_docs(&files)
+                        .into_iter()
+                        .map(|f| StoryDocItem {
+                            id: f.id.as_str().into(),
+                            name: f.name.as_str().into(),
+                            line: if f.source == "picked" { "Doc · you picked it".into() } else { "Doc · Kith made it".into() },
+                        })
+                        .collect();
+                    st.set_import_docs(model(items));
+                }
+                Err(e) => {
+                    st.set_import_open(false);
+                    let w = words(ui, &e);
+                    set_msg(ui, &w);
+                }
+            }
+        });
+    });
+    let c = ctx.clone();
+    st.on_import_close(move || {
+        if let Some(ui) = c.ui.upgrade() {
+            ui.global::<StoriesStore>().set_import_open(false);
+        }
+    });
+    let c = ctx.clone();
+    st.on_import_pick(move |file_id, name| {
+        let Some(id) = with(|s| s.open) else { return };
+        if let Some(ui) = c.ui.upgrade() {
+            ui.global::<StoriesStore>().set_import_open(false);
+        }
+        let (file_id, name) = (file_id.to_string(), name.to_string());
+        c.api(
+            move |cl| {
+                let text = google::read_picked(cl, &file_id, &name)?;
+                api::add_passage(cl, id, "friend", &text)?;
+                Ok(name)
+            },
+            |ui, ctx, r| match r {
+                Ok(name) => {
+                    let friend = with(|s| s.detail.as_ref().map(|d| d.story.friend_label.clone()).unwrap_or_default());
+                    set_msg(ui, &format!("Added {friend}’s part from “{name}”."));
+                    load_story(ctx);
+                }
+                Err(e) => {
+                    let w = words(ui, &e);
+                    set_msg(ui, &w);
+                }
+            },
+        );
     });
 }
 

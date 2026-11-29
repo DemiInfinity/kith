@@ -15,6 +15,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
+mod print;
+
 #[derive(Default)]
 struct State {
     view: Option<StudyView>,
@@ -23,6 +25,8 @@ struct State {
     /// Subject asked about in the remove question.
     removing: Option<i64>,
     due: Vec<Card>,
+    /// Cards graded this session (for the little comments).
+    reviewed: i64,
     flipped: bool,
     question: Option<Practice>,
     /// The focus session: when it ends, its minutes and subject.
@@ -521,6 +525,20 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         let g = g.to_string();
         c.api(move |cl| api::review(cl, id, &g), move |ui, ctx, r| match r {
             Ok(_) => {
+                // A session finished (every due card done): how many, for the little comments.
+                let finished = with(|s| {
+                    s.reviewed += 1;
+                    let last = s.due.len() == 1;
+                    let n = s.reviewed;
+                    if last {
+                        s.reviewed = 0;
+                    }
+                    last.then_some(n)
+                });
+                if let Some(n) = finished {
+                    let subject = practice_subject(ui);
+                    crate::features::remarks::report("study", kith_core::remarks::RemarkEvent { kind: "study.flashcards".into(), n: Some(n), subject_id: subject, ..Default::default() });
+                }
                 with(|s| {
                     if s.due.first().is_some_and(|c| c.id == id) {
                         s.due.remove(0);
@@ -609,10 +627,11 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         let (Some(subject), Some(q)) = (practice_subject(&ui), with(|s| s.question.clone())) else { return };
         st.set_pr_busy(true);
         let answer = st.get_answer().to_string();
-        c.api(move |cl| api::mark(cl, subject, &q, &answer), |ui, _ctx, r| {
+        c.api(move |cl| api::mark(cl, subject, &q, &answer), move |ui, _ctx, r| {
             let st = ui.global::<StudyStore>();
             match r {
                 Ok(m) => {
+                    crate::features::remarks::report("study", kith_core::remarks::RemarkEvent { kind: "study.quiz".into(), n: Some(m.score as i64), of: Some(m.out_of as i64), subject_id: Some(subject), ..Default::default() });
                     st.set_has_marked(true);
                     st.set_score(format!("{} / {}", m.score, m.out_of).into());
                     st.set_points(model(m.points.iter().map(|p| StudyPoint { text: p.point.as_str().into(), met: p.met }).collect()));
@@ -655,13 +674,24 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         }
     });
 
-    // Help log: there's no printing here, so it goes on the clipboard to paste into a document.
+    // Help log: the Mac's print panel (print it, or save it as a PDF), as the web's window.print().
     let c = ctx.clone();
     st.on_print_log(move || {
         let Some(ui) = c.ui.upgrade() else { return };
-        let text: Vec<String> = ui.global::<StudyStore>().get_log().iter().map(|l| format!("{} · {}\nAsked: {}\n{}\n", l.subject, l.when, l.asked, l.help)).collect();
-        c.services.desktop.copy_text(&text.join("\n"));
-        crate::features::shell::toast(&ui, "Copied your help log. Paste it into a document to print it.", false);
+        let st = ui.global::<StudyStore>();
+        let n = st.get_pip_name().to_string();
+        let entries: Vec<print::Entry> = st
+            .get_log()
+            .iter()
+            .map(|l| print::Entry { subject: l.subject.to_string(), when: l.when.to_string(), asked: l.asked.to_string(), help: l.help.to_string() })
+            .collect();
+        let intro = format!("Every time you asked {n} for help with coursework. Show this to your teacher if they ask how you used AI. {n} only explained, asked questions and gave feedback.");
+        if !print::print("Help log", &print::rtf(&intro, "Nothing yet.", &entries)) {
+            // No print panel on this computer: the clipboard, to paste into a document.
+            let text: Vec<String> = entries.iter().map(|l| format!("{} · {}\nAsked: {}\n{}\n", l.subject, l.when, l.asked, l.help)).collect();
+            c.services.desktop.copy_text(&text.join("\n"));
+            crate::features::shell::toast(&ui, "Copied your help log. Paste it into a document to print it.", false);
+        }
     });
 }
 
