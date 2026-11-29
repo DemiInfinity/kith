@@ -241,7 +241,7 @@ export component ParentSettings inherits Rectangle {
             sv := ScrollView {
                 vertical-stretch: 1;
                 property <int> tick: ParentStore.jump-tick;
-                changed tick => { if (ParentStore.jump == "set-claude") { self.content-y = 0; } }
+                changed tick => { if (ParentStore.jump == "set-claude") { self.content-y = 0; } else if (ParentStore.jump == "set-quiet") { self.content-y = -s-quiet.y; } }
                 list := VerticalLayout {
                     spacing: 16px;
                     padding-bottom: 16px;
@@ -387,6 +387,13 @@ export component ParentSettings inherits Rectangle {
                                 PInput { label: @tr("Check-ins per day (max 2)"); text <=> ParentStore.form.checkins; edited => { ParentStore.touched(); } }
                                 PInput { label: @tr("Keep chats for (days, max 30)"); text <=> ParentStore.form.retention; edited => { ParentStore.touched(); } }
                             }
+                        }
+                        if ParentStore.remark-plain != "": StyledText {
+                            text: ParentStore.remark;
+                            default-font-family: Theme.sans; default-font-size: 12.5px; default-color: Theme.faint;
+                            horizontal-alignment: left;
+                            accessible-role: AccessibleRole.text;
+                            accessible-label: @tr("Little comments while they create") + ". " + ParentStore.remark-plain;
                         }
                     }
                     s-help := PCard {

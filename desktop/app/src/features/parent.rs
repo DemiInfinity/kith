@@ -29,6 +29,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+mod photos;
+
 /// Picks a file with the Mac's open panel (a trait so tests and other platforms can swap it).
 pub trait BuildPicker {
     fn pick(&self, title: &str, extensions: &[&str]) -> Option<PathBuf>;
@@ -222,6 +224,7 @@ pub fn shown(ui: &AppWindow, ctx: &Ctx, id: &str) {
             init_form(ui);
             if id == "parent-settings" {
                 load_settings_extras(ctx);
+                photos::load_remarks(ctx);
             } else {
                 load_connector_extras(ctx);
             }
@@ -241,6 +244,7 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
     wire_connectors(ui, ctx);
     wire_skills(ui, ctx);
     wire_updates(ui, ctx);
+    photos::wire(ui, ctx);
 }
 
 pub fn signed_in(ui: &AppWindow, ctx: &Ctx, me: &Me) {
@@ -253,6 +257,7 @@ pub fn signed_in(ui: &AppWindow, ctx: &Ctx, me: &Me) {
     });
     let ps = ui.global::<ParentStore>();
     ps.set_loaded(false);
+    photos::reset(ui);
     ps.set_pip_name(ss(if me.profile.name.is_empty() { "Pip" } else { &me.profile.name }));
     ps.set_look(ss(&me.profile.look));
     ps.set_test_msgs(model(vec![]));
@@ -285,6 +290,7 @@ fn load(ctx: &Ctx) {
         }
     });
     load_disk(ctx);
+    photos::load(ctx);
 }
 
 fn load_disk(ctx: &Ctx) {
