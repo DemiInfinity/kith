@@ -1,0 +1,529 @@
+// Pip's desk, live (client/src/screens/DeskComputer.tsx and client/src/desktop/Desktop.tsx, with
+// desktop.css's .kd): a little desktop with windows you can move, resize, minimise, maximise and
+// stack, a taskbar of what's running, a start menu, notifications from Pip's jobs and a clock.
+// Always 16:9 wherever it's shown: as wide as its space allows but never taller than about 78% of
+// the window (then narrower and centred); full screen is the biggest 16:9 that fits the window,
+// centred, with dark bars. Driven by app/src/features/desk.rs through DeskStore.
+
+import { Theme } from "../theme.slint";
+import { Icon } from "../components/icons.slint";
+import { Fine } from "../components/kit.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { Sheet } from "../components/sheet.slint";
+import { Body } from "../components/bits.slint";
+import { DeskStore, DeskWin, DeskIcon, DeskNote } from "desk-store.slint";
+import { DK, BrowserApp, FilesApp, ItemApp, TodoApp, JournalApp, AboutApp } from "desk-apps.slint";
+import { MakeSheet } from "desk-make.slint";
+
+/// .kw-b: minimise, maximise, close.
+component WinBtn inherits Rectangle {
+    in property <string> kind;
+    in property <string> label;
+    callback clicked;
+    width: 28px; height: 24px; border-radius: 6px;
+    background: ta.has-hover ? (kind == "close" ? #e5534b : #00000014) : transparent;
+    accessible-role: button; accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    property <color> ink: ta.has-hover && kind == "close" ? #fff : DK.ink;
+    if root.kind == "min": Path { width: 10px; height: 10px; x: 9px; y: 7px; viewbox-width: 10; viewbox-height: 10; commands: "M2 5h6"; stroke: root.ink; stroke-width: 1.6px; stroke-line-cap: round; }
+    if root.kind == "max": Path { width: 10px; height: 10px; x: 9px; y: 7px; viewbox-width: 10; viewbox-height: 10; commands: "M2 2h6v6H2z"; fill: transparent; stroke: root.ink; stroke-width: 1.4px; }
+    if root.kind == "restore": Path { width: 10px; height: 10px; x: 9px; y: 7px; viewbox-width: 10; viewbox-height: 10; commands: "M3 3h4v4H3z"; fill: transparent; stroke: root.ink; stroke-width: 1.4px; }
+    if root.kind == "close": Icon { name: "close"; size: 10px; tint: root.ink; x: 9px; y: 7px; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: 6px; border-width: fs.has-focus ? 2px : 0px; border-color: DK.accent; }
+}
+
+/// One window (Desktop.tsx's Window): drag by its title bar, resize from its edges, double-click
+/// the title to maximise; arrows move it and Shift+arrows resize it from the keyboard.
+component DeskWindow inherits Rectangle {
+    in property <DeskWin> w;
+    in property <length> area-w;
+    in property <length> area-h;
+    property <bool> max: w.state == "max";
+    x: max ? 0 : w.x;
+    y: max ? 0 : w.y;
+    width: max ? area-w : w.w;
+    height: max ? area-h : w.h;
+    z: w.z;
+    visible: w.state != "min";
+    border-radius: max ? 0 : 10px;
+    background: DK.win;
+    clip: true;
+    drop-shadow-blur: w.focused ? 46px : 34px;
+    drop-shadow-offset-y: w.focused ? 18px : 10px;
+    drop-shadow-color: w.focused ? #0000008c : #0000006b;
+    accessible-role: groupbox;
+    accessible-label: w.title;
+    // Any press in the window brings it to the front.
+    TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && !root.w.focused) { DeskStore.focus(root.w.id); } }
+    }
+    VerticalLayout {
+        // .kw-tb
+        tb := Rectangle {
+            height: 36px;
+            background: root.w.focused ? DK.tb-on : DK.tb;
+            Rectangle { y: parent.height - 1px; height: 1px; background: DK.line; }
+            drag := TouchArea {
+                mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+                pointer-event(e) => { if (e.kind == PointerEventKind.down) { tfs.focus(); DeskStore.focus(root.w.id); } }
+                moved => { if (self.pressed && !root.max) { DeskStore.move(root.w.id, root.w.x + self.mouse-x - self.pressed-x, root.w.y + self.mouse-y - self.pressed-y); } }
+                double-clicked => { DeskStore.toggle-max(root.w.id); }
+            }
+            tfs := FocusScope {
+                accessible-role: button;
+                accessible-label: @tr("{}: drag to move, double-click to maximise", root.w.title);
+                key-pressed(e) => {
+                    if (e.text == Key.LeftArrow) { if (e.modifiers.shift) { DeskStore.resize(root.w.id, root.w.w - 24px, root.w.h); } else { DeskStore.move(root.w.id, root.w.x - 24px, root.w.y); } return accept; }
+                    if (e.text == Key.RightArrow) { if (e.modifiers.shift) { DeskStore.resize(root.w.id, root.w.w + 24px, root.w.h); } else { DeskStore.move(root.w.id, root.w.x + 24px, root.w.y); } return accept; }
+                    if (e.text == Key.UpArrow) { if (e.modifiers.shift) { DeskStore.resize(root.w.id, root.w.w, root.w.h - 24px); } else { DeskStore.move(root.w.id, root.w.x, root.w.y - 24px); } return accept; }
+                    if (e.text == Key.DownArrow) { if (e.modifiers.shift) { DeskStore.resize(root.w.id, root.w.w, root.w.h + 24px); } else { DeskStore.move(root.w.id, root.w.x, root.w.y + 24px); } return accept; }
+                    reject
+                }
+            }
+            Rectangle { border-width: tfs.has-focus ? 2px : 0px; border-color: DK.accent; }
+            HorizontalLayout {
+                padding-left: 10px; padding-right: 6px; spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    if root.w.icon != "": Icon { name: root.w.icon; size: 15px; tint: DK.accent; }
+                    if root.w.icon == "": Text { text: root.w.glyph; font-size: 15px; accessible-role: none; }
+                }
+                Text { horizontal-stretch: 1; text: root.w.title; font-family: Theme.sans; font-size: 13px; font-weight: 700; color: DK.ink; overflow: elide; vertical-alignment: center; accessible-role: none; }
+                if root.w.live: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: lv.preferred-width + 10px; height: 16px; border-radius: 4px; background: #c2412d;
+                        opacity: Theme.reduce-motion ? 1 : 0.775 + 0.225 * Math.cos(animation-tick() / 1.6s * 360deg);
+                        lv := Text { text: @tr("LIVE"); font-family: Theme.sans; font-size: 10px; font-weight: 900; letter-spacing: 0.6px; color: #fff; }
+                    }
+                }
+                VerticalLayout { alignment: center; WinBtn { kind: "min"; label: @tr("Minimise {}", root.w.title); clicked => { DeskStore.minimise(root.w.id); } } }
+                VerticalLayout { alignment: center; WinBtn { kind: root.max ? "restore" : "max"; label: root.max ? @tr("Restore {}", root.w.title) : @tr("Maximise {}", root.w.title); clicked => { DeskStore.toggle-max(root.w.id); } } }
+                VerticalLayout { alignment: center; WinBtn { kind: "close"; label: @tr("Close {}", root.w.title); clicked => { DeskStore.close-win(root.w.id); } } }
+            }
+        }
+        // .kw-body
+        Rectangle {
+            vertical-stretch: 1;
+            if root.w.app == "browser": BrowserApp {}
+            if root.w.app == "files": FilesApp {}
+            if root.w.app == "todo": TodoApp {}
+            if root.w.app == "journal": JournalApp {}
+            if root.w.app == "item": ItemApp { w: root.w; }
+            if root.w.app == "about": AboutApp {}
+        }
+    }
+    // .kw-r: resize from the right, the bottom and the corner.
+    if root.w.state == "normal": TouchArea {
+        x: parent.width - 7px; y: 36px; width: 7px; height: parent.height - 46px;
+        mouse-cursor: ew-resize;
+        moved => { if (self.pressed) { DeskStore.resize(root.w.id, root.w.w + self.mouse-x - self.pressed-x, root.w.h); } }
+    }
+    if root.w.state == "normal": TouchArea {
+        x: 0; y: parent.height - 7px; width: parent.width - 10px; height: 7px;
+        mouse-cursor: ns-resize;
+        moved => { if (self.pressed) { DeskStore.resize(root.w.id, root.w.w, root.w.h + self.mouse-y - self.pressed-y); } }
+    }
+    if root.w.state == "normal": Rectangle {
+        x: parent.width - 16px; y: parent.height - 16px; width: 16px; height: 16px;
+        Path { width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16; commands: "M9 15L15 9M12 15L15 12"; stroke: #0000002e; stroke-width: 1.2px; }
+        TouchArea {
+            mouse-cursor: nwse-resize;
+            moved => { if (self.pressed) { DeskStore.resize(root.w.id, root.w.w + self.mouse-x - self.pressed-x, root.w.h + self.mouse-y - self.pressed-y); } }
+        }
+    }
+    // the focused window's lilac edge
+    Rectangle { border-radius: root.max ? 0 : 10px; border-width: 1px; border-color: root.w.focused ? #d9a3e08c : #0000001f; }
+}
+
+/// A desktop icon (.kd-icon): double-click (or Enter) opens it.
+component DeskIconView inherits Rectangle {
+    in property <DeskIcon> it;
+    width: 92px; height: 88px;
+    border-radius: 10px;
+    background: ta.has-hover || fs.has-focus ? #ffffff1f : transparent;
+    accessible-role: button;
+    accessible-label: @tr("Open {}", it.label);
+    accessible-action-default => { root.open(); }
+    function open() { if (root.it.app) { DeskStore.open-app(root.it.key); } else { DeskStore.open-item(root.it.key); } }
+    VerticalLayout {
+        padding-top: 8px; padding-left: 4px; padding-right: 4px; spacing: 5px; alignment: start;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 48px; height: 48px; border-radius: 12px; background: #ffffff24;
+                border-width: 1px; border-color: #ffffff1f;
+                if root.it.app: Icon { name: root.it.icon; size: 28px; tint: #fff; x: 10px; y: 10px; }
+                if !root.it.app: Text { text: root.it.glyph; font-size: 25px; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+            }
+        }
+        Text { text: root.it.label; font-family: Theme.sans; font-size: 12px; font-weight: 700; color: #fff; horizontal-alignment: center; wrap: word-wrap; overflow: elide; max-height: 30px; accessible-role: none; }
+    }
+    ta := TouchArea { clicked => { fs.focus(); } double-clicked => { root.open(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == Key.Return || e.text == " ") { root.open(); return accept; } reject } }
+}
+
+/// A row in the start menu or the notifications (.kd-start button, .kd-inbox button).
+component MenuRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> glyph;
+    in property <string> text;
+    in property <string> sub;
+    in property <bool> enabled: true;
+    callback clicked;
+    min-height: 36px;
+    border-radius: 8px;
+    background: (ta.has-hover || fs.has-focus) && enabled ? #ffffff1f : transparent;
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (enabled) { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 10px; padding-right: 10px; padding-top: 8px; padding-bottom: 8px; spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            if root.icon != "": Icon { name: root.icon; size: 16px; tint: #fff; }
+            if root.icon == "": Text { text: root.glyph; font-size: 16px; accessible-role: none; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; alignment: center;
+            Text { text: root.text; font-family: Theme.sans; font-size: 13.5px; font-weight: 700; color: #fff; overflow: elide; accessible-role: none; }
+            if root.sub != "": Text { text: root.sub; font-family: Theme.sans; font-size: 12px; font-weight: 600; color: #ffffffbf; overflow: elide; accessible-role: none; }
+        }
+    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    fs := FocusScope { enabled: root.enabled; key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+}
+
+component MenuHead inherits Text {
+    font-family: Theme.serif; font-size: 17px; font-weight: 600; color: #fff;
+}
+
+component MenuSub inherits VerticalLayout {
+    in property <string> text;
+    padding-top: 4px;
+    Rectangle { height: 1px; background: #ffffff1a; }
+    if root.text != "": Text { text: root.text; font-family: Theme.sans; font-size: 11px; font-weight: 900; letter-spacing: 0.5px; color: #ffffff99; height: 22px; vertical-alignment: bottom; }
+}
+
+/// A taskbar button (.kd-bell, .kd-full).
+component BarBtn inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <int> count;
+    callback clicked;
+    width: 34px; height: 34px; border-radius: 8px;
+    background: ta.has-hover || fs.has-focus ? #ffffff24 : transparent;
+    accessible-role: button; accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Icon { name: root.icon; size: root.icon == "bell" ? 16px : 15px; tint: #ffffffeb; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+    if root.count > 0: Rectangle {
+        x: parent.width - self.width - 3px; y: 3px;
+        width: max(15px, n.preferred-width + 6px); height: 15px; border-radius: 8px; background: #f59646;
+        n := Text { text: root.count; font-family: Theme.sans; font-size: 10px; font-weight: 900; color: #2a170c; accessible-role: none; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+}
+
+/// The desktop itself (.kd): the wallpaper with its icons and windows, and the taskbar.
+export component Desktop inherits Rectangle {
+    property <string> n: DeskStore.name;
+    border-radius: DeskStore.full ? 0 : 16px;
+    clip: true;
+    background: @radial-gradient(circle, #6a3e72 0%, #3a2240 55%, #22142a 100%);
+    accessible-role: groupbox;
+    accessible-label: @tr("{}’s computer", root.n);
+    // Any click or key keeps the screen awake.
+    TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down) { DeskStore.poke(); } } }
+    VerticalLayout {
+        area := Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            init => { DeskStore.area(self.width, self.height); }
+            changed width => { DeskStore.area(self.width, self.height); }
+            changed height => { DeskStore.area(self.width, self.height); }
+            TouchArea { clicked => { DeskStore.start-open = false; DeskStore.bell-open = false; } }
+            // .kd-icons: down the left, then the next column
+            property <int> per-col: max(1, floor((self.height - 24px) / 94px));
+            for it[i] in DeskStore.icons: DeskIconView {
+                it: it;
+                x: 12px + floor(i / area.per-col) * 98px;
+                y: 12px + mod(i, area.per-col) * 94px;
+            }
+            for w in DeskStore.windows: DeskWindow { w: w; area-w: area.width; area-h: area.height; }
+            // .kd-toasts
+            VerticalLayout {
+                x: parent.width - self.width - 10px; y: 10px; z: 70;
+                width: min(320px, parent.width - 20px);
+                spacing: 8px;
+                accessible-role: list;
+                accessible-live-region: polite;
+                for t in DeskStore.toasts: Rectangle {
+                    border-radius: 12px; background: #1e1220f2;
+                    drop-shadow-blur: 30px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000073;
+                    accessible-role: button; accessible-label: t.title + (t.body != "" ? ". " + t.body : "");
+                    accessible-action-default => { DeskStore.toast-open(t.id); }
+                    HorizontalLayout {
+                        padding-left: 12px; padding-right: 12px; padding-top: 10px; padding-bottom: 10px; spacing: 10px;
+                        Text { text: t.icon; font-size: 21px; accessible-role: none; }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            Text { text: t.title; font-family: Theme.sans; font-size: 13.5px; font-weight: 700; color: #fff; wrap: word-wrap; accessible-role: none; }
+                            if t.body != "": Text { text: t.body; font-family: Theme.sans; font-size: 12px; font-weight: 600; color: #ffffffbf; wrap: word-wrap; accessible-role: none; }
+                        }
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { DeskStore.toast-open(t.id); } }
+                }
+            }
+            // .kd-start
+            if DeskStore.start-open: Rectangle {
+                x: 8px; z: 60;
+                width: min(300px, parent.width - 16px);
+                height: min(sm.preferred-height, parent.height - 16px);
+                y: parent.height - self.height - 8px;
+                border-radius: 14px; background: #1e1220f5;
+                drop-shadow-blur: 48px; drop-shadow-offset-y: 18px; drop-shadow-color: #00000080;
+                accessible-role: list; accessible-label: @tr("Start");
+                TouchArea {}
+                Flickable {
+                    content-height: sm.preferred-height;
+                    sm := VerticalLayout {
+                        width: parent.width;
+                        padding: 10px; spacing: 2px;
+                        MenuHead { text: @tr("{}’s computer", root.n); }
+                        MenuRow { icon: "compass"; text: @tr("{}’s browser", root.n); clicked => { DeskStore.open-app("browser"); } }
+                        MenuRow { icon: "folder"; text: @tr("Files"); clicked => { DeskStore.open-app("files"); } }
+                        MenuRow { icon: "check"; text: @tr("{}’s to-do", root.n); clicked => { DeskStore.open-app("todo"); } }
+                        MenuRow { icon: "journal"; text: @tr("{}’s journal", root.n); clicked => { DeskStore.open-app("journal"); } }
+                        if DeskStore.can-edit: MenuRow { icon: "sparkle"; text: @tr("Make something…"); enabled: DeskStore.can-make; clicked => { DeskStore.make(); } }
+                        if DeskStore.recent.length > 0: MenuSub { text: @tr("RECENT"); }
+                        for r in DeskStore.recent: MenuRow { glyph: r.glyph; text: r.label; clicked => { DeskStore.open-item(r.key); } }
+                        MenuSub { text: ""; }
+                        MenuRow { icon: "shield"; text: @tr("About this computer"); clicked => { DeskStore.open-app("about"); } }
+                        MenuRow { icon: "moon"; text: @tr("Sleep"); clicked => { DeskStore.sleep(); } }
+                    }
+                }
+            }
+            // .kd-inbox
+            if DeskStore.bell-open: Rectangle {
+                z: 60;
+                width: min(300px, parent.width - 16px);
+                x: parent.width - self.width - 8px;
+                height: min(ib.preferred-height, parent.height - 16px);
+                y: parent.height - self.height - 8px;
+                border-radius: 14px; background: #1e1220f5;
+                drop-shadow-blur: 48px; drop-shadow-offset-y: 18px; drop-shadow-color: #00000080;
+                accessible-role: groupbox; accessible-label: @tr("Notifications");
+                TouchArea {}
+                Flickable {
+                    content-height: ib.preferred-height;
+                    ib := VerticalLayout {
+                        width: parent.width;
+                        padding: 10px; spacing: 2px;
+                        MenuHead { text: @tr("Notifications"); }
+                        if DeskStore.inbox.length == 0: MenuSub { text: @tr("NOTHING NEW."); }
+                        for m in DeskStore.inbox: MenuRow { glyph: m.icon; text: m.title; sub: m.when + (m.body != "" ? " · " + m.body : ""); clicked => { DeskStore.inbox-open(m.id); } }
+                        if DeskStore.inbox.length > 0: MenuRow { text: @tr("Clear"); clicked => { DeskStore.clear-inbox(); } }
+                    }
+                }
+            }
+            // .kd-sleep
+            if !DeskStore.awake: Rectangle {
+                z: 80;
+                background: #08040af0;
+                accessible-role: button;
+                accessible-label: @tr("Wake {}’s computer", root.n);
+                accessible-action-default => { DeskStore.wake(); }
+                VerticalLayout {
+                    alignment: center; spacing: 6px; padding: 16px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Text { text: "z"; font-family: Theme.serif; font-size: 28px; color: #d9a3e0; accessible-role: none; }
+                        Text { text: "z"; font-family: Theme.serif; font-size: 20px; color: #d9a3e0; accessible-role: none; }
+                        Text { text: "z"; font-family: Theme.serif; font-size: 14px; color: #d9a3e0; accessible-role: none; }
+                    }
+                    Text { text: @tr("{}’s computer is asleep", root.n); font-family: Theme.serif; font-size: 20px; font-weight: 600; color: #fff; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
+                    Text { text: DeskStore.sleep-line; font-family: Theme.sans; font-size: 14px; font-weight: 600; color: #ffffffd9; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { DeskStore.wake(); } }
+            }
+            // .kd-conn
+            if DeskStore.status != "open" && DeskStore.awake: Rectangle {
+                z: 65;
+                y: 10px; height: 26px;
+                width: cn.preferred-width + 24px;
+                x: (parent.width - self.width) / 2;
+                border-radius: 13px; background: #1e1220e6;
+                accessible-role: text; accessible-live-region: polite;
+                accessible-label: cn.text;
+                cn := Text { text: DeskStore.status == "connecting" ? @tr("Connecting to the desk…") : @tr("Not connected"); font-family: Theme.sans; font-size: 12px; font-weight: 800; color: #fff; accessible-role: none; }
+            }
+        }
+        // .kd-bar: the taskbar
+        Rectangle {
+            height: 46px;
+            background: #140c16d1;
+            accessible-role: groupbox; accessible-label: @tr("Taskbar");
+            HorizontalLayout {
+                padding-left: 8px; padding-right: 8px; spacing: 6px;
+                // .kd-startbtn
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 34px; width: sb.preferred-width + 24px; border-radius: 9px;
+                        background: @linear-gradient(135deg, #d9a3e0 0%, #f59646 100%);
+                        accessible-role: button; accessible-label: @tr("Start");
+                        accessible-expandable: true; accessible-expanded: DeskStore.start-open;
+                        accessible-action-default => { DeskStore.start-open = !DeskStore.start-open; DeskStore.bell-open = false; }
+                        sb := HorizontalLayout { x: 12px; spacing: 6px; VerticalLayout { alignment: center; Icon { name: "desk"; size: 17px; tint: #2a170c; } } Text { text: root.n; font-family: Theme.sans; font-size: 13px; font-weight: 800; color: #2a170c; vertical-alignment: center; accessible-role: none; } }
+                        TouchArea { mouse-cursor: pointer; clicked => { sfs.focus(); DeskStore.start-open = !DeskStore.start-open; DeskStore.bell-open = false; } }
+                        sfs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { DeskStore.start-open = !DeskStore.start-open; DeskStore.bell-open = false; return accept; } reject } }
+                        Rectangle { border-radius: 9px; border-width: sfs.has-focus ? 2px : 0px; border-color: #fff; }
+                    }
+                }
+                // .kd-tasks
+                Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: 0;
+                    clip: true;
+                    HorizontalLayout {
+                        alignment: start; spacing: 4px;
+                        for w in DeskStore.windows: VerticalLayout {
+                            alignment: center;
+                            task := Rectangle {
+                                property <bool> on: w.focused && w.state != "min";
+                                property <bool> attn: w.live && w.app == "browser" && w.state == "min";
+                                height: 34px;
+                                width: min(190px, tk.preferred-width + 20px);
+                                border-radius: 8px;
+                                background: attn ? #f5964659 : on ? #ffffff2e : tta.has-hover ? #ffffff24 : #ffffff0f;
+                                opacity: attn && !Theme.reduce-motion ? 0.775 + 0.225 * Math.cos(animation-tick() / 1.2s * 360deg) : w.state == "min" ? 0.7 : 1;
+                                accessible-role: button; accessible-label: w.title;
+                                accessible-action-default => { DeskStore.task(w.id); }
+                                tk := HorizontalLayout {
+                                    x: 10px; width: parent.width - 20px; spacing: 6px;
+                                    VerticalLayout { alignment: center; if w.icon != "": Icon { name: w.icon; size: 15px; tint: #ffffffeb; } if w.icon == "": Text { text: w.glyph; font-size: 14px; accessible-role: none; } }
+                                    Text { text: w.title; font-family: Theme.sans; font-size: 13px; color: #ffffffeb; overflow: elide; vertical-alignment: center; accessible-role: none; }
+                                }
+                                if task.on: Rectangle { x: parent.width * 0.3; width: parent.width * 0.4; y: parent.height - 4px; height: 2px; border-radius: 1px; background: #d9a3e0; }
+                                tta := TouchArea { mouse-cursor: pointer; clicked => { DeskStore.task(w.id); } }
+                            }
+                        }
+                    }
+                }
+                // .kd-now
+                HorizontalLayout {
+                    spacing: 6px;
+                    max-width: root.width * 0.32;
+                    accessible-role: text; accessible-label: DeskStore.now-line; accessible-live-region: polite;
+                    VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: DeskStore.lively ? Theme.ok : #ffffff59; } }
+                    Text { text: DeskStore.now-line; font-family: Theme.sans; font-size: 13px; color: #ffffffeb; overflow: elide; vertical-alignment: center; accessible-role: none; }
+                    if DeskStore.working-pct != "": Text { text: DeskStore.working-pct; font-family: Theme.sans; font-size: 13px; font-weight: 800; color: #ffffffeb; vertical-alignment: center; accessible-role: none; }
+                }
+                if DeskStore.presence-line != "": HorizontalLayout {
+                    spacing: 4px; opacity: 0.85;
+                    accessible-role: text; accessible-label: @tr("Also watching: {}", DeskStore.presence-line);
+                    VerticalLayout { alignment: center; Icon { name: "eye"; size: 14px; tint: #fff; } }
+                    Text { text: DeskStore.presence-line; font-family: Theme.sans; font-size: 13px; color: #fff; vertical-alignment: center; accessible-role: none; }
+                }
+                VerticalLayout { alignment: center; BarBtn { icon: "bell"; label: @tr("Notifications ({})", DeskStore.inbox.length); count: DeskStore.inbox.length; clicked => { DeskStore.bell-open = !DeskStore.bell-open; DeskStore.start-open = false; } } }
+                VerticalLayout { alignment: center; BarBtn { icon: DeskStore.full ? "shrink" : "expand"; label: DeskStore.full ? @tr("Leave full screen") : @tr("Full screen"); clicked => { DeskStore.set-full(!DeskStore.full); } } }
+                Text { text: DeskStore.clock; font-family: Theme.sans; font-size: 13px; font-weight: 800; color: #ffffffeb; vertical-alignment: center; accessible-role: text; }
+                Rectangle { width: 2px; }
+            }
+        }
+    }
+    Rectangle { border-radius: root.border-radius; border-width: DeskStore.full ? 0 : 1px; border-color: Theme.line; }
+}
+
+/// Asking first (the web's confirm()).
+component Ask inherits Sheet {
+    title: @tr("Are you sure?");
+    sheet-width: 420px;
+    close => { DeskStore.confirm-no(); }
+    Body { text: DeskStore.confirm-text; accessible-live-region: assertive; }
+    HorizontalLayout {
+        alignment: end; spacing: 10px;
+        KButton { text: @tr("Cancel"); kind: ButtonKind.secondary; clicked => { DeskStore.confirm-no(); } }
+        KButton { text: @tr("OK"); clicked => { DeskStore.confirm-yes(); } }
+    }
+}
+
+/// The desk page (DeskComputer.tsx): the desktop, every page Pip's browser opened today, and what
+/// the desk is. Full screen, the Make sheet and questions sit over the whole window.
+export component DeskComputer inherits VerticalLayout {
+    spacing: 10px;
+    alignment: start;
+    // .kd's box: as wide as it can be, the height Rust works out (always 16:9).
+    frame := Rectangle {
+        height: DeskStore.desk-h;
+        init => { DeskStore.room(self.width); }
+        changed width => { DeskStore.room(self.width); }
+        if !DeskStore.full: Desktop {
+            x: (parent.width - self.width) / 2;
+            width: DeskStore.desk-w;
+            height: DeskStore.desk-h;
+            drop-shadow-blur: 50px; drop-shadow-offset-y: 18px; drop-shadow-color: #00000059;
+        }
+        layer := PopupWindow {
+            close-policy: no-auto-close;
+            x: -frame.absolute-position.x;
+            y: -frame.absolute-position.y;
+            width: DeskStore.win-w;
+            height: DeskStore.win-h;
+            Rectangle {
+                if DeskStore.full: bars := Rectangle {
+                    background: #0b070d;
+                    property <length> fw: min(self.width, self.height * 16 / 9);
+                    FocusScope {
+                        key-pressed(e) => { if (e.text == Key.Escape && !DeskStore.driving) { DeskStore.set-full(false); return accept; } reject }
+                        Desktop {
+                            width: bars.fw;
+                            height: self.width * 9 / 16;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                }
+                if DeskStore.making: MakeSheet {}
+                if DeskStore.confirm-open: Ask {}
+            }
+        }
+        property <bool> layered: DeskStore.full || DeskStore.making || DeskStore.confirm-open;
+        property <bool> shown: layer.is-open;
+        changed layered => { if (self.layered) { layer.show(); } else { layer.close(); } }
+        changed shown => {
+            // Closed some other way (the window went away): nothing stays half open.
+            if (!self.shown && self.layered) { if (DeskStore.full) { DeskStore.set-full(false); } if (DeskStore.making) { DeskStore.make-close(); } if (DeskStore.confirm-open) { DeskStore.confirm-no(); } }
+        }
+    }
+    // .dvisits
+    Rectangle {
+        height: vs.preferred-height;
+        accessible-role: button;
+        accessible-label: @tr("Every page today");
+        accessible-expandable: true;
+        accessible-expanded: DeskStore.visits-open;
+        accessible-action-default => { DeskStore.toggle-visits(); }
+        vs := HorizontalLayout {
+            spacing: 6px; alignment: start;
+            Text { text: DeskStore.visits-open ? "▼" : "▶"; font-size: 10px; color: Theme.text; vertical-alignment: center; accessible-role: none; }
+            Text { text: DeskStore.visits-loaded ? @tr("Every page today ({})", DeskStore.visits.length) : @tr("Every page today"); font-family: Theme.sans; font-size: 12.5px; font-weight: 800; color: Theme.text; accessible-role: none; }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { vfs.focus(); DeskStore.toggle-visits(); } }
+        vfs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { DeskStore.toggle-visits(); return accept; } reject } }
+        Rectangle { x: -3px; width: vs.preferred-width + 6px; border-radius: 4px; border-width: vfs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+    }
+    if DeskStore.visits-open: VerticalLayout {
+        spacing: 2px;
+        for v in DeskStore.visits: Text { text: v.line + v.why; font-family: Theme.sans; font-size: 12.5px; color: Theme.text-2; wrap: word-wrap; }
+        if DeskStore.visits-loaded && DeskStore.visits.length == 0: Fine { text: @tr("Nothing yet today."); }
+    }
+    Fine {
+        text: @tr("{}’s desk is a locked-down container on the home server. {} can write, draw and build small things there. Its browser reads the web through a block list ({} chooses what’s blocked), stops at robot checks, treats what it reads as information rather than instructions, and logs every page. Everyone looking at the desk sees the same browser, live. It can’t sign in, download, install anything, message anyone or touch the rest of the house.", DeskStore.name, DeskStore.name, DeskStore.parent-label);
+    }
+}

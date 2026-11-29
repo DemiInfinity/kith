@@ -1,16 +1,29 @@
-// The desk: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
-// stub with the real screen; keep the component name (DeskScreen) so the shell finds it.
+// Pip's desk as a section of its own: Kith Parent's "Pip's desk" (Parent.tsx's desk tab: the parent
+// header, then DeskComputer, read-only for the grown-up). The child's desk is in the profile panel
+// (profile-panel.slint's Desk tab shows the same DeskComputer). Driven by app/src/features/desk.rs.
 
-import { ComingSoon } from "../components/bits.slint";
+import { Theme } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
 import { ShellStore } from "../shell-store.slint";
+import { ParentHeader } from "parent.slint";
+import { DeskComputer } from "desk-computer.slint";
+export { DeskStore } from "desk-store.slint";
 
-export component DeskScreen inherits ComingSoon {
-    title: @tr("The desk");
-    about: @tr("Everything Pip has made: quizzes, games, comics, slides and more, and its browser, live.");
-    open-web => { ShellStore.open-web("desk"); }
-}
-
-/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
-export global DeskStore {
-    in property <bool> loaded;
+export component DeskScreen inherits Rectangle {
+    background: Theme.hearth;
+    VerticalLayout {
+        if ShellStore.role == "parent": ParentHeader {}
+        ScrollView {
+            vertical-stretch: 1;
+            // .pscreen-parent: up to 1180px wide, 24px 32px 56px around
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    width: min(1180px, root.width) - 64px;
+                    padding-top: 24px; padding-bottom: 56px;
+                    DeskComputer {}
+                }
+            }
+        }
+    }
 }

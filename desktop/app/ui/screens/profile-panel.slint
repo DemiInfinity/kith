@@ -1,5 +1,5 @@
 // Pip's profile in the panel on the right (the web's ProfilePanel and Profile in Profile.tsx):
-// who it is and what it's doing now, then four tabs: its Desk (the desk column), Today (what it
+// who it is and what it's doing now, then four tabs: its Desk (the live desk computer, desk-computer.slint), Today (what it
 // did, which the grown-up sees too), Scheduled (the heartbeat and everything coming up) and Who
 // Pip is (soul, personality, more about it, memory). Driven by app/src/features/profile.rs.
 
@@ -11,7 +11,7 @@ import { PipOrb } from "../components/pip-orb.slint";
 import { KButton, ButtonKind } from "../components/button.slint";
 import { MarkdownView, MdRow } from "../components/markdown.slint";
 import { Hand, Chip, XButton, WCard, Fine, Words, Label, MemRow, TextBox, Field, SecIcon } from "../components/kit.slint";
-import { DeskPanel } from "desk-panel.slint";
+import { DeskComputer } from "desk-computer.slint";
 
 export struct ActivityRow { time: string, text: string, icon: string }
 export struct ComingRow { icon: string, title: string, when: string, dim: bool, mine: int, active: bool }
@@ -129,7 +129,7 @@ export component ProfilePanel inherits Rectangle {
             }
             Tabs {}
 
-            if ShellStore.profile-tab == "desk": DeskPanel { look: ShellStore.look; min-height: 420px; border-radius: 18px; }
+            if ShellStore.profile-tab == "desk": DeskComputer {}
 
             if ShellStore.profile-tab == "today": WCard {
                 pad-x: 16px; pad-y: 14px;
