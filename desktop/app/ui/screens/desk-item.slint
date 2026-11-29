@@ -54,7 +54,8 @@ component DiBtn inherits Rectangle {
     callback act(string);
     property <bool> off: b.state == "off";
     property <bool> good: b.state == "right" || b.state == "done";
-    min-height: b.style == "card" ? 180px : 44px;
+    min-height: b.style == "card" ? 180px : b.style == "tile" ? 0px : max(44px, lbl.preferred-height + 16px);
+    max-height: b.style == "card" || b.style == "tile" ? 10000px : max(44px, lbl.preferred-height + 16px);
     min-width: b.style == "tile" ? 0px : lbl.min-width + 32px;
     preferred-width: b.style == "tile" ? 44px : lbl.preferred-width + 32px;
     border-radius: 14px;
@@ -160,7 +161,7 @@ component BlockView inherits VerticalLayout {
         property <int> cols: max(1, b.cols);
         property <length> gap: 6px;
         property <length> cell: (self.width - (cols - 1) * gap) / cols;
-        property <length> cell-h: max(44px, b.cols > 6 ? cell : 56px);
+        property <length> cell-h: 44px;
         height: ceil(b.items.length / cols) * (cell-h + gap) - gap;
         for x[i] in b.items: DiBtn {
             x: mod(i, cols) * (cell + gap);

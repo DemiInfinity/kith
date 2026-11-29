@@ -899,7 +899,7 @@ pub fn html_text(html: &str, max: usize) -> String {
             }
             let end = lower[i..].find('>').map(|e| i + e + 1).unwrap_or(b.len());
             let tag: String = lower[i + 1..end.saturating_sub(1).max(i + 1)].trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-            if matches!(tag.as_str(), "script" | "style" | "template" | "svg" | "noscript") && !lower[i + 1..].starts_with('/') {
+            if matches!(tag.as_str(), "script" | "style" | "template" | "svg" | "noscript" | "title") && !lower[i + 1..].starts_with('/') {
                 let close = format!("</{tag}");
                 i = lower[end..].find(&close).map(|e| end + e).and_then(|s| lower[s..].find('>').map(|e| s + e + 1)).unwrap_or(b.len());
                 continue;
@@ -969,6 +969,19 @@ fn decode(s: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// A drawing inside an item, with the SVG namespace added when Pip left it out (the web adds it
+/// too), so it's read as SVG. desk_svg::clean still checks everything in it.
+pub fn with_svg_ns(svg: &str) -> String {
+    let head_end = svg.find('>').unwrap_or(svg.len());
+    if svg[..head_end].contains("xmlns=") {
+        return svg.to_string();
+    }
+    match svg.find("<svg") {
+        Some(i) => format!("{}<svg xmlns=\"http://www.w3.org/2000/svg\"{}", &svg[..i], &svg[i + 4..]),
+        None => svg.to_string(),
+    }
 }
 
 /// Kinds that are structured now: an HTML one of these can be remade for this app.
@@ -1052,6 +1065,17 @@ mod tests {
     }
 
     #[test]
+    fn drawings_get_their_namespace_and_are_still_checked() {
+        let s = with_svg_ns(r#"<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>"#);
+        assert!(s.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox"#));
+        assert!(crate::desk_svg::clean(&s).is_some());
+        let had = r#"<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>"#;
+        assert_eq!(with_svg_ns(had), had);
+        let bad = crate::desk_svg::clean(&with_svg_ns("<svg><script>x()</script><rect/></svg>")).unwrap_or_default();
+        assert!(!bad.contains("script"));
+    }
+
+    #[test]
     fn the_app_generator_stays_in_range() {
         let mut r = Rng::new(0);
         assert!((0..1000).map(|_| r.next_f64()).all(|x| (0.0..1.0).contains(&x)));
@@ -1063,7 +1087,7 @@ mod tests {
             <body><h1>Victorians &amp; you</h1><p>Who was&nbsp;queen?</p><!-- hidden --><button onclick="go()">Victoria</button>
             <script>const secret = "<p>not shown</p>"; if (a < b) {}</script><svg><text>drawn</text></svg><p>It&#8217;s &#x263A;</p></body></html>"#;
         let t = html_text(page, 500);
-        assert_eq!(t, "Quiz\nVictorians & you\nWho was queen?\nVictoria\nIt’s ☺");
+        assert_eq!(t, "Victorians & you\nWho was queen?\nVictoria\nIt’s ☺");
         assert!(!t.contains("secret") && !t.contains("color") && !t.contains("hidden") && !t.contains("drawn"));
         assert_eq!(html_text("<p>abcdefgh</p>", 4), "abcd…");
         assert_eq!(html_text("Tom &amp Jerry & co", 50), "Tom &amp Jerry & co");

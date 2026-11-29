@@ -73,7 +73,7 @@ wordsearch: words (single words, letters only, 3–12 letters, up to 12; hint is
 wordguess: words to guess letter by letter (letters and spaces), each with a hint;
 sort: 2–4 buckets, each with a name and the items that belong in it;
 truefalse: statements, each with answer (true or false) and explain.
-intro: one line saying how to play.`,
+intro: one friendly line about the game (the app itself explains the controls, so don't describe tapping or dragging).`,
 };
 
 export const JSON_RULES = `This item is drawn by the Kith apps themselves, so you only write its content, as data:

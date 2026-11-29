@@ -41,7 +41,11 @@ export function JsonItem({ content, title, pre }: { content: string; title: stri
   return data ? <DeskItemView key={content} data={data} title={title} /> : <>{pre(content)}</>;
 }
 
-const svgSrc = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+/** As an image (which never runs or loads anything); an <svg> drawn as an image needs its namespace. */
+export const svgSrc = (svg: string) => {
+  const withNs = /<svg\b[^>]*\bxmlns=/i.test(svg) ? svg : svg.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(withNs)}`;
+};
 
 function BlockView({ b, tap }: { b: Block; tap: (a: string) => void }) {
   switch (b.t) {

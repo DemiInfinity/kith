@@ -82,7 +82,7 @@ fn block_row(b: items::Block, pics: &mut HashMap<String, Image>, mds: &mut HashM
     }
     if let Some(svg) = &b.svg {
         row.text = b.label.unwrap_or_default().into();
-        row.svg = pics.entry(svg.clone()).or_insert_with(|| kith_core::desk_svg::clean(svg).and_then(|s| Image::load_from_svg_data(s.as_bytes()).ok()).unwrap_or_default()).clone();
+        row.svg = pics.entry(svg.clone()).or_insert_with(|| kith_core::desk_svg::clean(&items::with_svg_ns(svg)).and_then(|s| Image::load_from_svg_data(s.as_bytes()).ok()).unwrap_or_default()).clone();
     }
     if let Some(hex) = &b.hex {
         row.color = hex_color(hex);
@@ -914,6 +914,12 @@ fn start(ui: &AppWindow, ctx: &Ctx) {
             s.saved_layout = s.wm.to_layout();
             s.layout_loaded = true;
         });
+        // Things that were open last time open again (their content is fetched afresh).
+        let fresh: Vec<String> = with(|s| s.wm.windows.iter().filter(|w| w.app == "item" && !s.items.contains_key(&w.id)).map(|w| w.id.clone()).collect());
+        for wid in fresh {
+            with(|s| s.items.insert(wid.clone(), ItemWin::default()));
+            load_item(ctx, &wid);
+        }
         render_windows(ui);
         update_watch(ui);
         run_pending(ui, ctx);
