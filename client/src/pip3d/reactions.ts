@@ -3,7 +3,8 @@
 // server can ask for (a closed list, the same as server/src/pip/gesture.ts). None of them is
 // affectionate or close-contact.
 
-export const GESTURES = ["nod", "wave", "clap", "shrug", "think"] as const;
+/** The closed gesture list (the same as catalogue.json and server/src/pip/gesture.ts; a test keeps them in step). */
+export const GESTURES = ["nod", "wave", "clap", "shrug", "think", "dance", "cheer", "thumbsup", "facepalm", "peek", "spin", "bow", "salute"] as const;
 export type Gesture = (typeof GESTURES)[number];
 export type Reaction = "tilt" | "bounce" | "nod";
 

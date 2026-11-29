@@ -10,9 +10,9 @@ import type { ViewAngle } from "./engine";
 /** Pip and up to three of her characters. */
 export const MAX_ACTORS = 4;
 /** No "loving" in a scene with others: nothing affectionate between characters. */
-export const SCENE_MOODS = ["happy", "excited", "listening", "thinking", "surprised", "shy", "proud", "cheeky", "sad", "sleepy"] as const satisfies readonly Mood3D[];
+export const SCENE_MOODS = ["happy", "excited", "listening", "thinking", "surprised", "shy", "proud", "cheeky", "sad", "sleepy", "confused", "determined", "cosy", "curious", "silly", "focused", "worried"] as const satisfies readonly Mood3D[];
 /** Gestures from the same closed list as the replies. No touching or close-contact poses exist. */
-export const SCENE_GESTURES = ["none", "wave", "nod", "clap", "shrug", "think"] as const satisfies readonly (Gesture | "none")[];
+export const SCENE_GESTURES = ["none", "wave", "nod", "clap", "shrug", "think", "dance", "cheer", "thumbsup", "facepalm", "peek", "spin", "bow", "salute"] as const satisfies readonly (Gesture | "none")[];
 export const FACINGS = { front: 0, left: -0.55, right: 0.55 } as const;
 export const ANGLES: Record<ViewAngle, string> = { front: "Straight on", above: "From above", below: "From below", close: "Close up", wide: "Wide" };
 export const BACKDROPS = { plum: "Plum", sky: "Sunny sky", park: "Park", night: "Starry night", room: "Bedroom", sunset: "Sunset" } as const;

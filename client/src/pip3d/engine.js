@@ -19,13 +19,14 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { DEFAULT_LOOK, PALETTES, SKIN, eyeColour, hairColour, musicWear, normaliseLook, outfitColour, resolveLook, tuneOf } from "./look";
 import { mergeRigid, mergedOutlineMaterial, mergeWag } from "./merge";
 import { buildAccessories, buildClothes, buildEars, buildHat, buildTail } from "./parts";
-import { faceStep, frameDelay, wakeAt } from "./frameBudget";
+import { faceStep, frameDelay, QUIET_MS, wakeAt } from "./frameBudget";
 import { drawDecal } from "./decal";
 import { makeRamp, SKIN_STEPS, TOON_STEPS, toonMat, wagOutlineMaterial, wagUniforms } from "./toon";
 import { createRoom } from "./room";
 import { bakedHeadTexture, prepareExport, writeModel } from "./export3d";
 import { SPRINGS, spring, squashStretch, stepSpring } from "./springs";
 import { isGesture } from "./reactions";
+import { CAT } from "./catalogue";
 import { hairLockGeo, lockGeo, shapeHead, shapePoint, sph, taperTube } from "./geo";
 
 const toState = (look) => { const l = normaliseLook(look); return { ...l, wear: new Set(l.wear) }; };
@@ -203,6 +204,8 @@ const S = {
   /** An event happened at `now` (a mood change): full speed for a moment, without asking for a frame. */
   mark(now) { lastEvent = now; },
   reduced: () => reduced,
+  /** Nearly quiet: no idle animation starts now (so the stage still stops on time). */
+  quiet: () => performance.now() - lastEvent > QUIET_MS * .75,
   isDragging: (api) => dragging && dragTarget()?.api === api,
 };
 
@@ -275,7 +278,10 @@ const VISEME_SET = new Set(["A", "E", "I", "O", "U", "MBP", "FV", "rest"]);
 let move = null;
 // Building a model to download (export3d.js): the chibi's parts stay separate, with their own colours.
 let exportBuild = false;
-const MOVE_SECS = { tilt: 1.2, bounce: .5, nod: .9, wave: 1.8, clap: 1.4, shrug: 1.4, think: 2.2 };
+const MOVE_SECS = { tilt: 1.2, bounce: .5, ...Object.fromEntries([...CAT.gestures, ...CAT.idles].map((g) => [g.id, g.secs])) };
+const IDLE_IDS = new Set(CAT.idles.map((i) => i.id));
+// Idle animations (the look's `idles`): one now and then while it's awake, never once it has gone quiet.
+let nextIdle = performance.now() + 6000;
 /** How far into the current move (0–1), or -1 when there's none. */
 function moveAt(t, kind) { if (!move || (kind && move.kind !== kind)) return -1; if (move.hold != null) return move.hold; const p = (t - move.t0) / MOVE_SECS[move.kind]; if (p >= 1) { move = null; return -1; } return Math.max(0, p); }
 const posing = () => move?.hold != null;
@@ -523,29 +529,58 @@ let faceKey = "";
 function drawFace(o) {
   // Only when it would look different: gaze and lids are rounded (frameBudget.faceStep).
   const [qx, qy, ql] = faceStep(o.gx, o.gy, o.lid); o = { ...o, gx: qx, gy: qy, lid: ql };
-  const key = [qx.toFixed(2), qy.toFixed(2), ql.toFixed(1), o.mood, o.mouth, o.mo ?? 0, o.iris, o.fang, o.skin, o.brow ? 1 : 0, o.eyeSize ?? 1, o.eyeShape ?? 0, o.hairHex].join("|");
+  const E = o.E ?? DEFAULT_EYES;
+  const key = [qx.toFixed(2), qy.toFixed(2), ql.toFixed(1), o.mood, o.mouth, o.mo ?? 0, o.iris, o.fang, o.skin, o.brow ? 1 : 0, o.eyeSize ?? 1, o.eyeShape ?? 0, o.hairHex, JSON.stringify(E), o.brows ?? "", (o.marks ?? []).join(",")].join("|");
   if (key === faceKey) return; faceKey = key;
   const g = faceCanvas.getContext("2d"); g.clearRect(0, 0, 512, 512);
+  const marks = new Set(o.marks ?? []);
   // blush: soft and low, under the outer eye
-  const flush = o.mood === "shy" || o.mood === "loving" ? 1 : o.mood === "sad" ? .3 : o.mood === "excited" ? .7 : .5, br = o.mood === "shy" ? 60 : 46;
-  for (const x of [fx(-.47), fx(.47)]) { const y = fy(-.2); const r = g.createRadialGradient(x, y, 0, x, y, br); r.addColorStop(0, `rgba(255,110,140,${flush})`); r.addColorStop(1, "rgba(255,110,140,0)"); g.fillStyle = r; g.fillRect(x - br - 4, y - br - 4, br * 2 + 8, br * 2 + 8);
-    g.strokeStyle = `rgba(230,90,120,${flush * .7})`; g.lineWidth = 3; for (let k = -1; k <= 1; k++) { g.beginPath(); g.moveTo(x - 12 + k * 13, y + 6); g.lineTo(x - 4 + k * 13, y - 6); g.stroke(); } }
+  const flush = o.mood === "shy" || o.mood === "loving" ? 1 : o.mood === "sad" ? .3 : o.mood === "excited" || o.mood === "cosy" ? .7 : o.mood === "worried" ? .35 : .5, br = o.mood === "shy" ? 60 : 46;
+  const fl = Math.min(1, flush + (marks.has("blush") ? .3 : 0));
+  for (const x of [fx(-.47), fx(.47)]) { const y = fy(-.2); const r = g.createRadialGradient(x, y, 0, x, y, br); r.addColorStop(0, `rgba(255,110,140,${fl})`); r.addColorStop(1, "rgba(255,110,140,0)"); g.fillStyle = r; g.fillRect(x - br - 4, y - br - 4, br * 2 + 8, br * 2 + 8);
+    g.strokeStyle = `rgba(230,90,120,${fl * .7})`; g.lineWidth = 3; for (let k = -1; k <= 1; k++) { g.beginPath(); g.moveTo(x - 12 + k * 13, y + 6); g.lineTo(x - 4 + k * 13, y - 6); g.stroke(); } }
+  drawMarks(g, marks);
   // some moods steer the eyes: shy looks down and away, sad looks down, surprised stares
-  const eo = { ...o };
+  const eo = { ...o, E };
   if (o.mood === "shy") { eo.gx = .6; eo.gy = -.6; eo.lid = Math.min(o.lid, .72); }
-  if (o.mood === "sad") { eo.gx = 0; eo.gy = -.45; eo.lid = Math.min(o.lid, .82); }
+  if (o.mood === "sad" || o.mood === "worried") { eo.gx = 0; eo.gy = -.45; eo.lid = Math.min(o.lid, .82); }
   if (o.mood === "surprised") { eo.gx = 0; eo.gy = 0; eo.lid = Math.max(o.lid, .9); }
-  for (const [x, side] of [[fx(-.31), -1], [fx(.31), 1]]) drawEye(g, x, fy(-.05), side, eo);
+  if (o.mood === "focused") { eo.gx = 0; eo.gy = -.2; eo.lid = Math.min(o.lid, .7); }
+  if (o.mood === "determined") eo.lid = Math.min(o.lid, .82);
+  if (o.mood === "confused") eo.gx = o.gx + .35;
+  for (const [x, side] of [[fx(-.31), -1], [fx(.31), 1]]) drawEye(g, x, fy(-.05), side, { ...eo, iris: side === -1 ? E.left : E.right });
   drawMouth(g, fx(0), fy(-.36), o);
   faceTex.needsUpdate = true;
 }
+const DEFAULT_EYES = { shape: "round", pupil: "round", iris: "gradient", shine: "classic", lashes: "classic", glow: "none" };
+const SHAPES = Object.fromEntries(CAT.eyes.shapes.map((s) => [s.id, s]));
+const LASHES = Object.fromEntries(CAT.eyes.lashes.map((s) => [s.id, s]));
+const BROWS = Object.fromEntries(CAT.brows.map((s) => [s.id, s]));
+/** Face paint and marks, drawn on the face canvas (no extra draws). */
+function drawMarks(g, marks) {
+  const cheekY = fy(-.24);
+  for (const [x, side] of [[fx(-.5), -1], [fx(.5), 1]]) {
+    if (marks.has("freckles")) { g.fillStyle = "rgba(150,85,60,.75)"; for (const [dx, dy] of [[-10, -6], [6, -10], [14, 4], [-4, 8], [20, -4]]) { g.beginPath(); g.arc(x + dx * side * -1, cheekY + dy, 3.2, 0, Math.PI * 2); g.fill(); } }
+    if (marks.has("whiskers")) { g.strokeStyle = "#3A2434"; g.lineWidth = 4; g.lineCap = "round"; for (const k of [-1, 0, 1]) { g.beginPath(); g.moveTo(x + side * 4, cheekY + k * 12); g.lineTo(x + side * 38, cheekY + k * 16 - 2); g.stroke(); } }
+    if (marks.has("starpaint") && side === 1) { g.fillStyle = "#F4C542"; g.strokeStyle = "#B8862A"; g.lineWidth = 2; g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 7 : 17, a = i * Math.PI / 5 - Math.PI / 2; g.lineTo(x + 6 + Math.cos(a) * r, cheekY - 10 + Math.sin(a) * r); } g.closePath(); g.fill(); g.stroke(); }
+    if (marks.has("moonpaint") && side === -1) { g.fillStyle = "#B6A2F0"; g.beginPath(); g.arc(x, cheekY - 8, 16, 0, Math.PI * 2); g.fill(); g.globalCompositeOperation = "destination-out"; g.beginPath(); g.arc(x + 8, cheekY - 12, 14, 0, Math.PI * 2); g.fill(); g.globalCompositeOperation = "source-over"; }
+    if (marks.has("bolt") && side === -1) { g.fillStyle = "#F7A055"; g.beginPath(); g.moveTo(x + 4, cheekY - 30); g.lineTo(x - 10, cheekY - 4); g.lineTo(x, cheekY - 4); g.lineTo(x - 6, cheekY + 18); g.lineTo(x + 12, cheekY - 10); g.lineTo(x + 2, cheekY - 10); g.closePath(); g.fill(); }
+    if (marks.has("flowerpaint") && side === 1) { for (let q = 0; q < 5; q++) { const a = q / 5 * Math.PI * 2; g.fillStyle = "#F2A2C4"; g.beginPath(); g.arc(x + Math.cos(a) * 9, cheekY - 8 + Math.sin(a) * 9, 7, 0, Math.PI * 2); g.fill(); } g.fillStyle = "#F4C542"; g.beginPath(); g.arc(x, cheekY - 8, 5, 0, Math.PI * 2); g.fill(); }
+    if (marks.has("plaster") && side === -1) { g.save(); g.translate(x, cheekY - 6); g.rotate(-.5); g.fillStyle = "#F0C89A"; g.beginPath(); g.roundRect(-22, -8, 44, 16, 7); g.fill(); g.fillStyle = "#E3AE8A"; g.fillRect(-7, -8, 14, 16); g.restore(); }
+    if (marks.has("sticker") && side === 1) { g.fillStyle = "#8FD8CC"; g.strokeStyle = "#FFFFFF"; g.lineWidth = 3; g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 6 : 14, a = i * Math.PI / 5 - Math.PI / 2; g.lineTo(x - 4 + Math.cos(a) * r, cheekY + 8 + Math.sin(a) * r); } g.closePath(); g.fill(); g.stroke(); }
+  }
+}
 function drawEye(g, cx, cy, side, o) {
-  const ink = "#2A1C27";
+  const ink = "#2A1C27", E = o.E ?? DEFAULT_EYES;
   g.lineCap = "round"; g.lineJoin = "round";
   // brows: soft short strokes, raised for thinking (one side), lowered when sleepy
-  const browY = cy - 100 - (o.mood === "thinking" && side === 1 ? 10 : 0) + (o.mood === "sleepy" ? 6 : 0) - (o.mood === "surprised" ? 18 : 0) - (o.mood === "cheeky" && side === -1 ? 10 : 0) - (o.brow ? 14 : 0);
-  const [bin, bout] = { sad: [-16, 8], shy: [-9, 3], proud: [5, -5], excited: [-6, -6], loving: [-4, 0] }[o.mood] || [0, 0]; // inner / outer end heights
-  g.strokeStyle = darken(o.hairHex, .25).getStyle(); g.lineWidth = 7; g.beginPath(); g.moveTo(cx - 24 * side - 4 * side, browY + 4 + bin); g.quadraticCurveTo(cx, browY - 6 + (bin + bout) / 2, cx + 22 * side, browY + 2 + bout); g.stroke();
+  const browY = cy - 100 - (o.mood === "thinking" && side === 1 ? 10 : 0) + (o.mood === "sleepy" ? 6 : 0) - (o.mood === "surprised" || o.mood === "curious" ? 18 : 0) - (o.mood === "cheeky" && side === -1 ? 10 : 0) - (o.brow ? 14 : 0)
+    - (o.mood === "confused" ? (side === -1 ? 16 : -4) : 0) + (o.mood === "focused" || o.mood === "determined" ? 6 : 0);
+  const [bin, bout] = { sad: [-16, 8], worried: [-18, 6], shy: [-9, 3], proud: [5, -5], excited: [-6, -6], loving: [-4, 0], determined: [12, -6], focused: [8, -2], cosy: [-3, 2] }[o.mood] || [0, 0]; // inner / outer end heights
+  const B = BROWS[o.brows ?? "soft"] ?? BROWS.soft;
+  g.strokeStyle = darken(o.hairHex, .25).getStyle(); g.fillStyle = g.strokeStyle;
+  if (B.id === "round") { g.beginPath(); g.ellipse(cx - 4 * side, browY + (bin + bout) / 2, 13, 8, 0, 0, Math.PI * 2); g.fill(); }
+  else { const L = B.len ?? 1; g.lineWidth = B.w ?? 7; g.beginPath(); g.moveTo(cx - 28 * side * L, browY + 4 + bin); g.quadraticCurveTo(cx, browY - (B.arch ?? 6) + (bin + bout) / 2, cx + 22 * side * L, browY + 2 + bout); g.stroke(); }
   if (o.mood === "proud") { // contented closed eyes, lids curving down, with a lash flick
     g.strokeStyle = ink; g.lineWidth = 10; g.beginPath(); g.moveTo(cx - 44, cy + 4); g.quadraticCurveTo(cx, cy + 30, cx + 44, cy + 4); g.stroke();
     g.lineWidth = 6; g.beginPath(); g.moveTo(cx + 40 * side, cy + 8); g.lineTo(cx + 56 * side, cy - 2); g.stroke(); return;
@@ -553,9 +588,14 @@ function drawEye(g, cx, cy, side, o) {
   if (o.mood === "cheeky" && side === 1) { // a wink
     g.strokeStyle = ink; g.lineWidth = 10; g.beginPath(); g.moveTo(cx - 40, cy + 16); g.quadraticCurveTo(cx, cy - 34, cx + 40, cy + 16); g.stroke(); return;
   }
-  if (o.mood === "happy" || o.lid < .2) { // ^ ^ closed happy eyes, or a blink
+  if (o.mood === "silly") { // > < squeezed-shut eyes
+    g.strokeStyle = ink; g.lineWidth = 10; g.beginPath(); g.moveTo(cx - 30 * side, cy - 24); g.lineTo(cx + 22 * side, cy + 4); g.lineTo(cx - 30 * side, cy + 30); g.stroke(); return;
+  }
+  if (o.mood === "happy" || o.mood === "cosy" || o.lid < .2) { // ^ ^ closed happy eyes (softer when cosy), or a blink
     g.strokeStyle = ink; g.lineWidth = 9; g.beginPath();
-    if (o.mood === "happy") { g.moveTo(cx - 44, cy + 14); g.quadraticCurveTo(cx, cy - 44, cx + 44, cy + 14); } else { g.moveTo(cx - 46, cy + 8); g.quadraticCurveTo(cx, cy + 24, cx + 46, cy + 8); }
+    if (o.mood === "happy") { g.moveTo(cx - 44, cy + 14); g.quadraticCurveTo(cx, cy - 44, cx + 44, cy + 14); }
+    else if (o.mood === "cosy" && o.lid >= .2) { g.moveTo(cx - 42, cy + 2); g.quadraticCurveTo(cx, cy + 26, cx + 42, cy + 2); }
+    else { g.moveTo(cx - 46, cy + 8); g.quadraticCurveTo(cx, cy + 24, cx + 46, cy + 8); }
     g.stroke(); return;
   }
   if (o.mood === "sleepy") { // heavy lids: half-closed, drooping
@@ -563,42 +603,78 @@ function drawEye(g, cx, cy, side, o) {
     paintIris(g, cx, cy + 6, o); g.restore();
     g.strokeStyle = ink; g.lineWidth = 9; g.beginPath(); g.moveTo(cx - 38, cy + 12); g.quadraticCurveTo(cx, cy + 2, cx + 38, cy + 14); g.stroke(); return;
   }
+  const S = SHAPES[E.shape] ?? SHAPES.round;
+  if (S.button) { // little shiny button eyes
+    const lid = Math.max(.15, o.lid), ix = cx + o.gx * 10, iy = cy + 8 - o.gy * 8;
+    glowAround(g, ix, iy, 40, side, E, o.iris);
+    g.fillStyle = ink; g.beginPath(); g.ellipse(ix, iy, 26 * (S.w ?? .55) / .55, 36 * lid * (S.h ?? .62) / .62, 0, 0, Math.PI * 2); g.fill();
+    if (E.shine !== "none") { g.fillStyle = "#FFFFFF"; g.beginPath(); g.ellipse(ix - 8, iy - 12 * lid, 7, 9 * lid, -.3, 0, Math.PI * 2); g.fill(); }
+    return;
+  }
   const ts = o.eyeSize ?? 1, shape = o.eyeShape ?? 0; // the sliders: bigger eyes, and round to almond
-  const big = (o.mood === "excited" ? 1.14 : o.mood === "surprised" ? 1.1 : 1) * ts, irisS = o.mood === "surprised" ? .68 * ts : big;
-  const ew = 50 * big * (1 + .1 * shape), eh = 70 * big * (1 - .28 * shape) * Math.max(.15, o.lid);
-  g.save(); g.beginPath(); g.ellipse(cx, cy + (1 - o.lid) * 40, ew, eh, 0, 0, Math.PI * 2); g.clip();
+  const big = (o.mood === "excited" ? 1.14 : o.mood === "surprised" ? 1.1 : o.mood === "curious" ? 1.08 : 1) * ts, irisS = o.mood === "surprised" ? .68 * ts : o.mood === "confused" ? .8 * ts : big;
+  const lidMax = S.lid ?? 1, lid = Math.min(o.lid, lidMax);
+  const ew = 50 * big * (1 + .1 * shape) * (S.w ?? 1), eh = 70 * big * (1 - .28 * shape) * (S.h ?? 1) * Math.max(.15, lid);
+  const tilt = (S.tilt ?? 0) * -side, ey = cy + (1 - lid) * 40;
+  glowAround(g, cx, ey, Math.max(ew, eh) * 1.1, side, E, o.iris);
+  g.save(); g.beginPath(); g.ellipse(cx, ey, ew, eh, tilt, 0, Math.PI * 2); g.clip();
   g.fillStyle = "#FFF8FB"; g.fillRect(cx - 80, cy - 100, 160, 210);
   if (o.mood === "loving") { // heart-shaped irises
     const hx = cx + o.gx * 10, hy = cy + 8; g.fillStyle = "#FF5C8A"; heartPath(g, hx, hy, 92); g.fill(); g.strokeStyle = "#B8325A"; g.lineWidth = 4; g.stroke();
     g.fillStyle = "#FFFFFF"; g.beginPath(); g.ellipse(hx - 16, hy - 16, 10, 13, -.4, 0, Math.PI * 2); g.fill(); g.beginPath(); g.arc(hx + 14, hy + 14, 5, 0, Math.PI * 2); g.fill();
-  } else paintIris(g, cx, cy, o, irisS);
+  } else paintIris(g, cx, cy, { ...o, E, sparkly: !!S.sparkle }, irisS);
   g.restore();
-  if (o.mood === "sad") { // eyes welling up: a wet shine along the lower lid, and a tear on one cheek
-    g.strokeStyle = "rgba(150,205,255,.95)"; g.lineWidth = 7; g.beginPath(); g.ellipse(cx, cy + (1 - o.lid) * 40, ew * .82, eh * .92, 0, Math.PI * .18, Math.PI * .82); g.stroke();
-    if (side === -1) { const tx = cx + 26, ty = cy + 96; g.fillStyle = "#A6DAFF"; g.strokeStyle = "#5E9CD6"; g.lineWidth = 3; g.beginPath(); g.moveTo(tx, ty - 22); g.quadraticCurveTo(tx + 14, ty, tx, ty + 10); g.quadraticCurveTo(tx - 14, ty, tx, ty - 22); g.fill(); g.stroke();
+  if (o.mood === "sad" || o.mood === "worried") { // eyes welling up: a wet shine along the lower lid (and a tear on one cheek when sad)
+    g.strokeStyle = "rgba(150,205,255,.95)"; g.lineWidth = 7; g.beginPath(); g.ellipse(cx, ey, ew * .82, eh * .92, tilt, Math.PI * .18, Math.PI * .82); g.stroke();
+    if (side === -1 && o.mood === "sad") { const tx = cx + 26, ty = cy + 96; g.fillStyle = "#A6DAFF"; g.strokeStyle = "#5E9CD6"; g.lineWidth = 3; g.beginPath(); g.moveTo(tx, ty - 22); g.quadraticCurveTo(tx + 14, ty, tx, ty + 10); g.quadraticCurveTo(tx - 14, ty, tx, ty - 22); g.fill(); g.stroke();
       g.fillStyle = "#FFFFFF"; g.beginPath(); g.arc(tx - 3, ty - 2, 3, 0, Math.PI * 2); g.fill(); }
   }
-  // upper lash line: thick, with a flick at the outer corner
-  const top = cy + (1 - o.lid) * 40 - eh;
-  g.strokeStyle = ink; g.lineWidth = 13; g.beginPath(); g.moveTo(cx - ew * side, cy - eh * .3); g.quadraticCurveTo(cx - ew * .15 * side, top - 9, cx + ew * 1.02 * side, top + eh * .22); g.stroke();
-  g.lineWidth = 6; for (const [dx, dy] of [[1.28, -.02], [1.2, .14]]) { g.beginPath(); g.moveTo(cx + ew * .95 * side, top + eh * .24); g.lineTo(cx + ew * dx * side, top + eh * dy); g.stroke(); }
-  // a little lower lash at the outer corner
-  g.lineWidth = 4; g.beginPath(); g.moveTo(cx + ew * .45 * side, cy + eh * .95); g.quadraticCurveTo(cx + ew * .8 * side, cy + eh * .82, cx + ew * .9 * side, cy + eh * .6); g.stroke();
+  // upper lash line, with flicks at the outer corner, and a little lower lash (per the lash style)
+  const LS = LASHES[E.lashes] ?? LASHES.classic;
+  const top = ey - eh;
+  g.save(); g.translate(cx, ey); g.rotate(tilt); g.translate(-cx, -ey);
+  g.strokeStyle = ink; g.lineWidth = LS.upper || 5; g.beginPath(); g.moveTo(cx - ew * side, cy - eh * .3); g.quadraticCurveTo(cx - ew * .15 * side, top - 9, cx + ew * 1.02 * side, top + eh * .22); g.stroke();
+  g.lineWidth = 6; for (const [dx, dy] of [[1.28, -.02], [1.2, .14], [1.22, -.2]].slice(0, LS.flicks ?? 2)) { g.beginPath(); g.moveTo(cx + ew * .95 * side, top + eh * .24); g.lineTo(cx + ew * dx * side, top + eh * dy); g.stroke(); }
+  if (LS.lower) { g.lineWidth = 4; g.beginPath(); g.moveTo(cx + ew * .45 * side, cy + eh * .95); g.quadraticCurveTo(cx + ew * .8 * side, cy + eh * .82, cx + ew * .9 * side, cy + eh * .6); g.stroke(); }
+  g.restore();
+}
+/** The glow round an eye (the "mismatched glow" option): soft light in the iris colour. */
+function glowAround(g, x, y, r, side, E, iris) {
+  if (!E || E.glow === "none" || !E.glow || (E.glow === "left" && side !== -1) || (E.glow === "right" && side !== 1)) return;
+  const c = new THREE.Color(iris), rr = Math.round(c.r * 255), gg = Math.round(c.g * 255), bb = Math.round(c.b * 255);
+  const gr = g.createRadialGradient(x, y, r * .3, x, y, r * 1.5); gr.addColorStop(0, `rgba(${rr},${gg},${bb},.55)`); gr.addColorStop(1, `rgba(${rr},${gg},${bb},0)`);
+  g.fillStyle = gr; g.fillRect(x - r * 1.6, y - r * 1.6, r * 3.2, r * 3.2);
 }
 function paintIris(g, cx, cy, o, big = 1) {
+  const E = o.E ?? DEFAULT_EYES;
   const ix = cx + o.gx * 14, iy = cy + 10 - o.gy * 10;
   const base = new THREE.Color(o.iris);
-  const gr = g.createLinearGradient(0, iy - 46, 0, iy + 46); gr.addColorStop(0, darken(o.iris, .55).getStyle()); gr.addColorStop(.45, base.getStyle()); gr.addColorStop(1, lighten(o.iris, .45).getStyle());
-  g.fillStyle = gr; g.beginPath(); g.ellipse(ix, iy, 40 * big, 58 * big, 0, 0, Math.PI * 2); g.fill();
+  if (E.iris === "flat") g.fillStyle = base.getStyle();
+  else { const gr = g.createLinearGradient(0, iy - 46, 0, iy + 46); gr.addColorStop(0, darken(o.iris, .55).getStyle()); gr.addColorStop(.45, base.getStyle()); gr.addColorStop(1, lighten(o.iris, .45).getStyle()); g.fillStyle = gr; }
+  g.beginPath(); g.ellipse(ix, iy, 40 * big, 58 * big, 0, 0, Math.PI * 2); g.fill();
   g.strokeStyle = darken(o.iris, .6).getStyle(); g.lineWidth = 3; g.stroke();
-  g.fillStyle = darken(o.iris, .75).getStyle(); g.beginPath(); g.ellipse(ix, iy + 4, 15 * big, 25 * big, 0, 0, Math.PI * 2); g.fill();
+  if (E.iris === "ring") { g.strokeStyle = lighten(o.iris, .55).getStyle(); g.lineWidth = 6; g.beginPath(); g.ellipse(ix, iy + 2, 30 * big, 45 * big, 0, 0, Math.PI * 2); g.stroke(); }
+  if (E.iris === "starry") { g.fillStyle = "rgba(255,255,255,.85)"; for (const [dx, dy, r] of [[-20, 18, 2.5], [18, -6, 2], [10, 30, 3], [-6, 40, 1.8], [24, 16, 1.6], [-26, -4, 1.6]]) { g.beginPath(); g.arc(ix + dx * big, iy + dy * big, r, 0, Math.PI * 2); g.fill(); } }
+  // the pupil
+  const pc = darken(o.iris, .75).getStyle(), px = ix, py = iy + 4;
+  g.fillStyle = pc; g.strokeStyle = pc;
+  if (E.pupil === "slit") { g.beginPath(); g.ellipse(px, py, 5 * big, 30 * big, 0, 0, Math.PI * 2); g.fill(); }
+  else if (E.pupil === "star") { g.beginPath(); for (let i = 0; i < 10; i++) { const r = (i % 2 ? 8 : 20) * big, a = i * Math.PI / 5 - Math.PI / 2; g.lineTo(px + Math.cos(a) * r, py + Math.sin(a) * r); } g.closePath(); g.fill(); }
+  else if (E.pupil === "flower") { for (let q = 0; q < 5; q++) { const a = q / 5 * Math.PI * 2 - Math.PI / 2; g.beginPath(); g.arc(px + Math.cos(a) * 9 * big, py + Math.sin(a) * 9 * big, 8 * big, 0, Math.PI * 2); g.fill(); } }
+  else if (E.pupil === "ring") { g.lineWidth = 5; g.beginPath(); g.ellipse(px, py, 14 * big, 22 * big, 0, 0, Math.PI * 2); g.stroke(); }
+  else if (E.pupil !== "none") { g.beginPath(); g.ellipse(px, py, 15 * big, 25 * big, 0, 0, Math.PI * 2); g.fill(); }
   g.strokeStyle = lighten(o.iris, .35).getStyle(); g.lineWidth = 2; g.beginPath(); g.ellipse(ix, iy + 6, 30 * big, 42 * big, 0, Math.PI * .15, Math.PI * .85); g.stroke();
   // pale lower tint
   g.fillStyle = "rgba(255,255,255,.28)"; g.beginPath(); g.ellipse(ix, iy + 34, 24, 13, 0, 0, Math.PI * 2); g.fill();
   // highlights: same place in both eyes
-  g.fillStyle = "#FFFFFF"; g.beginPath(); g.ellipse(ix - 14, iy - 22, 13 * big, 16 * big, -.3, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.arc(ix + 16, iy + 24, 6, 0, Math.PI * 2); g.fill(); g.beginPath(); g.arc(ix + 4, iy - 30, 3.5, 0, Math.PI * 2); g.fill();
-  if (o.mood === "excited") { star(g, ix + 8, iy - 6, 9); star(g, ix - 14, iy + 14, 5); }
+  g.fillStyle = "#FFFFFF";
+  const shine = E.shine ?? "classic";
+  if (shine === "classic" || shine === "double") { g.beginPath(); g.ellipse(ix - 14, iy - 22, 13 * big, 16 * big, -.3, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(ix + 16, iy + 24, 6, 0, Math.PI * 2); g.fill(); g.beginPath(); g.arc(ix + 4, iy - 30, 3.5, 0, Math.PI * 2); g.fill(); }
+  if (shine === "double") { g.beginPath(); g.ellipse(ix + 12, iy - 12, 9 * big, 11 * big, -.3, 0, Math.PI * 2); g.fill(); }
+  if (shine === "sparkle") { star(g, ix - 12, iy - 20, 14 * big); star(g, ix + 14, iy + 20, 6); }
+  if (shine === "soft") { g.fillStyle = "rgba(255,255,255,.55)"; g.beginPath(); g.ellipse(ix - 8, iy - 16, 20 * big, 24 * big, -.3, 0, Math.PI * 2); g.fill(); }
+  if (o.mood === "excited" || o.sparkly) { star(g, ix + 8, iy - 6, 9); star(g, ix - 14, iy + 14, 5); }
 }
 function heartPath(g, x, y, s) { g.beginPath(); g.moveTo(x, y + s * .42); g.bezierCurveTo(x - s * .75, y - s * .02, x - s * .42, y - s * .58, x, y - s * .2); g.bezierCurveTo(x + s * .42, y - s * .58, x + s * .75, y - s * .02, x, y + s * .42); g.closePath(); }
 function star(g, x, y, r) { g.fillStyle = "#FFFFFF"; g.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rr = i % 2 ? r * .35 : r; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } g.closePath(); g.fill(); }
@@ -836,6 +912,7 @@ function buildChibi() {
     add(head, new THREE.TorusGeometry(.95, .11, 14, 48), toon("#FFF6EE"), [0, .5, -.04], [Math.PI / 2 + .12, 0, 0], [1.08, 1.04, 1], "thin");
     add(head, new THREE.SphereGeometry(.17, 16, 12), toon("#FFF6EE"), [.94, .88, -.12], [0, 0, 0], [1, 1, 1], "thin");
   }
+  if (R.idles.includes("read")) { P.idleBook = book("#8E6CC9"); P.idleBook.userData.anim = true; P.idleBook.visible = false; propRoot.add(P.idleBook); }
   // put body and head in an "actor" group so we can move the whole character (turn to the easel, climb into bed)
   const actor = new THREE.Group(); chibiRoot.add(actor); actor.add(body); actor.add(head);
   const stage = {};
@@ -907,13 +984,15 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   const pTilt = moveAt(t, "tilt"), pThink = moveAt(t, "think"), pBounce = moveAt(t, "bounce"), pNod = moveAt(t, "nod");
   const pWave = moveAt(t, "wave"), pClap = moveAt(t, "clap"), pShrug = moveAt(t, "shrug"), env = (p) => p < 0 ? 0 : Math.sin(Math.PI * p);
   const brow = env(pTilt) > .25 || env(pThink) > .2 || env(pShrug) > .3;
+  const pDance = moveAt(t, "dance"), pCheer = moveAt(t, "cheer"), pThumb = moveAt(t, "thumbsup"), pPalm = moveAt(t, "facepalm"), pPeek = moveAt(t, "peek"), pSpin = moveAt(t, "spin"), pBow = moveAt(t, "bow"), pSalute = moveAt(t, "salute");
+  const iStretch = moveAt(t, "stretch"), iLook = moveAt(t, "lookaround"), iTap = moveAt(t, "tapfoot"), iYawn = moveAt(t, "yawn"), iHum = moveAt(t, "hum"), iRead = moveAt(t, "read"), iFidget = moveAt(t, "fidget");
   const tn = tuneOf(state);
-  drawFace({ gx: sipping ? 0 : gaze.x, gy: sipping ? -.3 : gaze.y, lid, mood: faceMood, mouth: sipping ? "M" : mouth, mo: Math.ceil(talkOpen * 3) / 3, iris: eyeColour(state), fang: CH.fang, skin: state.skin, hairHex: hairColour(state), brow, eyeSize: tn.eyes, eyeShape: tn.eyeShape });
+  drawFace({ gx: sipping ? 0 : gaze.x, gy: sipping ? -.3 : gaze.y, lid, mood: faceMood, mouth: sipping ? "M" : mouth, mo: Math.ceil(talkOpen * 3) / 3, iris: eyeColour(state), fang: CH.fang, skin: state.skin, hairHex: hairColour(state), brow, eyeSize: tn.eyes, eyeShape: tn.eyeShape, E: CH.R.eyes, brows: CH.R.brows, marks: CH.R.face });
   // body: breathing; a little hop when excited, a bounce when happy, slower deeper breaths when sleepy.
   // "surprised" crouches first (anticipation), then jumps.
   const breathRate = mood === "sleepy" || act === "sleepy" ? .9 : 1.6, br = still ? 0 : Math.sin(t * breathRate * Math.PI / 1.6);
   const ANT = .14, crouch = mood === "surprised" && ms < ANT && !still;
-  const hopT = still ? 0 : (mood === "excited" ? Math.abs(Math.sin(t * 5)) * 1.6 : mood === "surprised" ? (crouch ? -.25 * Math.sin(Math.PI * ms / ANT) : Math.sin(Math.min(1, (ms - ANT) / .4) * Math.PI) * 2.2) : mood === "cheeky" ? Math.abs(Math.sin(t * 2.5)) * .25 : 0) + env(pBounce) * 1.1;
+  const hopT = still ? 0 : (mood === "excited" ? Math.abs(Math.sin(t * 5)) * 1.6 : mood === "surprised" ? (crouch ? -.25 * Math.sin(Math.PI * ms / ANT) : Math.sin(Math.min(1, (ms - ANT) / .4) * Math.PI) * 2.2) : mood === "cheeky" ? Math.abs(Math.sin(t * 2.5)) * .25 : 0) + env(pBounce) * 1.1 + (pDance >= 0 ? Math.abs(Math.sin(pDance * Math.PI * 6)) * env(pDance) * 1.2 : 0) + env(pCheer) * 1.6 + (iTap >= 0 ? Math.max(0, Math.sin(iTap * Math.PI * 8)) * .25 * env(iTap) : 0);
   const hop0 = CH.hop, vy0 = CH.vy ?? 0;
   CH.hop += ((hopT * .06) - CH.hop) * (mood === "surprised" || pBounce >= 0 ? 1 : k);
   // squash and stretch: taller in the air, squashed on landing and in the crouch
@@ -924,11 +1003,13 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   const squash = mood === "excited" && !still ? (1 - Math.abs(Math.sin(t * 5))) * .04 : 0;
   CH.body.scale.set(1.2 * (1 + br * .012 + squash), 1.2 * (1 - br * .018 - squash), 1.2 * (1 + br * .012 + squash));
   const feet = -.6; chibiRoot.scale.set(1 / Math.sqrt(ss), ss, 1 / Math.sqrt(ss));
-  chibiRoot.position.y = CH.hop + feet * (1 - ss); chibiRoot.rotation.y = yaw + (still ? 0 : mood === "shy" ? -.25 + Math.sin(t * 1.2) * .08 : 0);
+  chibiRoot.position.y = CH.hop + feet * (1 - ss); chibiRoot.rotation.y = yaw + (still ? 0 : mood === "shy" ? -.25 + Math.sin(t * 1.2) * .08 : 0) + (pSpin >= 0 ? Math.PI * 2 * smooth(pSpin) : 0);
   // whole-body sway: content and gentle when happy or loving, a cheeky lean, a slump when sad, chest out when proud
-  const swayZ = still ? 0 : mood === "happy" || mood === "loving" ? Math.sin(t * 1.6) * .05 : 0;
+  const swayZ = (still ? 0 : mood === "happy" || mood === "loving" || mood === "cosy" ? Math.sin(t * (mood === "cosy" ? 1 : 1.6)) * .05 : mood === "silly" ? Math.sin(t * 4) * .08 : 0)
+    + (pDance >= 0 ? Math.sin(pDance * Math.PI * 6) * .14 * env(pDance) : 0) + (iHum >= 0 ? Math.sin(iHum * Math.PI * 4) * .07 * env(iHum) : 0) + (iTap >= 0 ? .04 * env(iTap) : 0);
   CH.actor.rotation.x = (CH.act === "none" || CH.act === "cocoa") ? (mood === "sad" ? .07 : mood === "proud" ? -.05 : mood === "surprised" ? -.06 * Math.max(0, 1 - ms / 1.2) : 0) : CH.actor.rotation.x;
   if (CH.act !== "sleepy") CH.actor.rotation.z = swayZ + (mood === "cheeky" ? -.06 : 0);
+  if (CH.act === "none" || CH.act === "cocoa") CH.actor.rotation.x += (mood === "curious" || mood === "focused" ? .06 : mood === "determined" ? -.03 : 0) + env(pBow) * .5 - (iStretch >= 0 ? env(iStretch) * .12 : 0);
   // head: follows the gaze, tilts when listening, nods while talking, droops when sleepy, tips back to sip
   let hx = still ? 0 : -gaze.y * .12, hy = still ? 0 : gaze.x * .3, hz = still ? 0 : Math.sin(t * .7) * .025;
   if (mood === "listening" && !talking) hz += .08;
@@ -938,6 +1019,21 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   if (mood === "proud") { hx -= .16; hz -= .05; }
   if (mood === "surprised") { hx -= .1 * Math.max(.4, 1 - ms); }
   if (mood === "cheeky") { hz -= .16; }
+  if (mood === "confused") { hz += .2; hy += .08; }
+  if (mood === "curious") { hz -= .12; hx -= .05; }
+  if (mood === "focused") { hx += .1; }
+  if (mood === "worried") { hx += .12; hz += .05 + (still ? 0 : Math.sin(t * 9) * .01); }
+  if (mood === "determined") { hx += .04; }
+  if (mood === "cosy") { hz += .12; }
+  if (!still || posing()) {
+    if (iLook >= 0) hy += Math.sin(iLook * Math.PI * 2) * .5 * env(iLook);
+    if (iYawn >= 0) hx -= .18 * env(iYawn);
+    if (iRead >= 0) hx += .25 * env(iRead);
+    if (iHum >= 0) hz += Math.sin(iHum * Math.PI * 4) * .08;
+    if (pPalm >= 0) hx += .25 * env(pPalm);
+    if (pBow >= 0) hx += .2 * env(pBow);
+    if (pPeek >= 0) hz += .15 * env(pPeek);
+  }
   if (state.wear.has("headphones") && !still && act !== "sleepy") { hx += Math.max(0, Math.sin(t * 6.4)) * .06; hz += Math.sin(t * 3.2) * .04; } // bopping along to the music
   if (mood === "loving") { hz += .14 + (still ? 0 : Math.sin(t * 1.6) * .04); }
   if (talking && !still) hx += Math.sin(t * 9) * .035;
@@ -990,14 +1086,35 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     if (mood === "thinking") tr = T(.04, .14, .17);
     if (talking && !["excited", "happy", "thinking", "surprised", "loving", "cheeky", "proud", "shy"].includes(mood)) tr = T(.22 + (still ? 0 : Math.sin(t * 2.1) * .04), -.08 + (still ? 0 : Math.sin(t * 3.3) * .05), .17);
     if (mood === "sleepy") { tl = T(-.2, -.3, .05); tr = T(.2, -.3, .05); }
+    if (mood === "confused") tr = T(.2, .46, .02); // a scratch of the head
+    if (mood === "determined") { const pump = still ? 0 : Math.abs(Math.sin(t * 3)) * .03; tl = T(-.12, -.02 + pump, .22); tr = T(.12, -.02 + pump, .22); } // fists ready
+    if (mood === "cosy") { tl = T(-.05, -.14, .2); tr = T(.05, -.14, .2); }
+    if (mood === "curious") { tl = T(-.25, -.22, -.08); tr = T(.25, -.22, -.08); } // hands behind the back
+    if (mood === "silly") { const w = still ? 0 : Math.sin(t * 6) * .08; tl = T(-.34, .12 + w, .05); tr = T(.34, .12 - w, .05); }
+    if (mood === "focused") tr = T(.04, .1, .18);
+    if (mood === "worried") { tl = T(-.04, -.03, .21); tr = T(.04, -.03, .21); }
   } else if (mood === "excited" || mood === "happy") { if (act !== "cocoa" && act !== "sleepy") tl = T(-.26, .3 + (still ? 0 : Math.sin(t * 9) * .03), .05); }
   if ((!still || posing()) && act === "none") { // arm gestures, only when her hands are free
     if (pWave >= 0) tr = T(.3 + Math.sin(t * 14) * .05, .42, .12);
     if (pClap >= 0) { const c = .015 + Math.abs(Math.sin(t * 11)) * .085; tl = T(-c, .0, .24); tr = T(c, .0, .24); }
     if (pShrug >= 0) { tl = T(-.34, -.02 + env(pShrug) * .06, .14); tr = T(.34, -.02 + env(pShrug) * .06, .14); }
     if (pThink >= 0) tr = T(.04, .14, .17);
+    if (pDance >= 0) { const s1 = Math.sin(pDance * Math.PI * 6); tl = T(-.3, .2 + s1 * .2, .1); tr = T(.3, .2 - s1 * .2, .1); }
+    if (pCheer >= 0) { const pump = Math.abs(Math.sin(t * 8)) * .06; tl = T(-.28, .46 + pump, .06); tr = T(.28, .46 + pump, .06); }
+    if (pThumb >= 0) tr = T(.18, .08, .3);
+    if (pPalm >= 0) tr = T(.04, .44, .3);
+    if (pPeek >= 0) { const open = Math.max(0, Math.sin(pPeek * Math.PI * 2)) * .12; tl = T(-.06 - open, .44, .3); tr = T(.06 + open, .44, .3); }
+    if (pBow >= 0) { tl = T(-.12, -.2, .14); tr = T(.12, -.2, .14); }
+    if (pSalute >= 0) tr = T(.14, .52, .22);
+    if (iStretch >= 0) { tl = T(-.16, .5, -.02); tr = T(.16, .5, -.02); }
+    if (iYawn >= 0) tr = T(.04, .38, .28);
+    if (iRead >= 0) { tl = T(-.1, -.06, .24); tr = T(.1, -.06, .24); }
+    if (iFidget >= 0) { const j = Math.sin(t * 10) * .015; tl = T(-.04, -.14, .2); tr = T(-.08 + j, -.16, .22); }
   }
   aimArm(Lf, tl, k); if (tr) aimArm(Rt, tr, k);
+  if (P.idleBook) { const on = iRead >= 0; P.idleBook.visible = on; if (on) { P.idleBook.position.set(0, -.05, .27); P.idleBook.scale.setScalar(Math.max(.001, Math.min(1, env(iRead) * 3))); } }
+  // thumbs up: the right hand turns, thumb on top
+  if (pThumb >= 0) Rt.hand.rotation.z = -1.2 * env(pThumb);
   // secondary motion: springs lag behind the head's turn and bounce with the hops
   const turnX = (CH.head.rotation.x - (CH.prevHX ?? CH.head.rotation.x)) / Math.max(dt, 1e-3);
   const yawNow = chibiRoot.rotation.y + CH.head.rotation.y, turnY = (yawNow - (CH.prevYaw ?? yawNow)) / Math.max(dt, 1e-3);
@@ -1048,7 +1165,7 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     if (S.blanket.userData.pop && since > 2.2) { const q = clamp01((since - 2.2) / .45); S.blanket.scale.setScalar(Math.max(.001, easeBack(q))); if (q >= 1) S.blanket.userData.pop = false; }
     if (!S.blanket.userData.pop) S.blanket.scale.set(1, 1 + (still ? 0 : Math.sin(t * 1.2) * .04), 1);
     S.zs.forEach((z, i) => { z.visible = since > 2.8 && !still; const q = ((t * .35 + i / 3) % 1); z.position.set(-.3 + q * .3 + Math.sin(q * 6) * .03, .85 + q * .5, .25); z.material.opacity = Math.sin(q * Math.PI); z.scale.setScalar(.1 + q * .12); });
-    drawFace({ gx: 0, gy: 0, lid: 0, mood: "sleepy", mouth: since > 0.6 && since < 1.1 ? "O" : "O-small", iris: eyeColour(state), fang: CH.fang, skin: state.skin, hairHex: hairColour(state), eyeSize: tn.eyes, eyeShape: tn.eyeShape });
+    drawFace({ gx: 0, gy: 0, lid: 0, mood: "sleepy", mouth: since > 0.6 && since < 1.1 ? "O" : "O-small", iris: eyeColour(state), fang: CH.fang, skin: state.skin, hairHex: hairColour(state), eyeSize: tn.eyes, eyeShape: tn.eyeShape, E: CH.R.eyes, brows: CH.R.brows, marks: CH.R.face });
   }
   // hair: each lock sways and lags behind head turns
   for (const l of CH.locks) { const sw = still ? 0 : l.amp, s = spr(l.name, l.name === "front" ? SPRINGS.front : l.name === "back" ? SPRINGS.back : SPRINGS.tail);
@@ -1076,6 +1193,9 @@ const mkSprite = (tex) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial
 const noteTex = [["♪", "#8FD8CC"], ["♫", "#F2A2C4"], ["♪", "#FFE27A"]].map(([ch, col]) => glyphTex(g => { g.font = "900 50px Nunito, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 7; g.strokeText(ch, 32, 34); g.fillStyle = col; g.fillText(ch, 32, 34); }));
 const fxNotes = [0, 1, 2, 3].map(i => mkSprite(noteTex[i % 3]));
 const fxTear = mkSprite(tearTex), fxHearts = [0, 1, 2].map(() => mkSprite(heartTex)), fxSparks = [0, 1, 2, 3].map(() => mkSprite(sparkTex)), fxBang = mkSprite(bangTex);
+const qTex = glyphTex(g => { g.font = "900 54px Nunito, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 8; g.strokeText("?", 32, 34); g.fillStyle = "#8FD8CC"; g.fillText("?", 32, 34); });
+const dropTex = glyphTex(g => { g.lineWidth = 4; g.strokeStyle = "#5E9CD6"; g.beginPath(); g.moveTo(32, 8); g.quadraticCurveTo(50, 36, 32, 54); g.quadraticCurveTo(14, 36, 32, 8); g.fillStyle = "#CFEAFF"; g.fill(); g.stroke(); });
+const fxQ = mkSprite(qTex), fxDrop = mkSprite(dropTex);
 const _fxv = new THREE.Vector3();
 function moodFx(t, still, m, ms = 9) {
   { const chibi = state.kind === "chibi", cx = 0, cy = chibi ? .62 + (CH ? CH.hop : 0) : .2, rad = chibi ? .72 : 1.15;
@@ -1092,6 +1212,9 @@ function moodFx(t, still, m, ms = 9) {
       const sx = i % 2 ? 1 : -1, q = still ? (i + .5) / 4 : (t * .38 + i / 4) % 1;
       n.position.set(cx + sx * (rad * 1.02 + q * .28) + (still ? 0 : Math.sin(q * 9 + i) * .05), cy - rad * .05 + q * .75, .4); n.material.opacity = still ? 1 : Math.sin(q * Math.PI); n.scale.setScalar(.12 + q * .07); n.material.rotation = still ? 0 : Math.sin(t * 3 + i) * .25; });
     // surprised: a "!" pops above the head
+    // confused: a "?" bobs by the head; worried: a little sweat drop
+    fxQ.visible = m === "confused"; if (fxQ.visible) { fxQ.position.set(cx + rad * .7, cy + rad * 1.05 + (still ? 0 : Math.sin(t * 2.4) * .04), .45); fxQ.scale.setScalar(.22); }
+    fxDrop.visible = m === "worried"; if (fxDrop.visible) { const q = still ? .3 : (t * .5) % 1; fxDrop.position.set(cx + rad * .72, cy + rad * .55 - q * .12, .5); fxDrop.scale.setScalar(.12); fxDrop.material.opacity = still ? 1 : 1 - Math.max(0, q - .7) / .3; }
     fxBang.visible = m === "surprised"; if (fxBang.visible) { const q = still ? 1 : easeBack(Math.min(1, ms / .35)); fxBang.position.set(cx + rad * .55, cy + rad * 1.1, .45); fxBang.scale.setScalar(Math.max(.001, q * .26)); }
   }
   const chibi = state.kind === "chibi", bedtime = chibi && state.activity === "sleepy";
@@ -1193,7 +1316,11 @@ const api = {
   /** A gesture from the reply (a closed list: nod, wave, clap, shrug, think). */
   gesture(name) { if (!isGesture(name) || still || S.reduced()) return; move = { kind: name, t0: performance.now() / 1000 }; poke(); },
   /** A held pose for a picture (the scene composer): one of the gestures at its peak, or null for none. */
-  pose(name) { move = isGesture(name) ? { kind: name, t0: 0, hold: name === "nod" ? .12 : name === "shrug" ? .25 : .5 } : null; poke(); },
+  pose(name) { move = isGesture(name) ? { kind: name, t0: 0, hold: name === "nod" ? .12 : name === "shrug" ? .25 : name === "spin" ? 0 : name === "dance" ? .58 : .5 } : null; poke(); },
+  /** An idle animation, now (the maker's preview): stretch, look around, tap foot, yawn, hum, read, fidget. */
+  idle(name) { if (!IDLE_IDS.has(name) || still || S.reduced()) return; move = { kind: name, t0: performance.now() / 1000 }; poke(); },
+  /** A gesture or idle at a point in it (0–1), held still: for frame strips and pictures. */
+  frameAt(name, p) { if (!MOVE_SECS[name]) return; move = { kind: name, t0: 0, hold: Math.max(0, Math.min(1, p)) }; S.loopOnce(); },
   /** Talking: a number (how open, 0–1) or { open, shape } with a viseme (A, E, I, O, U, MBP, FV, rest). */
   setMouth(m) {
     const o = typeof m === "object" && m ? m : { open: m };
@@ -1263,7 +1390,7 @@ return {
     let lid = 1; if (blinkT > 0) { const k = (now - blinkT) / 160; lid = k < 1 ? Math.abs(1 - 2 * k) * .9 + .1 : 1; if (k >= 1) blinkT = -1; }
     // mood → face
     const m = state.mood;
-    const closedUp = m === "happy", closedDown = m === "sleepy" || m === "proud";
+    const closedUp = m === "happy" || m === "cosy" || m === "silly", closedDown = m === "sleepy" || m === "proud";
     eyes.visible = !(closedUp || closedDown || m === "loving"); eR.visible = m !== "cheeky"; heartEyes.visible = m === "loving";
     happyEyes.visible = closedUp || m === "cheeky"; happyEyes.children[0].visible = m !== "cheeky"; sleepyEyes.visible = closedDown;
     if (m === "loving") heartEyes.children.forEach((h, i) => h.scale.setScalar(still ? 1 : 1 + Math.max(0, Math.sin(t * 6 + i * .3)) * .12)); // heartbeat
@@ -1275,7 +1402,7 @@ return {
     for (const c of blobCheeks) { const b = m === "shy" || m === "loving" ? 1.45 : m === "excited" ? 1.15 : 1; c.scale.set(1.25 * b, .8 * b, 1); }
     if (m === "thinking") { eL.position.y = eR.position.y = .05; for (const e of [eL, eR]) e.children.forEach(c => c.position.x = c.userData.ox + .045); }
     smile.visible = open.visible = flat.visible = smirk.visible = tongueOut.visible = false; smile.rotation.z = Math.PI; smile.position.y = 0; flat.scale.set(1, 1, 1);
-    const moodMouth = { happy: "smile", excited: "grin", thinking: "smirk", sleepy: "O-small", surprised: "O", shy: "wavy", sad: "frown", proud: "smirk", loving: "smile", cheeky: "tongue" }[m] || "smile-small";
+    const moodMouth = { happy: "smile", excited: "grin", thinking: "smirk", sleepy: "O-small", surprised: "O", shy: "wavy", sad: "frown", proud: "smirk", loving: "smile", cheeky: "tongue", confused: "wavy", determined: "smile-small", cosy: "smile", curious: "O-small", silly: "tongue", focused: "M", worried: "wavy" }[m] || "smile-small";
     // while talking, the voice picks the shape: a closed "M", then "E", "O" and a wide "A" as it gets louder
     // while talking, the voice picks the shape (a viseme: audio.ts and visemes.ts); loudness alone if there's none
     const mouth = talkOpen <= 0 ? moodMouth : talkShape && talkShape !== "rest" ? talkShape : talkOpen < .3 ? "MBP" : talkOpen < .55 ? "E" : talkOpen < .8 ? "O" : "A";
@@ -1314,9 +1441,26 @@ return {
       if (pB >= 0) pip.position.y += env(pB) * .1;
       pip.rotation.z += env(pT) * .14 + env(pK) * .1 + (pW >= 0 ? Math.sin(t * 12) * .08 * env(pW) : 0) + (pS >= 0 ? Math.sin(pS * Math.PI * 2) * .1 : 0);
       if (pC >= 0) pip.position.y += Math.abs(Math.sin(t * 11)) * .05 * env(pC);
+      const pD = pAt("dance"), pCh = pAt("cheer"), pSp = pAt("spin"), pBw = pAt("bow"), pFp = pAt("facepalm"), pPk = pAt("peek"), pTu = pAt("thumbsup"), pSa = pAt("salute"), iL = pAt("lookaround"), iS = pAt("stretch"), iH = pAt("hum");
+      if (pD >= 0) { pip.rotation.z += Math.sin(pD * Math.PI * 6) * .15 * env(pD); pip.position.y += Math.abs(Math.sin(pD * Math.PI * 6)) * .08; }
+      if (pCh >= 0) pip.position.y += env(pCh) * .2;
+      if (pSp >= 0) pip.rotation.y += Math.PI * 2 * smooth(pSp);
+      if (pBw >= 0 || pFp >= 0) pip.rotation.x += env(Math.max(pBw, pFp)) * .3;
+      if (pPk >= 0) pip.rotation.z += env(pPk) * .2;
+      if (pTu >= 0 || pSa >= 0) pip.position.y += env(Math.max(pTu, pSa)) * .06;
+      if (iL >= 0) pip.rotation.y += Math.sin(iL * Math.PI * 2) * .4;
+      if (iS >= 0) pip.scale.y *= 1 + env(iS) * .1;
+      if (iH >= 0) pip.rotation.z += Math.sin(iH * Math.PI * 4) * .06;
+      if (m === "silly") pip.rotation.z += Math.sin(t * 4) * .1;
+      if (m === "curious" || m === "confused") pip.rotation.z += .12;
+      if (m === "worried") pip.position.y += Math.sin(t * 9) * .006;
     } else if (state.kind !== "chibi") pip.rotation.z = 0;
     moodFx(t, still, m, ms);
-    return blinkT > 0 || talkOpen > 0 || (move !== null && move.hold == null) || yawV !== 0;
+    if (!move && !still && talkOpen <= 0 && state.idles?.length && now > nextIdle && !S.quiet()) {
+      move = { kind: state.idles[Math.floor(Math.random() * state.idles.length)], t0: t, idle: true };
+      nextIdle = now + 7000 + Math.random() * 6000;
+    }
+    return blinkT > 0 || talkOpen > 0 || (move !== null && move.hold == null && !move.idle) || yawV !== 0;
   },
 };
 }
