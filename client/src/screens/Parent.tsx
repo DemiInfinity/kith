@@ -5,6 +5,7 @@ import { CompanionPic } from "../components/CompanionPic";
 import { clock, dayLabel, Markdown, Toggle, when } from "../components/bits";
 import { disablePush, enablePush, pushStatus } from "../lib/push";
 import { ParentSkills } from "./ParentSkills";
+import { ParentPhotos } from "./ParentPhotos";
 import { usePoll } from "../lib/poll";
 import { isMacApp } from "../lib/native";
 import { parentStatusWords } from "../lib/worry";
@@ -311,7 +312,7 @@ interface Overview {
   budgets: Budgets;
   spend: { week: { kind: string; bucket: string; usd: number; calls: number }[]; month: { kind: string; bucket: string; usd: number; calls: number }[] };
   settings: Settings;
-  status: { apiReady: boolean; reporters: string[]; push: boolean; childPushDevices: number; parentPushDevices?: number; parentMacApp?: boolean; models: { full: string; low: string; safety: string }; imageSafety?: { configured: boolean; name: string; reason: string } };
+  status: { apiReady: boolean; reporters: string[]; push: boolean; childPushDevices: number; parentPushDevices?: number; parentMacApp?: boolean; models: { full: string; low: string; safety: string }; imageSafety?: { configured: boolean; name: string; reason: string; approval?: boolean } };
   childName: string;
   companion: Profile;
 }
@@ -913,10 +914,11 @@ export function Parent({ me }: { me: Me }) {
       return [mac || web > 0, "Notifications to you", yours ? `${yours}${o.status.push ? ` · ${o.status.childPushDevices} of ${cname}’s` : ""}`
         : !o.status.push ? "Open Kith Parent on your Mac, or set VAPID keys for phones" : "Settings › Notifications to you › Let notifications reach this device"] as [boolean, string, string];
     })(),
-    // Read-only: set up on the home server (KITH_IMAGE_SAFETY_*), never from here. Documents work either way.
+    // The checker is set up on the home server (KITH_IMAGE_SAFETY_*), never from here; your OK is
+    // switched in the Photos card. Documents work either way.
     [!!o.status.imageSafety?.configured, "Photos in chat", o.status.imageSafety?.configured
-      ? `On: each photo is checked by ${o.status.imageSafety.name} first`
-      : `Off (not set up). ${cname} can share documents; photos stay off until a child-safety image check is set up on the server (see docs/safety.md).`],
+      ? `On: ${o.status.imageSafety.name}, then Claude’s check${o.status.apiReady ? "" : " (needs the API key)"}${o.status.imageSafety.approval ? ", then your OK" : ""}`
+      : `Off (not set up). ${cname} can share documents; photos stay off until the photo checker is set up on the server (see docs/setup.md).`],
   ] : [];
   const monthPct = o ? Math.min(100, (o.energy.usd.month / Math.max(0.01, o.budgets.hardStopUsd)) * 100) : 0;
   const projPct = o ? Math.min(100, (o.projection / Math.max(0.01, o.budgets.hardStopUsd)) * 100) : 0;
@@ -1005,6 +1007,7 @@ export function Parent({ me }: { me: Me }) {
                 </div>
               </div>
               <TestChat name={comp.name} ready={o.status.apiReady} onNeedKey={() => { setTab("settings"); setTimeout(() => document.getElementById("set-claude")?.scrollIntoView({ behavior: "smooth" }), 80); }} />
+              <ParentPhotos child={cname} companion={comp.name} />
               <ParentLanguages child={cname} companion={comp.name} />
               {disk && (
                 <div className="card pstorage">
