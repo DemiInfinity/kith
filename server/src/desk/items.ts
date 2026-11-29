@@ -125,7 +125,6 @@ const need = (ok: boolean, what: string) => {
 const LETTERS = /^[A-Z]+$/;
 
 function normalise(kind: StructuredKind, d: Record<string, unknown>, rand: () => number): Made["data"] {
-  // biome-ignore lint/suspicious/noExplicitAny: the shapes were checked by zod just above.
   const x = d as any;
   switch (kind) {
     case "quiz":
@@ -252,7 +251,6 @@ export function itemTexts(data: unknown): string[] {
 
 /** Rows and slides for the Google copy (a Sheet for cards, quizzes and timelines; Slides for decks). */
 export function rowsOf(d: Made["data"]): string[][] {
-  // biome-ignore lint/suspicious/noExplicitAny: read-only views of the checked shapes.
   const x = d as any;
   if (d.type === "flashcards") return x.cards.map((c: { front: string; back: string }) => [c.front, c.back]);
   if (d.type === "quiz") return x.questions.map((q: { q: string; choices: string[]; answer: number }) => [q.q, q.choices[q.answer]]);

@@ -33,7 +33,7 @@ class MarkerSafety implements SafetyChecker {
 
 const PIC = '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#D9A3E0"/></svg>';
 /** A good answer per kind, as Pip would fill the schema in. */
-export const SAMPLES: Record<StructuredKind, unknown> = {
+const SAMPLES: Record<StructuredKind, unknown> = {
   quiz: { intro: "Ten on the Victorians", questions: [{ q: "Who was queen?", choices: ["Victoria", "Anne"], answer: 0, explain: "Victoria reigned 1837–1901." }] },
   flashcards: { cards: [{ front: "Nucleus", back: "Holds the DNA" }, { front: "Ribosome", back: "Makes proteins" }] },
   timer: { phases: [{ label: "Focus", minutes: 25, kind: "focus" }, { label: "Break", minutes: 5, kind: "break" }], rounds: 4, tip: "You've got this." },

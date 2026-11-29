@@ -116,6 +116,14 @@ export function Desktop({ me, canEdit }: { me: Me; canEdit: boolean }) {
 
   const open = (app: AppId, item?: string, title?: string) => { dispatch({ type: "open", app, item, title, bounds }); setStart(false); poke(); };
   const openItem = (it: DeskItem) => open("item", it.id, it.title);
+  // /desk?item=… (the desktop app's "This one opens in Kith on the web") opens that item.
+  useEffect(() => {
+    let id: string | null = null;
+    try { id = sessionStorage.getItem("kith-desk-item"); sessionStorage.removeItem("kith-desk-item"); } catch { /* fine */ }
+    if (id) dispatch({ type: "open", app: "item", item: id, bounds });
+    // Once, when the desk first opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ── When the companion starts browsing, its browser comes up for everyone watching ─────────
   const wasBusy = useRef(false);

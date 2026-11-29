@@ -1,0 +1,41 @@
+/* Structured desk items (DeskItemView): the desk's house style, the same as the HTML items had
+   and as desktop/app/ui/screens/desk-item.slint draws it. */
+.di { flex: 1; min-height: 0; overflow-y: auto; background: #1c1219; color: #fbeaf6; font-family: var(--sans); outline: none; }
+.di-in { display: flex; flex-direction: column; gap: 12px; max-width: 640px; margin: 0 auto; padding: 20px 18px 28px; }
+.di p { margin: 0; line-height: 1.45; }
+.di-title { font: 600 1.25rem/1.3 var(--serif); }
+.di-big { font: 600 2.25rem/1.15 var(--serif); text-align: center; }
+.di-text { font-size: 0.9375rem; }
+.di-muted { font-size: 0.8125rem; color: #c9a9d1; }
+.di-good { font-weight: 800; color: #7fd8a4; }
+.di-bad { font-weight: 800; color: #f59646; }
+.di-mono { font: 700 1.75rem/1.2 Menlo, ui-monospace, monospace; letter-spacing: 0.08em; text-align: center; white-space: pre-wrap; }
+.di-md { font-size: 0.9375rem; line-height: 1.5; }
+.di-svg { display: block; width: 100%; max-height: 320px; object-fit: contain; border-radius: 14px; background: #2a1c27; border: 1px solid #4a3046; }
+.di-progress { display: block; height: 8px; border-radius: 4px; background: #2a1c27; overflow: hidden; }
+.di-progress > span { display: block; height: 100%; background: #d9a3e0; border-radius: 4px; }
+.di-swatch { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 14px; background: #2a1c27; border: 1px solid #4a3046; }
+.di-swatch > span:last-child { display: flex; flex-direction: column; gap: 2px; }
+.di-swatch small { color: #c9a9d1; font-size: 0.8125rem; }
+.di-chip { width: 56px; height: 56px; border-radius: 12px; flex: none; border: 1px solid #4a3046; }
+.di-bubble { align-self: flex-start; display: flex; flex-direction: column; gap: 2px; max-width: 85%; padding: 10px 14px; border-radius: 18px 18px 18px 4px; background: #fbeaf6; color: #2a1d3a; font-size: 0.9375rem; }
+.di-bubble small { font-weight: 800; font-size: 0.75rem; color: #8a5a8f; }
+.di-event { display: flex; flex-direction: column; gap: 2px; padding: 0 0 0 14px; border-left: 3px solid #d9a3e0; }
+.di-event small { font-weight: 800; font-size: 0.8125rem; color: #f59646; }
+.di-event span { font-size: 0.875rem; color: #f2d9f0; }
+.di-btns { display: flex; gap: 8px; }
+.di-btns.row { flex-wrap: wrap; justify-content: center; }
+.di-btns.column { flex-direction: column; }
+.di-btns.grid { display: grid; gap: 6px; }
+.di-btn { min-height: 44px; padding: 8px 16px; border-radius: 14px; border: 1px solid #4a3046; background: #2a1c27; color: #fbeaf6; font: 700 0.9375rem var(--sans); cursor: pointer; text-align: center; }
+.di-btn:hover:not(:disabled) { background: #3a2636; }
+.di-btn:focus-visible { outline: 2px solid #d9a3e0; outline-offset: 2px; }
+.di-btn.primary { background: #d9a3e0; border-color: #d9a3e0; color: #2a1d3a; }
+.di-btn.choice { text-align: left; }
+.di-btn.tile { min-height: 44px; padding: 4px; font-size: 0.875rem; }
+.di-btn.card { min-height: 180px; font: 600 1.25rem/1.35 var(--serif); padding: 20px; }
+.di-btn.on { border-color: #d9a3e0; background: #3a2636; }
+.di-btn.right { border-color: #7fd8a4; background: #1f3a2a; color: #d8f6e4; }
+.di-btn.wrong { border-color: #f59646; background: #3d2616; color: #ffe2c8; }
+.di-btn.done { border-color: #7fd8a4; background: #1f3a2a; color: #d8f6e4; }
+.di-btn:disabled { opacity: 0.55; cursor: default; }
