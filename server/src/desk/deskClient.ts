@@ -62,14 +62,24 @@ export class DeskClient {
   clearBrowser() { return this.req<{ ok: boolean }>("POST", "/browser/clear", {}, 30_000); }
   release() { return this.req<{ ok: boolean }>("POST", "/browser/release", {}); }
   live() { return this.req<LiveView>("GET", "/browser/live"); }
+  /** The active tab's text (pages a person opened), for the page check. */
+  pageText() { return this.req<{ url: string; title: string; text: string }>("GET", "/browser/text"); }
   status() { return this.req<{ activity: string; progress: number; updatedAt: number }>("GET", "/status"); }
   setStatus(activity: string, progress: number) { return this.req("PUT", "/status", { activity, progress }).catch(() => undefined); }
 }
 
 /** What the desk browser checks itself (the egress proxy also applies the big public list). */
-export interface DeskRules { mode: "blocklist" | "safelist"; sites: string[]; assetHosts: string[]; blocked: string[]; words: string[] }
+export interface DeskRules {
+  mode: "blocklist" | "safelist"; sites: string[]; assetHosts: string[]; blocked: string[]; words: string[];
+  /** Sites the parent allowed (asks): they beat `blocked` and `words`, never `hardBlocked` or `hardWords`. */
+  allow?: string[];
+  /** Support services: always reachable. */
+  support?: string[];
+  /** Primary priority domains and words: never allowed, in either mode. */
+  hardBlocked?: string[]; hardWords?: string[];
+}
 
 export interface DeskAction {
-  type: "go" | "click" | "scroll" | "back" | "forward" | "reload" | "move" | "home" | "newtab" | "tab" | "closetab" | "type" | "key";
+  type: "go" | "click" | "scroll" | "back" | "forward" | "reload" | "move" | "home" | "newtab" | "tab" | "closetab" | "type" | "key" | "withhold";
   url?: string; x?: number; y?: number; dy?: number; index?: number; text?: string; key?: string;
 }

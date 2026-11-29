@@ -7,7 +7,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { DeskStore, type Format } from "./store.js";
 import { usage, tidy } from "./disk.js";
-import { act, browse, clearStorage, closeBrowser, sleep, liveView, release, takeOver, takenOver } from "./browser.js";
+import { act, browse, clearStorage, closeBrowser, sleep, liveView, pageText, release, takeOver, takenOver } from "./browser.js";
 import { handleLive } from "./live.js";
 
 const PORT = Number(process.env.DESK_PORT ?? 8790);
@@ -50,7 +50,8 @@ function authorised(req: http.IncomingMessage) {
 function readRules(b: Record<string, unknown>): BrowseRules {
   const r = (b.rules ?? b) as Record<string, unknown>;
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 5000) : []);
-  return { mode: r.mode === "blocklist" ? "blocklist" : "safelist", sites: list(r.sites), assetHosts: list(r.assetHosts), blocked: list(r.blocked), words: list(r.words) };
+  return { mode: r.mode === "blocklist" ? "blocklist" : "safelist", sites: list(r.sites), assetHosts: list(r.assetHosts), blocked: list(r.blocked), words: list(r.words),
+    allow: list(r.allow), support: list(r.support), hardBlocked: list(r.hardBlocked), hardWords: list(r.hardWords) };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -87,6 +88,8 @@ const server = http.createServer(async (req, res) => {
     // The live stream and fast input (live.ts).
     if (await handleLive(req, res, parts, url, send, readJson)) return;
     if (parts[0] === "browser" && parts[1] === "live" && req.method === "GET") return send(res, 200, { ...liveView(), takenOverBy: takenOver() });
+    // The active tab's text, for the server's page check of pages a person opened.
+    if (parts[0] === "browser" && parts[1] === "text" && req.method === "GET") return send(res, 200, await pageText());
     if (parts[0] === "browser" && req.method === "POST") {
       const b = await readJson(req);
       try {

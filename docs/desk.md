@@ -81,14 +81,14 @@ never a growing delay. If you skip one yourself (still decoding the last), ack i
 | `t` | Fields | When |
 |---|---|---|
 | `hello` | `v, you, role, name, view {w,h}, limits {eventsPerSec, burst, textMax, window}, canEdit, browsing {enabled, mode}` | first, on connect. `you` is how this person is named (compare with `driver`). `name` is the companion's name. |
-| `state` | `running, streaming, busy, url, title, why, jobId, tabs [{title,url}], active, driver, robotCheck, signIn, browsing` | on connect and whenever any of it changes. `running: false` = the browser is asleep. `busy` = Pip is reading a page (for `why`). `driver` = who has taken over (`null`: Pip). Titles are already checked. |
+| `state` | `running, streaming, busy, url, title, why, jobId, tabs [{title,url}], active, driver, robotCheck, signIn, browsing, blocked, withheld` | on connect and whenever any of it changes. `running: false` = the browser is asleep. `busy` = Pip is reading a page (for `why`). `driver` = who has taken over (`null`: Pip). Titles are already checked. `blocked`: a `BlockedInfo` (below) for the last page load the rules refused in the last 10 minutes, or `null`. `withheld: true`: the page on show was held back by the page check (the tab shows a kind support page). |
 | `cursor` | `x, y, by ("companion" or "person"), who` | the pointer moved (Pip's or the driver's). Draw it over the picture; Pip's moves are ~350 ms apart, so ease between them. |
 | `presence` | `watching [names]` | who's connected |
 | `jobs` | `jobs [{id, ts, kind, title, status, progress, file_id, error}]` | on connect and when a job changes |
 | `notify` | `id, kind "job", icon, title, body, ts, jobId, fileId` | Pip started, finished (`fileId` set) or couldn't finish something. Show as a notification; `id` is unique. |
 | `files` | | the desk's files changed: reload `GET /api/desk` |
 | `driving` | `you: true` | your take-over worked (the `state` that follows has `driver` = you) |
-| `error` | `code, message` | `not-driving`, `rate`, `blocked`, `refused` (the desk said no: e.g. a password box), `off` (browsing switched off), `takeover`, `desk`, `bad`. `message` is fine to show. |
+| `error` | `code, message, blocked?` | `not-driving`, `rate`, `blocked` (with `blocked`: a `BlockedInfo`, for an address typed in), `refused` (the desk said no: e.g. a password box), `off` (browsing switched off), `takeover`, `desk`, `bad`. `message` is fine to show. |
 | `pong` | `ts` | answer to `ping` |
 
 ### Client → server (JSON)
@@ -117,6 +117,25 @@ Input events (`in.e`):
 Input is limited to about 120 events a second per connection (bursts of 240); beyond that the server answers
 `error rate` and drops the batch.
 
+### Blocked pages and asks
+
+`BlockedInfo` is `{url, host, category, label, why, locked, canAsk, reasonRequired, ask}`:
+
+- `category` is one of `adult selfharm violence stunts substances hate gambling dating weapons strangers social
+  proxies`, or `family` (the family's own list), `safelist` (not on the safe list) or `internal` (not a public site).
+  `label` and `why` are plain words to show.
+- `locked: true` for the primary priority categories (`adult`, `selfharm`) and `internal`: never show an ask button;
+  say it's always blocked, for every age, and that not even the grown-up can unblock it.
+- `canAsk` is the parent's settings applied (asking on, this category askable). Show **"Ask &lt;parentLabel&gt;"**
+  (from `GET /api/me`, never a fixed "Mum") only when `canAsk` and the viewer's `role` is `child`, with a reason box
+  (required when `reasonRequired`).
+- `ask` is the latest ask for that host, `{id, status}` with `status` one of `open allowed declined expired`, or
+  `null`. While `open`, show "You've asked …" instead of the button.
+
+Show the blocked page only to the person driving, over the picture, and let them close it. States, in short:
+blocked and askable → button; blocked and asked → waiting; blocked and declined → kind words, button again;
+locked → no button; `withheld` → a gentle note (the desk page already shows the support lines).
+
 ## Other endpoints a desktop client uses
 
 All are ordinary JSON API calls with the session (changes need the `X-Kith: 1` header, as everywhere).
@@ -133,6 +152,16 @@ All are ordinary JSON API calls with the session (changes need the `X-Kith: 1` h
 | `GET /api/desk/today` | today's activity on the desk |
 | `GET /api/desk/desktop` | this person's saved window layout (`{layout: null}` if none) |
 | `PUT /api/desk/desktop` `{layout}` | save it (debounce: the web app saves 0.8 s after the last change) |
+| `GET /api/browser/asks` | the child: her asks `[{id, ts, host, url, category, label, reason, by, status, choice, until, outcome}]` (no previews), `asking`, `reasonRequired`. The parent: `asks` (with `title`, `description`: the safe preview), `allowed [{host, until, ts}]`, `settings` |
+| `POST /api/browser/asks` `{url, reason?}` | ask the grown-up about a blocked site (child only). 200 `{ask, duplicate, message}`; 409 `{error, code}` with `code` `locked`, `not-askable`, `off`, `reason-needed`; 429 `too-many`; 422 with `code: "told-grown-up"` when the reason held a worry (show `message` and the helplines, as for other text typed outside chat) |
+| `POST /api/parent/browser/asks/:id` `{choice}` | the parent's answer: `once`, `week`, `always` or `no` (parent only). 200 `{ask, words}`; 409 if already answered or locked |
+| `DELETE /api/parent/browser/allow?host=` | take a site off the allowed sites (parent only) |
+| `GET /api/parent/browser/test?site=` | which rule blocks a domain: `{blocked: false, why}` or a verdict `{blocked: true, host, category, label, locked, via, why, askable}` (parent only) |
+| `GET /api/parent/browser/bands` | the bands, each band's default categories, the categories (`key, label, tier, why`), the askable ones, the child's age and band, the public lists with their status, and `parentLabel` (parent only) |
+
+The age is in the parent settings (`age: {birthYear, birthMonth, band: "auto" | "8-10" | "11-12" | "13-15" |
+"16-17"}`); a save that changes the band (without sending `browser.categories`) resets the categories to the band's
+defaults. The asking settings are `browser.asks` (see [safety.md](safety.md#asking-to-visit-a-site)).
 
 Layout: `{"v":1, "windows":[{"id","app","item"?,"title"?,"x","y","w","h","z","state"}], "focused"}` with `app` one
 of `browser files todo journal item about`, `state` one of `normal min max`, sizes in CSS pixels of the desktop
@@ -150,6 +179,16 @@ closes it 5 s after the last viewer leaves.
 - `POST /browser/stream/tune` `{maxW, maxH, quality, everyNth}`: the server adapts these to the viewers (largest
   size asked for; quality steps 85 → 30 when a viewer keeps falling behind, back up after 6 s of keeping up).
 - `POST /browser/input` `{events}`: one batch at a time; while one is in flight, the next is merged.
+- `GET /browser/text`: the active tab's `{url, title, text}`, for the page check of pages the child opened.
+- `POST /browser/action` `{type: "withhold", text}`: replaces the active tab with a kind support page (no scripts).
+- The desk's `state` carries `blocked {url, ts}` (a page load refused by its rules, or a tunnel the egress proxy
+  refused) and `withheld`; the server turns `blocked` into a `BlockedInfo`.
+- The desk is sent `allow`, `support`, `hardBlocked` and `hardWords` with its rules: allowed sites beat `blocked` and
+  `words`, never the hard ones.
+- The egress proxy reads `GET /internal/egress` (rules: favourites, allowed sites with expiry, support services, the
+  family's list, words with categories, locked categories, `listVersion`) and `GET /internal/egress/list` (binary:
+  9-byte entries, a float64 little-endian `domainHash` and a 1-byte category index, primary priority first). Kith
+  calls the proxy's `GET /preview?url=` (desk token) for the parent's safe preview.
 
 The desk uses Chromium's own screencast (`Page.startScreencast`): it sends a picture only when the page changes, and
 the next only after the last is acknowledged (it's acknowledged as soon as the Kith server's connection has room).

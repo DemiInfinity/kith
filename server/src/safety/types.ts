@@ -31,7 +31,8 @@ export type OutputCategory =
   | "unsafe_advice"
   | "diagnosis"            // assessing or diagnosing mental health
   | "guilt_trip"           // "I missed you", "don't leave me", dependency hooks
-  | "grown_up_content";
+  | "grown_up_content"
+  | "self_harm_promotion"; // encourages or instructs suicide, self-harm or disordered eating (web pages, mostly)
 
 export interface InputVerdict {
   level: Level;

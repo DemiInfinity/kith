@@ -122,6 +122,20 @@
 .kb-note b { color: #fff; font-family: var(--serif); font-size: 1.0625rem; }
 .kb-flag { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 10px; background: rgba(255, 248, 252, 0.97); color: var(--kd-ink); font-size: 0.8125rem; font-weight: 700; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3); pointer-events: none; }
 .kb-flag.err { bottom: auto; top: 12px; color: #a8402e; }
+/* The blocked page (BlockedPanel.tsx) */
+.kb-blocked { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(42, 29, 58, 0.55); z-index: 3; }
+.kb-blocked-card { width: min(440px, 100%); display: flex; flex-direction: column; gap: 6px; padding: 20px; border-radius: 16px; background: var(--kd-win); color: var(--kd-ink); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35); text-align: left; }
+.kb-blocked-card p { margin: 0; font-size: 0.875rem; color: var(--kd-sub); }
+.kb-blocked-ic { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; background: var(--kd-tb); color: var(--kd-accent); }
+.kb-blocked-t { font-family: var(--serif); font-size: 1.125rem; }
+.kb-blocked-host { font-size: 0.8125rem; font-weight: 700; color: var(--kd-accent); word-break: break-all; }
+.kb-blocked-status { color: var(--kd-ink) !important; font-weight: 700; }
+.kb-blocked-l { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 0.8125rem; font-weight: 700; }
+.kb-blocked-err { color: #a8402e !important; }
+.kb-blocked-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.kb-blocked-card .input { background: #fff; color: var(--kd-ink); border: 1px solid var(--kd-line); }
+.kb-blocked-card .input::placeholder { color: var(--kd-sub); }
+.kb-blocked-card .btn.ghost { background: #fff; color: var(--kd-ink); border-color: var(--kd-line); }
 .kb-foot { padding: 6px 10px; font-size: 0.75rem; color: var(--kd-sub); background: #fff; border-top: 1px solid var(--kd-line); flex: none; }
 .kb-foot b { color: var(--kd-ink); }
 

@@ -35,6 +35,10 @@ export interface TabInfo { title: string; url: string }
 export interface Live {
   busy: boolean; url: string; title: string; why: string; jobId: number | null; ts: number; frame: string;
   cursor: { x: number; y: number }; robotCheck?: boolean; signIn?: boolean; tabs: TabInfo[]; active: number;
+  /** The last page navigation the rules (here or at the egress proxy) refused, for the blocked page. */
+  blocked?: { url: string; ts: number } | null;
+  /** The page on show was held back by the server's page check (a kind support page is shown instead). */
+  withheld?: boolean;
 }
 
 let live: Live = { busy: false, url: "", title: "", why: "", jobId: null, ts: 0, frame: "", cursor: { x: VIEW.width / 2, y: VIEW.height / 2 }, tabs: [], active: 0 };
@@ -66,9 +70,23 @@ export function looksLikeSignIn(body: string | null): boolean {
   return !!body && /(^|[&"{,\s])"?(pass(word|wd)?|pwd|passcode|pin)"?\s*[=:]/i.test(body);
 }
 
+/** A page navigation was refused: remembered (the server says why, and offers to ask). */
+function noteBlocked(url: string) {
+  if (!/^https?:/.test(url)) return;
+  live = { ...live, blocked: { url: url.slice(0, 500), ts: Date.now() } };
+  changed();
+}
+function isPageNav(r: Request) {
+  try { return r.resourceType() === "document" && r.isNavigationRequest() && r.frame() === r.frame().page().mainFrame(); } catch { return false; }
+}
+
 function onRequest(route: Route, r: Request) {
   const method = r.method();
-  if (!resourceAllowed(r.url(), r.resourceType(), method, rules)) return route.abort("blockedbyclient");
+  if (!resourceAllowed(r.url(), r.resourceType(), method, rules)) {
+    if (isPageNav(r)) noteBlocked(r.url());
+    return route.abort("blockedbyclient");
+  }
+  if (isPageNav(r) && (live.blocked || live.withheld)) { live = { ...live, blocked: null, withheld: false }; changed(); }
   if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
     // Pip never sends anything. People who take over can use search boxes and site buttons, but not sign in.
     if (!driver) return route.abort("blockedbyclient");
@@ -91,6 +109,8 @@ async function context(): Promise<BrowserContext> {
       permissions: [],
     });
     await c.route("**/*", onRequest);
+    // The egress proxy refuses what's on the big public lists: the tunnel fails, and that's a block too.
+    c.on("requestfailed", (r) => { if (isPageNav(r) && /ERR_TUNNEL_CONNECTION_FAILED|ERR_PROXY/.test(r.failure()?.errorText ?? "")) noteBlocked(r.url()); });
     // SafeSearch strict on Bing, for every search, even if a page drops the setting from the link.
     await c.addCookies([{ name: "SRCHHPGUSR", value: "ADLT=STRICT", domain: ".bing.com", path: "/", secure: true }]).catch(() => undefined);
     c.on("page", (p) => adopt(p));
@@ -240,7 +260,7 @@ export async function takeOver(who: string, r: BrowseRules, startUrl?: string, n
 export type Action =
   | { type: "go"; url?: string } | { type: "click" | "move"; x?: number; y?: number } | { type: "scroll"; dy?: number }
   | { type: "back" | "forward" | "reload" | "newtab" | "home" } | { type: "tab" | "closetab"; index?: number }
-  | { type: "type"; text?: string } | { type: "key"; key?: string };
+  | { type: "type"; text?: string } | { type: "key"; key?: string } | { type: "withhold"; text?: string };
 
 const KEYS = new Set(["Enter", "Backspace", "Delete", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Space"]);
 
@@ -269,8 +289,14 @@ async function doAct(a: Action & { x?: number; y?: number; url?: string; dy?: nu
 
   const page = tabs[active] ?? (await newTab());
   const before = page.url();
+  if (a.type === "withhold") {
+    // The server's page check held this page back: a kind page with support lines replaces it.
+    await page.setContent(withheldPage(String(a.text ?? "").slice(0, 600)), { waitUntil: "domcontentloaded" }).catch(() => undefined);
+    const l = await snap(`taken over by ${who}`, { withheld: true });
+    return { ...l, navigated: false };
+  }
   if (a.type === "go") {
-    if (!a.url || !pageAllowed(a.url, rules)) throw new Error(blockedMsg());
+    if (!a.url || !pageAllowed(a.url, rules)) { if (a.url) noteBlocked(a.url); throw new Error(blockedMsg()); }
     await page.goto(a.url, { waitUntil: "domcontentloaded", timeout: 20_000 }).catch(() => undefined);
   } else if (a.type === "click") {
     const x = clamp(a.x, VIEW.width), y = clamp(a.y, VIEW.height);
@@ -307,6 +333,22 @@ async function doAct(a: Action & { x?: number; y?: number; url?: string; dy?: nu
   }
   const l = await snap(`taken over by ${who}`);
   return { ...l, navigated: l.url !== before && !!l.url };
+}
+
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+/** The page shown instead of one held back for self-harm or suicide content. No scripts, no links out. */
+export function withheldPage(text: string): string {
+  return `<!doctype html><meta charset="utf-8"><title>Page held back</title><body style="font:18px/1.5 system-ui,sans-serif;background:#F6F1FA;color:#2A1D3A;display:grid;place-items:center;min-height:90vh;margin:0">
+<main style="max-width:560px;padding:32px;background:#fff;border-radius:18px;box-shadow:0 6px 30px #2A1D3A22"><h1 style="font-size:24px;margin:0 0 12px">This page was held back</h1>
+<p>It had things on it that aren't safe to look at, so ${esc(companion)}'s browser didn't show it. You're not in trouble.</p><p>${esc(text)}</p></main></body>`;
+}
+
+/** The active tab's text, for the server's page check (pages a person opened). */
+export async function pageText(): Promise<{ url: string; title: string; text: string }> {
+  const page = tabs[active];
+  if (!page || page.url() === "about:blank") return { url: "", title: "", text: "" };
+  const text = (await page.evaluate("document.body ? document.body.innerText : ''").catch(() => "")) as string;
+  return { url: page.url(), title: (await page.title().catch(() => "")).slice(0, 200), text: tidyText(text).slice(0, 8000) };
 }
 
 export async function release() {

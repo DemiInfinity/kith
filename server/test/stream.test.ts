@@ -48,6 +48,8 @@ function setup(opts: { jobs?: { id: number; status: string; title: string; error
     browser: {
       safeTitle: async (t: string, url: string) => (/rude/i.test(t) ? new URL(url).hostname : t),
       allowed: () => opts.allowed ?? true,
+      verdict: (url: string) => (opts.allowed ?? true) ? { blocked: false, host: new URL(url).hostname }
+        : { blocked: true, host: new URL(url).hostname, category: "gambling", label: "Gambling and betting", locked: false, via: "list", why: "Priority content.", askable: true },
       deskRules: () => ({ mode: "blocklist", sites: [], assetHosts: [], blocked: [], words: [] }),
     },
     jobs: () => jobs,
@@ -191,7 +193,7 @@ describe("the live desktop hub", () => {
     await tick();
     ja.message(JSON.stringify({ t: "nav", a: "go", url: "https://blocked.example/" }));
     await tick();
-    expect(t.msgs(a, "error").at(-1)).toMatchObject({ code: "blocked" });
+    expect(t.msgs(a, "error").at(-1)).toMatchObject({ code: "blocked", message: "That site's blocked (category: Gambling and betting).", blocked: { host: "blocked.example", category: "gambling", canAsk: true, locked: false, ask: null } });
     expect(t.calls.filter((c) => c.startsWith("act:go"))).toHaveLength(0);
     // The desk announces a page the driver opened by clicking: logged once, title checked.
     t.up.push(json({ t: "nav", url: "https://en.wikipedia.org/wiki/Mitosis", title: "Mitosis", by: "Sam" }));

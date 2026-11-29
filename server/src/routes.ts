@@ -15,6 +15,7 @@ import { MODES } from "./companion/modes.js";
 import { macAppConnected } from "./checkins/parentInbox.js";
 import { activeLangs, isActive, LangCode, langInfo, logPractice } from "./study/languages.js";
 import { getSubject, logHelp } from "./study/study.js";
+import { bandDefaults, effectiveBand } from "./desk/blocklist.js";
 import { CompanionProfile, deepMerge, OFFERED_LOOKS, loadParentSettings, loadProfile, ParentSettings, saveParentSettings, saveProfile } from "./settings.js";
 import { energyNow, recentMessages, takeTurn, type Deps } from "./companion/chat.js";
 import { addMemory, deleteMemory, listMemories } from "./companion/memory.js";
@@ -737,6 +738,9 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
   app.put("/api/parent/settings", { preHandler: parent }, async (req) => {
     const current = loadParentSettings(db);
     const next = ParentSettings.parse(deepMerge(current, req.body ?? {}));
+    // A new age band brings its own browser defaults, unless the same save sets the categories too.
+    const band = effectiveBand(next.age);
+    if (band !== effectiveBand(current.age) && !(req.body as { browser?: { categories?: unknown } } | null)?.browser?.categories) next.browser.categories = bandDefaults(band);
     // "Trust the tools listed before pinning" is the server's to set (on loading old settings): the
     // page can clear it, never set it.
     next.connections = next.connections.map((c) => ({ ...c, legacyTrust: c.legacyTrust && Boolean(current.connections.find((x) => x.id === c.id)?.legacyTrust) }));

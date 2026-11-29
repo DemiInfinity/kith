@@ -18,16 +18,26 @@ export interface Frame { header: FrameHeader; image: Uint8Array }
 export interface Tab { title: string; url: string }
 export interface JobInfo { id: number; ts: number; kind: string; title: string; status: "queued" | "working" | "done" | "failed"; progress: number; file_id: string | null; error: string | null }
 
+/**
+ * Why a page is blocked, for the blocked page (docs/desk.md, "Blocked pages and asks"). `locked`:
+ * a primary priority category (pornography; suicide, self-harm and eating-disorder promotion),
+ * which no one can unblock. `canAsk`: the child may ask her grown-up (POST /api/browser/asks).
+ */
+export interface BlockedInfo {
+  url: string; host: string; category: string; label: string; why: string; locked: boolean;
+  canAsk: boolean; reasonRequired: boolean; ask: { id: number; status: "open" | "allowed" | "declined" | "expired" } | null;
+}
+
 export type ServerMsg =
   | { t: "hello"; v: number; you: string; role: "child" | "parent"; name: string; view: { w: number; h: number }; limits: { eventsPerSec: number; burst: number; textMax: number; window: number }; canEdit: boolean; browsing: { enabled: boolean; mode: "blocklist" | "safelist" } }
-  | { t: "state"; running: boolean; streaming: boolean; busy: boolean; url: string; title: string; why: string; jobId: number | null; tabs: Tab[]; active: number; driver: string | null; robotCheck: boolean; signIn: boolean; browsing: { enabled: boolean; mode: "blocklist" | "safelist" } }
+  | { t: "state"; running: boolean; streaming: boolean; busy: boolean; url: string; title: string; why: string; jobId: number | null; tabs: Tab[]; active: number; driver: string | null; robotCheck: boolean; signIn: boolean; browsing: { enabled: boolean; mode: "blocklist" | "safelist" }; blocked?: BlockedInfo | null; withheld?: boolean }
   | { t: "cursor"; x: number; y: number; by: "companion" | "person"; who: string }
   | { t: "presence"; watching: string[] }
   | { t: "jobs"; jobs: JobInfo[] }
   | { t: "notify"; id: string; kind: "job"; icon: string; title: string; body: string; ts: number; jobId?: number; fileId?: string | null }
   | { t: "files" }
   | { t: "driving"; you: boolean }
-  | { t: "error"; code: string; message: string }
+  | { t: "error"; code: string; message: string; blocked?: BlockedInfo | null }
   | { t: "pong"; ts: number | null };
 
 export type StateMsg = Extract<ServerMsg, { t: "state" }>;

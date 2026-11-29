@@ -105,7 +105,7 @@ export function stateMessage() {
   return {
     t: "state", running: i.running, busy: l.busy, url: l.url, title: l.title, why: l.why, jobId: l.jobId,
     tabs: l.tabs, active: l.active, driver: takenOver(), robotCheck: !!l.robotCheck, signIn: !!l.signIn, cursor: l.cursor,
-    streaming: cast.on,
+    streaming: cast.on, blocked: l.blocked ?? null, withheld: !!l.withheld,
   };
 }
 let stateTimer: ReturnType<typeof setTimeout> | null = null;

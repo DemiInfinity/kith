@@ -18,6 +18,29 @@ with them, and that's worth knowing:
 
 LGPL-3.0: <https://www.gnu.org/licenses/lgpl-3.0.html>.
 
+## The browser's category block lists (the server)
+
+The Kith server downloads these public lists once a day (`server/src/desk/blocklist.ts`, `PUBLIC_LISTS`) to block
+sites by category in Pip's desk browser. They aren't in this repository and aren't bundled in any image: each home
+server fetches them from their maintainers, keeps them only as a cache (`/data/blocklists`), and uses them as data,
+never as code. The egress proxy gets them from Kith as hashes. Big general sites are never blocked by these lists, and
+a family can switch any category except the two always-blocked ones off.
+
+| List | Kith category | Where from | Licence |
+| --- | --- | --- | --- |
+| **StevenBlack hosts**, `porn-only` and `gambling-only` alternates | adult; gambling | [StevenBlack/hosts](https://github.com/StevenBlack/hosts) | MIT (the hosts files gather lists under their own licences; see the repository's readme) |
+| **HaGeZi DNS blocklists**: `nsfw`, `gambling.medium`, `doh-vpn-proxy-bypass` (wildcard, domains only) | adult; gambling; proxies | [hagezi/dns-blocklists](https://github.com/hagezi/dns-blocklists) | GPL-3.0 |
+| **OISD NSFW** (`domainswild`) | adult | [oisd.nl](https://oisd.nl), [sjhgvr/oisd](https://github.com/sjhgvr/oisd) | GPL-3.0 |
+| **UT1 blacklists** (Université Toulouse Capitole), categories `gambling`, `dating`, `drogue`, `agressif`, `dangerous_material`, `chat`, `social_networks`, through the [olbat/ut1-blacklists](https://github.com/olbat/ut1-blacklists) mirror | gambling; dating; substances; hate; weapons; strangers; social | [dsi.ut-capitole.fr/blacklists](https://dsi.ut-capitole.fr/blacklists/) | CC BY-SA 4.0 (attribution: Fabrice Prigent, Université Toulouse 1 Capitole) |
+| **The Block List Project**, `drugs` and `vaping` | substances | [blocklistproject/Lists](https://github.com/blocklistproject/Lists) | Unlicense (the repository; the list headers say MIT) |
+
+UT1's `adult` category isn't used: at over four million domains it's too big for a home server's memory, and OISD,
+HaGeZi and StevenBlack cover it. GPL-3.0 and CC BY-SA 4.0 lists are used as fetched data; Kith (AGPL-3.0) doesn't
+redistribute them. If you publish a copy of a list, follow its licence.
+
+GPL-3.0: <https://www.gnu.org/licenses/gpl-3.0.html>. CC BY-SA 4.0: <https://creativecommons.org/licenses/by-sa/4.0/>.
+The Unlicense: <https://unlicense.org>.
+
 ## The local photo checker (imagecheck/)
 
 The optional photo checker container (`docker compose --profile photos`) runs two open models on the home server's

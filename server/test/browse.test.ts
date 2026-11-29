@@ -4,7 +4,7 @@ import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import { Browser, onSafeList, parseDuckDuckGo, ROBOT_CHECK, untrusted, webAllowed } from "../src/desk/browse.js";
-import { blockRules, CATEGORY_KEYS, ExternalLists, hostBlocked, parseList } from "../src/desk/blocklist.js";
+import { blockRules, hostBlocked, parseList } from "../src/desk/blocklist.js";
 import { BrowserSettings } from "../src/settings.js";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "kith-bl-"));
@@ -77,7 +77,7 @@ describe("the desk browser, from the server", () => {
     expect(await b.read("https://www.example.org/cells", "x", null)).not.toBeNull();
     expect(await b.read("https://www.pokerstars.com/", "x", null)).toBeNull();
     expect(await b.read("https://free-casino-games.example/", "x", null)).toBeNull();
-    expect(all<{ outcome: string }>(db, "SELECT outcome FROM browse_log").map((r) => r.outcome)).toEqual(["read", "blocked: on the block list", "blocked: on the block list"]);
+    expect(all<{ outcome: string }>(db, "SELECT outcome FROM browse_log").map((r) => r.outcome)).toEqual(["read", "blocked: Gambling and betting", "asked your grown-up", "blocked: Gambling and betting", "asked your grown-up"]);
   });
   it("stops at a robot check and says so", async () => {
     const db = openDb(":memory:");
@@ -133,11 +133,10 @@ describe("the desk browser, from the server", () => {
 
 describe("the block list", () => {
   const s = BrowserSettings.parse({});
-  const rules = blockRules(s, new Set(["badsite.example", "en.wikipedia.org"]));
+  const rules = blockRules(s, null);
   it("blocks categories by domain (and subdomains) and by words in the host", () => {
     expect(hostBlocked("pornhub.com", rules)).toBe(true);
     expect(hostBlocked("www.reddit.com", rules)).toBe(true);
-    expect(hostBlocked("cdn.badsite.example", rules)).toBe(true);
     expect(hostBlocked("best-casino-uk.net", rules)).toBe(true);
     expect(hostBlocked("www.alphabet.com", rules)).toBe(false); // "bet" isn't a blocked word
     expect(hostBlocked("www.essex.ac.uk", rules)).toBe(false); // "sex" only as a whole part
@@ -148,33 +147,25 @@ describe("the block list", () => {
     expect(hostBlocked("homeassistant.local", rules)).toBe(true);
     expect(hostBlocked("kith", rules)).toBe(true);
   });
-  it("lets the family's favourites past a public list, but not past their own blocked list", () => {
-    expect(rules.domains.has("en.wikipedia.org")).toBe(false);
-    const own = blockRules({ ...s, blocked: ["en.wikipedia.org"] }, new Set());
-    expect(own.domains.has("en.wikipedia.org")).toBe(true);
-    expect(webAllowed("https://en.wikipedia.org/wiki/X", { ...s, blocked: ["en.wikipedia.org"] }, own)).toBe(false);
+  it("lets the family's favourites past a category, but not past their own blocked list", () => {
+    const fav = { ...s, sites: ["www.reddit.com"] };
+    expect(webAllowed("https://www.reddit.com/r/x", fav, blockRules(fav, null))).toBe(true);
+    const own = { ...s, blocked: ["en.wikipedia.org"] };
+    expect(webAllowed("https://en.wikipedia.org/wiki/X", own, blockRules(own, null))).toBe(false);
   });
-  it("switches categories off when the parent does", () => {
-    const r = blockRules({ ...s, categories: CATEGORY_KEYS.filter((c) => c !== "social") }, new Set());
+  it("switches categories off when the parent does (never the primary priority ones)", () => {
+    const off = BrowserSettings.parse({ categories: [] });
+    expect(off.categories).toEqual(["adult", "selfharm"]);
+    const r = blockRules(off, null);
     expect(hostBlocked("www.reddit.com", r)).toBe(false);
+    expect(hostBlocked("pornhub.com", r)).toBe(true);
   });
   it("https only, no passwords in links", () => {
     expect(webAllowed("http://www.example.org/", s, rules)).toBe(false);
     expect(webAllowed("https://me:pw@www.example.org/", s, rules)).toBe(false);
   });
-  it("reads hosts files and plain lists", () => {
-    expect(parseList("# c\n0.0.0.0 a.example\n127.0.0.1 localhost\nb.example # x\n0.0.0.0 0.0.0.0\n")).toEqual(["a.example", "b.example"]);
-  });
-  it("downloads lists, caches them, and keeps the last good copy if a download fails", async () => {
-    const dir = tmp();
-    const ok = (async () => new Response("0.0.0.0 x.example\n")) as unknown as typeof fetch;
-    const l = new ExternalLists(dir, ok);
-    await l.refresh(["https://lists.example/hosts"]);
-    expect(l.domains().has("x.example")).toBe(true);
-    const again = new ExternalLists(dir, noFetch);
-    expect(again.domains().has("x.example")).toBe(true);
-    await again.refresh(["https://lists.example/hosts"], true);
-    expect(again.domains().has("x.example")).toBe(true);
+  it("reads hosts files, wildcard lists and plain lists", () => {
+    expect(parseList("# c\n0.0.0.0 a.example\n127.0.0.1 localhost\nb.example # x\n0.0.0.0 0.0.0.0\n*.c.example\n")).toEqual(["a.example", "b.example", "c.example"]);
   });
   it("spots robot checks and DuckDuckGo links", () => {
     expect(ROBOT_CHECK.test("Just a moment...")).toBe(true);

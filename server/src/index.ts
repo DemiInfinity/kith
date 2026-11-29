@@ -80,6 +80,7 @@ async function main() {
   const reporters = makeReporters(config.reporting.reporters, db);
   const storage = new Storage(db, [new GoogleBackend(db)]);
   const studio = new Studio(db, llm, safety, new DeskClient(), storage);
+  studio.browser.reporters = reporters; // asks can notify the parent by report
   studio.resume();
 
   const app = Fastify({
@@ -125,20 +126,16 @@ async function main() {
     const got = Buffer.from(req.headers.authorization ?? "");
     const want = Buffer.from(`Bearer ${config.desk.token}`);
     if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return reply.code(401).send({ error: "unauthorised" });
-    const b = loadParentSettings(db).browser;
-    const r = studio.browser.deskRules(b);
-    return { enabled: b.enabled, mode: b.mode, hosts: [...b.sites, ...b.assetHosts], blocked: r.blocked, words: r.words, listVersion: studio.browser.lists.version };
+    return studio.browser.egressRules(loadParentSettings(db).browser);
   });
-  // The big public block list, as plain text (one domain a line), fetched by the proxy when it changes.
+  // The category block lists, as compact binary hashes (blocklist.ts egressListBinary), fetched by
+  // the proxy when listVersion changes.
   app.get("/internal/egress/list", async (req, reply) => {
     const got = Buffer.from(req.headers.authorization ?? "");
     const want = Buffer.from(`Bearer ${config.desk.token}`);
     if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return reply.code(401).send({ error: "unauthorised" });
-    const b = loadParentSettings(db).browser;
-    studio.browser.rules(b);
-    const own = new Set(b.sites.map((x) => x.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/:].*$/, "")));
-    reply.header("content-type", "text/plain; charset=utf-8");
-    return [...studio.browser.lists.domains()].filter((d) => !own.has(d)).join("\n");
+    reply.header("content-type", "application/octet-stream");
+    return studio.browser.egressList(loadParentSettings(db).browser);
   });
   app.get("/api/public/signin", async () => ({ oidc: Boolean(config.oidc.issuer), label: config.oidc.label, dev: config.devLogin }));
 

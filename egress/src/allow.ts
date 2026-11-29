@@ -1,5 +1,7 @@
 // The proxy's rules, kept separate so they're easy to test. "blocklist" mode (the default): any public
-// host except blocked ones. "safelist" mode: listed hosts only.
+// host except those in a blocked category (the server's category lists, as hashes, plus host words)
+// or on the family's own list; sites the parent allowed beat those, but never the primary priority
+// categories. "safelist" mode: listed hosts only (primary priority categories still never).
 import net from "node:net";
 
 /** "bbc.co.uk/bitesize" → host "bbc.co.uk". Paths are enforced by the desk browser; the proxy works on hosts. */
@@ -7,6 +9,8 @@ export function hostOf(entry: string): string {
   return entry.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/:].*$/, "").replace(/^\*\./, "");
 }
 
+/** Names that never belong to the public web (no dot, an IP address, .local and the like). */
+export const isInternalName = (h: string) => internalName(h.toLowerCase());
 /** A host is allowed if it is, or is under, a listed site (www. and other subdomains included). */
 export function hostAllowed(host: string, list: string[]): boolean {
   const h = host.toLowerCase().replace(/\.$/, "");
@@ -69,30 +73,117 @@ function internalName(h: string) {
   return !h.includes(".") || net.isIP(h) !== 0 || /\.(local|lan|home|internal|intranet|corp|localhost|home\.arpa|onion)$/.test(h);
 }
 
-/** Anything with has(): a Set, or the big public list and the family's own list together. */
-export interface DomainSet { has(domain: string): boolean }
-
-/** Both lists, checked in place (the big list isn't copied each time the family's rules refresh). */
-export function eitherSet(a: DomainSet, b: DomainSet): DomainSet {
-  return { has: (d) => a.has(d) || b.has(d) };
+// ── Category lists, as hashes ───────────────────────────────────────────────────────────────
+/**
+ * A domain as a 53-bit number (two 32-bit FNV-style hashes). Must match the server's domainHash
+ * (server/src/desk/blocklist.ts) exactly: both test suites pin the same values.
+ */
+export function domainHash(d: string): number {
+  let a = 0x811c9dc5, b = 0x9747b28c;
+  for (let i = 0; i < d.length; i++) {
+    const c = d.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x5bd1e995);
+    b ^= b >>> 15;
+  }
+  return (a >>> 0) * 0x200000 + ((b >>> 0) >>> 11);
 }
 
-export interface ProxyRules { mode: "blocklist" | "safelist"; hosts: string[]; blocked: DomainSet; words: string[] }
+/** Domain hash → category index, sorted for binary search. Small: 9 bytes a domain. */
+export interface CategoryMap { get(hash: number): number; readonly size: number }
+export const EMPTY_MAP: CategoryMap = { get: () => -1, size: 0 };
 
-/** Blocked if the host or any domain it sits under is listed, or a host part holds a blocked word. */
-export function hostBlocked(host: string, blocked: DomainSet, words: string[]): boolean {
+/**
+ * Reads the server's binary list: entries of [8-byte hash, float64 little-endian][1-byte category
+ * index], primary priority categories first (the first entry for a hash wins). Anything that
+ * isn't a whole number of entries is refused, so a cut-off download never half-loads.
+ */
+export function parseCategoryList(buf: Uint8Array): CategoryMap {
+  if (buf.length % 9 !== 0) throw new Error("the list is cut off");
+  const n = buf.length / 9;
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const hs = new Float64Array(n), cs = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { hs[i] = view.getFloat64(i * 9, true); cs[i] = view.getUint8(i * 9 + 8); }
+  const order = new Uint32Array(n);
+  for (let i = 0; i < n; i++) order[i] = i;
+  order.sort((x, y) => (hs[x] - hs[y]) || (x - y));
+  const h = new Float64Array(n), c = new Uint8Array(n);
+  let m = 0;
+  for (const i of order) {
+    if (m && h[m - 1] === hs[i]) continue; // the earlier entry (primary first) wins
+    h[m] = hs[i]; c[m] = cs[i]; m++;
+  }
+  const hh = h.slice(0, m), cc = c.slice(0, m);
+  return {
+    size: m,
+    get(x: number) {
+      let lo = 0, hi = m - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        if (hh[mid] === x) return cc[mid];
+        if (hh[mid] < x) lo = mid + 1; else hi = mid - 1;
+      }
+      return -1;
+    },
+  };
+}
+
+export interface ProxyRules {
+  mode: "blocklist" | "safelist";
+  /** Safe-list mode: the only hosts (the safe list, asset hosts and sites the parent allowed). */
+  hosts: string[];
+  /** Favourites beat every category except the primary priority ones (as on the server). */
+  favourites?: string[];
+  /** Sites the parent allowed (approved asks): beat categories and the family's list, never primary priority ones. */
+  allow?: { host: string; until: number | null }[];
+  /** Support services: always reachable. */
+  support?: string[];
+  /** The family's own blocked sites. */
+  family?: string[];
+  /** Host words, each with its category. */
+  words: { w: string; c: string }[];
+  /** Primary priority categories: never allowed, by anyone. */
+  locked?: string[];
+  /** Category index → key, for the list's 1-byte categories. */
+  categories?: string[];
+  /** The hashed lists. */
+  list?: CategoryMap;
+}
+
+const under = (h: string, site: string) => h === site || h.endsWith("." + site);
+const wordHit = (h: string, w: string) => h.split(/[.-]/).some((p) => p === w || (w.length >= 5 && p.includes(w)));
+
+/** The categories a host is in (lists, built-ins and words), primary priority ones first. */
+export function hostCategories(host: string, r: ProxyRules): string[] {
   const h = host.toLowerCase().replace(/\.$/, "");
-  if (internalName(h)) return true;
   const labels = h.split(".");
-  for (let i = 0; i < labels.length - 1; i++) if (blocked.has(labels.slice(i).join("."))) return true;
-  const parts = h.split(/[.-]/);
-  return words.some((w) => parts.some((p) => p === w || (w.length >= 5 && p.includes(w))));
+  const out = new Set<string>();
+  for (let i = 0; i < labels.length - 1; i++) {
+    const ci = r.list?.get(domainHash(labels.slice(i).join("."))) ?? -1;
+    if (ci >= 0) out.add(r.categories?.[ci] ?? String(ci));
+  }
+  for (const w of r.words) if (wordHit(h, w.w)) out.add(w.c);
+  const locked = new Set(r.locked ?? []);
+  return [...out].sort((a, b) => Number(locked.has(b)) - Number(locked.has(a)));
 }
 
-export function proxyAllows(host: string, r: ProxyRules): boolean {
-  if (r.mode === "safelist") return hostAllowed(host, r.hosts);
-  if (hostAllowed(host, r.hosts) && !r.blocked.has(hostOf(host))) return true;
-  return !hostBlocked(host, r.blocked, r.words);
+/**
+ * Whether the proxy lets a host through. In order: internal names (never); support services
+ * (always); primary priority categories (never, whatever is allowed); safe-list mode: listed hosts
+ * only; sites the parent allowed; the family's blocked list; favourites; the other categories.
+ */
+export function proxyAllows(host: string, r: ProxyRules, now = Date.now()): boolean {
+  const h = host.toLowerCase().replace(/\.$/, "");
+  if (internalName(h)) return false;
+  if ((r.support ?? []).some((s) => under(h, s))) return true;
+  const cats = hostCategories(h, r);
+  const locked = new Set(r.locked ?? []);
+  if (cats.some((c) => locked.has(c))) return false;
+  if (r.mode === "safelist") return hostAllowed(h, r.hosts);
+  if ((r.allow ?? []).some((a) => under(h, a.host) && (a.until === null || a.until > now))) return true;
+  if ((r.family ?? []).some((f) => under(h, hostOf(f)))) return false;
+  if ((r.favourites ?? []).some((f) => under(h, hostOf(f)))) return true;
+  return cats.length === 0;
 }
 
 /** Plain HTTP goes to port 80 only (as CONNECT goes to 443 only). Anything else is refused. */

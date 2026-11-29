@@ -88,6 +88,8 @@ export const config = {
   desk: {
     url: (env.KITH_DESK_URL ?? "http://desk:8790").replace(/\/$/, ""),
     token: env.KITH_DESK_TOKEN ?? "",
+    // The egress proxy, for the safe previews of asked-about sites (fetched there, never by the desk).
+    egressUrl: (env.KITH_EGRESS_URL ?? "http://egress:3128").replace(/\/$/, ""),
   },
 
   // The companion's little comments while she creates (companion/remarks.ts). These are the

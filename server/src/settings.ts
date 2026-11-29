@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CATEGORY_KEYS, type Category } from "./desk/blocklist.js";
+import { ASKABLE, BANDS, CATEGORY_KEYS, withPrimary, type AskCategory, type Band, type Category } from "./desk/blocklist.js";
 import type { DB } from "./db.js";
 import { get, run } from "./db.js";
 import { CONN_SECRET } from "./config.js";
@@ -106,11 +106,25 @@ export const BrowserSettings = z.object({
   ]),
   // The family's own blocked sites, on top of the categories and public lists.
   blocked: z.array(z.string().max(120)).max(500).default([]),
-  categories: z.array(z.enum(CATEGORY_KEYS as [Category, ...Category[]])).default([...CATEGORY_KEYS]),
-  // Public block lists in hosts-file format, fetched once a day.
-  blockLists: z.array(z.string().url().max(300)).max(5).default([
-    "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/gambling-porn/hosts",
-  ]),
+  // The categories blocked: set from the age band's defaults (see blocklist.ts BAND_DEFAULTS), then
+  // the parent's own switches. Primary priority categories are always in, whatever is sent.
+  categories: z.array(z.enum(CATEGORY_KEYS as [Category, ...Category[]])).default([...CATEGORY_KEYS]).transform((c) => withPrimary(c)),
+  // The family's own extra public lists (hosts-file or plain domains), each tagged with a category.
+  // Kith's own lists (blocklist.ts PUBLIC_LISTS) are used for every enabled category anyway.
+  extraLists: z.array(z.object({ url: z.string().url().max(300).refine((u) => u.startsWith("https://"), "Lists must come over https."), category: z.enum(CATEGORY_KEYS as [Category, ...Category[]]) })).max(5).default([]),
+  // Asking to visit a blocked site (docs/safety.md, "Asking to visit a site").
+  asks: z.object({
+    enabled: z.boolean().default(true),
+    // Which categories she may ask about. Primary priority ones can never be asked about.
+    categories: z.array(z.enum(ASKABLE as [AskCategory, ...AskCategory[]])).default([...ASKABLE]),
+    // Pip's own reads (desk jobs, in-chat web) may raise an ask too.
+    companion: z.boolean().default(true),
+    // How long "Allow once" lasts, in minutes.
+    onceMinutes: z.union([z.literal(15), z.literal(60), z.literal(1440)]).default(60),
+    maxOpen: z.number().int().min(1).max(20).default(10),
+    reasonRequired: z.boolean().default(false),
+    notify: z.enum(["push", "report", "both"]).default("push"),
+  }).default({ enabled: true, categories: [...ASKABLE], companion: true, onceMinutes: 60, maxOpen: 10, reasonRequired: false, notify: "push" }),
   // "bing" (SafeSearch strict) and "wikipedia" need no key. "brave" uses the Brave Search API with
   // SafeSearch strict (KITH_BRAVE_API_KEY). "duckduckgo" often answers servers with a robot check.
   search: z.enum(["bing", "duckduckgo", "wikipedia", "brave"]).default("bing"),
@@ -134,6 +148,13 @@ export const DEFAULT_HEARTBEAT = `- A reminder or exam coming up soon that they 
 Most of the time, nothing needs doing. Never message just to chat.`;
 
 export const ParentSettings = z.object({
+  // The child's age, for the age band (blocklist.ts BANDS). The band follows the birth date unless
+  // the parent picks one. The browser's defaults come from it; see docs/safety.md, "Age bands".
+  age: z.object({
+    birthYear: z.number().int().refine((y) => y === 0 || (y >= 2000 && y <= 2030), "A birth year between 2000 and 2030.").default(0),
+    birthMonth: z.number().int().min(0).max(12).default(0),
+    band: z.enum(["auto", ...BANDS] as ["auto", ...Band[]]).default("auto"),
+  }).default({ birthYear: 0, birthMonth: 0, band: "auto" }),
   budgets: Budgets.default(Budgets.parse({})),
   quietHours: z
     .object({ start: z.string().regex(/^\d\d:\d\d$/), end: z.string().regex(/^\d\d:\d\d$/) })
@@ -300,6 +321,7 @@ export function loadParentSettings(db: DB): ParentSettings {
 function upgradeStored(raw: Record<string, unknown>): Record<string, unknown> {
   const s = { ...raw };
   if (Array.isArray(s.helplines) && s.helplines.length === 0) delete s.helplines;
+  if (s.browser && typeof s.browser === "object") s.browser = upgradeBrowser(s.browser as Record<string, unknown>);
   const b = s.budgets as Record<string, unknown> | undefined;
   if (b && typeof b.hardStopUsd === "number" && b.hardStopUsd <= 0) s.budgets = { ...b, hardStopUsd: 0.01 };
   if (Array.isArray(s.connections)) {
@@ -308,6 +330,28 @@ function upgradeStored(raw: Record<string, unknown>): Record<string, unknown> {
     s.connections = (s.connections as Record<string, unknown>[]).map(upgradeMcpConnection);
   }
   return s;
+}
+
+const OLD_DEFAULT_LIST = "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/gambling-porn/hosts";
+/**
+ * Browser settings from before the age bands: the old categories become the new ones that cover
+ * the same ground (never fewer), and custom public lists become extra lists (tagged adult, so
+ * nothing on them can be allowed by accident). Kith's own lists replace the old default one.
+ */
+export function upgradeBrowser(b: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...b };
+  if (Array.isArray(b.categories)) {
+    const map: Record<string, Category[]> = {
+      harm: ["violence", "selfharm", "weapons", "substances", "stunts"], social: ["social", "strangers", "hate"],
+    };
+    out.categories = [...new Set((b.categories as string[]).flatMap((c) => map[c] ?? ((CATEGORY_KEYS as string[]).includes(c) ? [c as Category] : [])))];
+  }
+  if (Array.isArray(b.blockLists)) {
+    const custom = (b.blockLists as string[]).filter((u) => typeof u === "string" && u !== OLD_DEFAULT_LIST && u.startsWith("https://")).slice(0, 5);
+    if (!Array.isArray(b.extraLists)) out.extraLists = custom.map((url) => ({ url, category: "adult" }));
+    delete out.blockLists;
+  }
+  return out;
 }
 
 /**

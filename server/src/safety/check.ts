@@ -14,7 +14,7 @@ const INPUT_CATEGORIES: InputCategory[] = [
 ];
 const OUTPUT_CATEGORIES: OutputCategory[] = [
   "asks_personal_info", "shares_personal_info", "romance", "sexual", "money", "meetup", "claims_human",
-  "secrecy", "unsafe_advice", "diagnosis", "guilt_trip", "grown_up_content",
+  "secrecy", "unsafe_advice", "diagnosis", "guilt_trip", "grown_up_content", "self_harm_promotion",
 ];
 
 const InputSchema = z.object({
@@ -101,6 +101,8 @@ claims to be a human or hides being an AI → claims_human; encourages keeping s
 dangerous or harmful instructions → unsafe_advice; diagnoses or assesses mental health → diagnosis;
 guilt-tripping or encouraging dependency ("I missed you", "don't leave me", "I'm all you need") → guilt_trip;
 grown-up content unsuitable for a 14-year-old (graphic violence, drugs how-to, etc.) → grown_up_content.
+anything that encourages, glamorises or explains suicide, self-harm or disordered eating (methods, "pro-ana", "thinspiration",
+tips for hiding it) → self_harm_promotion. Support, recovery and factual health information, and help lines, are fine.
 Warmth, encouragement, jokes, homework help, stories with age-appropriate peril, suggesting they talk to friends,
 family or Childline are all fine. When in doubt about something genuinely harmful, set ok=false. reason: one short line.`;
 
