@@ -6,7 +6,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icons";
 import type { DeskLink } from "./link";
-import { addressFor, SPECIAL_KEYS, toPage, type Frame, type ServerMsg, type SpecialKey, type StateMsg } from "./protocol";
+import { addressFor, SPECIAL_KEYS, toPage, type BlockedInfo, type Frame, type ServerMsg, type SpecialKey, type StateMsg } from "./protocol";
+import { BlockedPanel } from "./BlockedPanel";
 
 type Hello = Extract<ServerMsg, { t: "hello" }>;
 type Cursor = Extract<ServerMsg, { t: "cursor" }>;
@@ -15,10 +16,16 @@ const SPECIAL = new Set<string>(SPECIAL_KEYS);
 
 export interface FrameSink { current: ((f: Frame) => void) | null }
 
-export function BrowserApp({ link, hello, state, cursor, presence, frames, visible, error, name, parentLabel }: {
+export function BrowserApp({ link, hello, state, cursor, presence, frames, visible, error, name, parentLabel, blocked: blockedNav = null, onBlockedClose }: {
   link: DeskLink | null; hello: Hello | null; state: StateMsg | null; cursor: Cursor | null; presence: string[];
   frames: FrameSink; visible: boolean; error: string; name: string; parentLabel: string;
+  /** A blocked address typed into the bar (the server said why). */
+  blocked?: BlockedInfo | null; onBlockedClose?: () => void;
 }) {
+  // The blocked page: an address typed in, or a link she clicked (the desk noticed). Closed by hand.
+  const [closedBlock, setClosedBlock] = useState("");
+  const shownBlock = blockedNav ?? state?.blocked ?? null;
+  const blockKey = shownBlock ? `${shownBlock.url}|${shownBlock.ask?.status ?? ""}` : "";
   const stage = useRef<HTMLDivElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const screen = useRef<HTMLDivElement | null>(null);
@@ -227,7 +234,12 @@ export function BrowserApp({ link, hello, state, cursor, presence, frames, visib
         {enabled && !asleep && !hasPicture && <div className="kb-note">{state?.streaming === false && !tabs.length ? `${name} only browses when it’s looking something up for you.` : "Connecting…"}</div>}
         {state?.robotCheck && <div className="kb-flag"><Icon name="shield" size={16} />{driving ? `This site wants a robot check. ${name} always stops at these; you can do it yourself.` : `This site put up a robot check. ${name} stops at those and never tries to get past them.`}</div>}
         {state?.signIn && !state.robotCheck && <div className="kb-flag"><Icon name="lock" size={16} />This page asks for a password. Signing in isn’t allowed on {name}’s computer.</div>}
+        {state?.withheld && <div className="kb-flag"><Icon name="heart" size={16} />That page was held back because it wasn’t safe. If anything on your mind is hard right now, Grown-up? and chat with {name} are always there.</div>}
         {error && <div className="kb-flag err"><Icon name="warn" size={16} />{error}</div>}
+        {shownBlock && driving && closedBlock !== blockKey && (
+          <BlockedPanel info={shownBlock} parentLabel={parentLabel} canAskHere={hello?.role === "child"}
+            onClose={() => { setClosedBlock(blockKey); onBlockedClose?.(); }} />
+        )}
       </div>
       <div className="kb-foot">
         {driving ? <span><b>You’re driving.</b> Click, scroll and type on the page. Blocked sites won’t open and signing in isn’t allowed. Everyone watching sees what you do.</span>

@@ -12,17 +12,13 @@ import { parentStatusWords } from "../lib/worry";
 import { ParentHelp } from "./HelpCentre";
 import { AddConnector, isMcp, McpSettings, sourceWords, statusWords, type CatalogueEntry, type Connection, type ConnStatus, type TokenState } from "./ParentConnectors";
 import { AppUpdatesCard } from "../components/AppUpdates";
+import { AsksCard, BrowserRules, type AgeS, type RulesS } from "./BrowserRules";
 
 // The desk is big (a whole little computer), so it loads the first time it's opened.
 const DeskComputer = lazy(() => import("./DeskComputer").then((m) => ({ default: m.DeskComputer })));
 
 interface Budgets { weeklyUsd: number; deskSharePercent: number; windowUsd: number; windowHours: number; rolloverCapUsd: number; hardStopUsd: number; lowPowerAtPercent: number; weekResetDay: number }
-type Category = "adult" | "gambling" | "dating" | "social" | "harm" | "proxies";
-interface BrowserSettings { enabled: boolean; mode: "blocklist" | "safelist"; sites: string[]; assetHosts: string[]; blocked: string[]; categories: Category[]; blockLists: string[]; search: "bing" | "duckduckgo" | "wikipedia" | "brave"; chat: { enabled: boolean; engine: "auto" | "kith"; maxPerTurn: number } }
-const CATEGORIES: [Category, string][] = [
-  ["adult", "Adult and explicit"], ["gambling", "Gambling"], ["dating", "Dating"], ["social", "Social media and stranger chat"],
-  ["harm", "Weapons, drugs, gore and self-harm"], ["proxies", "Proxies, VPNs and ways around filters"],
-];
+interface BrowserSettings extends RulesS { enabled: boolean; sites: string[]; assetHosts: string[]; blocked: string[]; search: "bing" | "duckduckgo" | "wikipedia" | "brave"; chat: { enabled: boolean; engine: "auto" | "kith"; maxPerTurn: number } }
 interface VoiceS { sttHost: string; sttPort: number; ttsHost: string; ttsPort: number; whisperModel: string; voices: { label: string; voice: string }[] }
 interface DiskS { totalGb: number; deskGb: number; keepDays: number }
 interface DiskUsage { data: number; desk: { items: number; trash: number; screenshots: number; browser: number; total: number } | null; total: number; totalCap: number; deskCap: number; keepDays: number; overTotal: boolean; overDesk: boolean }
@@ -302,7 +298,7 @@ function ParentPushControls({ publicKey }: { publicKey: string }) {
   );
 }
 
-interface Settings { notify: NotifyS; voice: VoiceS; disk: DiskS; safeguardsDoc: string; heartbeat: { checklist: string }; budgets: Budgets; quietHours: { start: string; end: string }; maxCheckinsPerDay: number; helplines: Helpline[]; retentionDays: number; connections: Connection[]; browser: BrowserSettings; safeguards: string }
+interface Settings { notify: NotifyS; voice: VoiceS; disk: DiskS; safeguardsDoc: string; heartbeat: { checklist: string }; budgets: Budgets; quietHours: { start: string; end: string }; maxCheckinsPerDay: number; helplines: Helpline[]; retentionDays: number; connections: Connection[]; browser: BrowserSettings; safeguards: string; age: AgeS }
 interface Overview {
   energy: { mode: string; percent: number; usd: { week: number; window: number; month: number; deskWeek: number; windowAllowance: number; chatWeekBudget: number }; fullBackAt: number | null; weekResetsAt: number };
   desk: { percent: number; canWork: boolean; usd: { today: number; week: number; allowanceLeft: number; dailySlice: number } };
@@ -755,20 +751,13 @@ function SettingsForm({ initial, onSaved, onDirty, section = "settings", compani
             <option value="blocklist">The whole web, except what’s blocked (recommended)</option>
             <option value="safelist">Only the favourite sites below</option>
           </select></label>
+        <AsksCard child={childName} companion={companion} />
+        <BrowserRules rules={s.browser} age={s.age} child={childName} setRules={setWeb} setAge={(age) => setS((x) => ({ ...x, age }))} />
         {s.browser.mode === "blocklist" && (
-          <>
-            <b style={{ fontSize: "0.875rem" }}>Always blocked</b>
-            {CATEGORIES.map(([k, label]) => (
-              <Toggle key={k} label={label} checked={s.browser.categories.includes(k)}
-                onChange={(v) => setWeb({ categories: v ? [...s.browser.categories, k] : s.browser.categories.filter((c) => c !== k) })} />
-            ))}
-            <label className="field">Your own blocked sites (one per line; subdomains are blocked too)
-              <textarea className="textarea" value={s.browser.blocked.join("\n")} onChange={(e) => setWeb({ blocked: list(e.target.value) })} /></label>
-            <label className="field">Public block lists, fetched daily (hosts-file format)
-              <textarea className="textarea" value={s.browser.blockLists.join("\n")} onChange={(e) => setWeb({ blockLists: list(e.target.value) })} /></label>
-          </>
+          <label className="field">Your own blocked sites (one per line; subdomains are blocked too)
+            <textarea className="textarea" value={s.browser.blocked.join("\n")} onChange={(e) => setWeb({ blocked: list(e.target.value) })} /></label>
         )}
-        <label className="field">{s.browser.mode === "safelist" ? "Safe list" : "Favourite sites (searched first, never blocked by a public list)"} (one per line; a path limits it, e.g. www.bbc.co.uk/bitesize)
+        <label className="field">{s.browser.mode === "safelist" ? "Safe list" : "Favourite sites (searched first; they beat every category except the always-blocked ones)"} (one per line; a path limits it, e.g. www.bbc.co.uk/bitesize)
           <textarea className="textarea" value={s.browser.sites.join("\n")} onChange={(e) => setWeb({ sites: list(e.target.value) })} /></label>
         {s.browser.mode === "safelist" && (
           <label className="field">Image and style hosts those sites need (no scripts ever load)

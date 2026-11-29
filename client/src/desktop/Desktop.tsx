@@ -14,7 +14,7 @@ import { MakeSheet } from "../screens/Desk";
 import { BrowserApp, type FrameSink } from "./BrowserApp";
 import { FilesApp, ItemApp, JournalApp, TodoApp } from "./apps";
 import { DeskLink, type LinkStatus } from "./link";
-import { streamUrl, type JobInfo, type NotifyMsg, type ServerMsg, type StateMsg } from "./protocol";
+import { streamUrl, type BlockedInfo, type JobInfo, type NotifyMsg, type ServerMsg, type StateMsg } from "./protocol";
 import { empty, reduce, stacked, toLayout, type AppId, type Bounds, type Win } from "./wm";
 import "./desktop.css";
 
@@ -47,6 +47,7 @@ export function Desktop({ me, canEdit }: { me: Me; canEdit: boolean }) {
   const [toasts, setToasts] = useState<NotifyMsg[]>([]);
   const [inbox, setInbox] = useState<NotifyMsg[]>([]);
   const [error, setError] = useState("");
+  const [blocked, setBlocked] = useState<BlockedInfo | null>(null);
   const frames = useRef<FrameSink["current"]>(null) as FrameSink;
   const [desk, setDesk] = useState<DeskView | null>(null);
   const loadDesk = useCallback(() => api<DeskView>("/api/desk").then(setDesk).catch(() => undefined), []);
@@ -71,6 +72,7 @@ export function Desktop({ me, canEdit }: { me: Me; canEdit: boolean }) {
           setToasts((x) => [...x.filter((y) => y.id !== m.id), m].slice(-3));
           setTimeout(() => setToasts((x) => x.filter((y) => y.id !== m.id)), 7000);
         } else if (m.t === "error") {
+          if (m.blocked) { setBlocked(m.blocked); return; } // the blocked page says it, kindly
           setError(m.message);
           if (errTimer) clearTimeout(errTimer);
           errTimer = setTimeout(() => setError(""), 5000);
@@ -170,7 +172,7 @@ export function Desktop({ me, canEdit }: { me: Me; canEdit: boolean }) {
   const body = (w: Win) => {
     const visible = w.state !== "min" && awake;
     switch (w.app) {
-      case "browser": return <BrowserApp link={link} hello={hello} state={state} cursor={cursor} presence={presence} frames={frames} visible={visible} error={error} name={name} parentLabel={me.parentLabel} />;
+      case "browser": return <BrowserApp link={link} hello={hello} state={state} cursor={cursor} presence={presence} frames={frames} visible={visible} error={error} name={name} parentLabel={me.parentLabel} blocked={blocked} onBlockedClose={() => setBlocked(null)} />;
       case "files": return <FilesApp desk={desk} canEdit={canEdit} open={openItem} reload={() => void loadDesk()} />;
       case "todo": return <TodoApp jobs={jobs} name={name} status={desk?.status.activity ?? ""} />;
       case "journal": return <JournalApp desk={desk} name={name} parentLabel={me.parentLabel} />;

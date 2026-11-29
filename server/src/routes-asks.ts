@@ -88,7 +88,7 @@ export function registerAsks(app: FastifyInstance, d: AskDeps) {
     const p = loadParentSettings(db);
     const status = studio.browser.lists.status();
     return {
-      bands: BANDS, defaults: BAND_DEFAULTS, askable: ASKABLE,
+      bands: BANDS, defaults: BAND_DEFAULTS, askable: ASKABLE, parentLabel: config.people.parentLabel,
       categories: CATEGORY_KEYS.map((k) => ({ key: k, label: CATEGORIES[k].label, tier: CATEGORIES[k].tier, why: CATEGORIES[k].why })),
       age: ageFrom(p.age.birthYear, p.age.birthMonth), band: effectiveBand(p.age),
       lists: PUBLIC_LISTS.map((l) => ({ ...l, ...(status.find((x) => x.id === l.id) ?? {}) })),
