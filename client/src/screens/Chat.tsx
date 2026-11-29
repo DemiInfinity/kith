@@ -421,7 +421,7 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
       </div>
       {context && (
         <div className="ctxchip">
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><Icon name={context.mode === "study" ? "study" : context.mode === "art" ? "art" : context.mode === "language" ? "globe" : "oc"} size={15} />{context.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, "")}</span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><Icon name={context.mode === "study" ? "study" : context.mode === "art" ? "art" : context.mode === "language" ? "globe" : context.mode === "chat" ? "sparkle" : "oc"} size={15} />{context.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, "")}</span>
           {context.ctx.coursework && <span className="small" style={{ color: "var(--ember)" }}>tutor only</span>}
           {context.mode === "language" && <button className={`chip ${hints ? "on" : ""}`} style={{ minHeight: 32, padding: "0 10px" }} aria-pressed={hints} onClick={() => setHintsSaved(!hints)}>English hints</button>}
           <button className="x" aria-label="Back to everyday chat" onClick={onClearContext}><Icon name="close" size={16} /></button>

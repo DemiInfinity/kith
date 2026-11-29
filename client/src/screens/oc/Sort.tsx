@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { api, type Character, type OcWorld } from "../../api";
 import { Icon } from "../../components/Icons";
 import "./oc.css";
+import { reportRemark } from "../../lib/remarks";
 
 const thumbOk = (u?: string) => typeof u === "string" && u.startsWith("data:image/png;base64,");
 
@@ -42,7 +43,7 @@ export function SortCharacters({ chars, worlds, thumbs, preselect = [], onDone, 
       let done = 0;
       const failed: string[] = [];
       for (const id of picked) {
-        try { await api(`/api/oc/characters/${id}/worlds`, { body: { action, worldId } }); done++; }
+        try { await api(`/api/oc/characters/${id}/worlds`, { body: { action, worldId } }); done++; reportRemark("oc", { kind: "oc.world", characterId: id, worldId }); }
         catch { failed.push(chars.find((c) => c.id === id)?.sheet.name ?? `#${id}`); }
       }
       setMsg(failed.length

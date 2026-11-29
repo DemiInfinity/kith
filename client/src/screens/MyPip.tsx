@@ -12,6 +12,7 @@ import { Builder } from "../pip3d/Builder";
 import { action } from "../lib/action";
 import { pipCard } from "../pip3d/pipCard";
 import { useMusic } from "../lib/music";
+import { lookParts, reportRemark } from "../lib/remarks";
 
 type Tab = "describe" | "build" | "chat";
 
@@ -54,7 +55,11 @@ export function MyPip({ me, onSaved, lowPower = false }: { me: Me; onSaved?: (p:
       .then((r) => { const l = r.look ? { ...normaliseLook(r.look), name: companion } : { ...DEFAULT_LOOK, name: companion }; setLook(l); setBefore(l); setSavedAt(r.updated); setNeedsMoods(!!r.look && r.picture && !r.moods); })
       .catch(() => { setLook({ ...DEFAULT_LOOK, name: companion }); setBefore({ ...DEFAULT_LOOK, name: companion }); });
   }, [companion]);
-  const change = (l: Look) => { setLook(l); setDirty(true); };
+  const change = (l: Look) => {
+    // Which part changed (by category only), for the companion's little comments.
+    for (const part of lookParts(look, l)) reportRemark("pip", { kind: "oc.look", part });
+    setLook(l); setDirty(true);
+  };
 
   // The chat picture, kept in step with the look while its tab is open.
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

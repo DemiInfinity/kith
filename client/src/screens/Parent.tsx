@@ -494,6 +494,20 @@ export function changedSettings<T extends object>(before: T, after: T): Partial<
   return out;
 }
 
+const REMARK_WORDS = { off: "Off", sometimes: "Now and then", chatty: "Chatty" } as const;
+/** The little comments while they create: their setting (theirs to change, shown here read-only) and today's count. */
+function RemarkStatusLine({ companion, child }: { companion: string; child: string }) {
+  const [st, setSt] = useState<{ level: keyof typeof REMARK_WORDS; today: number; perDay: number; gapMinutes: number | null } | null>(null);
+  useEffect(() => { api<NonNullable<typeof st>>("/api/pip/remark/status").then(setSt).catch(() => undefined); }, []);
+  if (!st) return null;
+  return (
+    <span className="small" aria-label="Little comments while they create">
+      <b>Little comments while {child} creates:</b> {REMARK_WORDS[st.level] ?? st.level} ({child}’s choice) · {st.today} today
+      {st.level !== "off" && ` (at most ${st.perDay} a day, ${st.gapMinutes} minutes apart, never in quiet hours)`}. Short, light comments from {companion}’s picture in the OC workshop, Study, Art and Stories. They aren’t saved or reported; only the count is kept.
+    </span>
+  );
+}
+
 function SettingsForm({ initial, onSaved, onDirty, section = "settings", companion = "Pip", publicKey = "", childName = "your child" }: { initial: Settings; onSaved: () => void; onDirty: (d: boolean) => void; section?: "settings" | "connectors"; companion?: string; publicKey?: string; childName?: string }) {
   const [s, setS] = useState<Settings>(initial);
   const [base, setBase] = useState<Settings>(initial);
@@ -689,6 +703,7 @@ function SettingsForm({ initial, onSaved, onDirty, section = "settings", compani
           <label className="field">Check-ins per day (max 2)<input className="input" type="number" min={0} max={2} value={s.maxCheckinsPerDay} onChange={(e) => setS({ ...s, maxCheckinsPerDay: Math.min(2, Math.max(0, Number(e.target.value))) })} /></label>
           <label className="field">Keep chats for (days, max 30)<input className="input" type="number" min={1} max={30} value={s.retentionDays} onChange={(e) => setS({ ...s, retentionDays: Math.min(30, Math.max(1, Number(e.target.value))) })} /></label>
         </div>
+        <RemarkStatusLine companion={companion} child={childName} />
       </section>
 
       <section className="card psec" id="set-help">

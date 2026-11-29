@@ -15,6 +15,7 @@ import {
 import { saveBlob, fileName } from "../../pip3d/Maker";
 import { EntryEditor, type Draft } from "./World";
 import "./oc.css";
+import { reportRemark } from "../../lib/remarks";
 
 type Place = WorldEntry & { kind: "place" };
 type View = { x: number; y: number; w: number };
@@ -254,6 +255,10 @@ export function MapEditor({ worldId, maps, places, events, characters, onChanged
     const t = setTimeout(async () => {
       try {
         await api(`/api/oc/maps/${map.id}`, { method: "PUT", body: { doc } });
+        // New regions or paths since the last save: for the companion's little comments (counts only).
+        const was = JSON.parse(savedDoc.current) as MapDoc;
+        if (doc.regions.length > was.regions.length) reportRemark("map", { kind: "map.region", worldId, mapId: map.id });
+        if (doc.paths.length > was.paths.length) reportRemark("map", { kind: "map.path", worldId, mapId: map.id });
         savedDoc.current = now; setStatus("Saved"); setErr("");
       } catch (e) { setStatus(""); setErr((e as Error).message); }
     }, 700);
@@ -450,6 +455,7 @@ export function MapEditor({ worldId, maps, places, events, characters, onChanged
     if (!map) return;
     await api(`/api/oc/maps/${map.id}`, { method: "PUT", body: { name: name.trim() } });
     onChanged(); setStatus("Saved");
+    if (name.trim() !== map.name) reportRemark("map", { kind: "map.renamed", worldId, mapId: map.id });
   }, "rename the map");
   const delMap = action(async () => {
     if (!map || !confirm(`Delete the map “${map.name}”? Its places stay in the world (they move to the first map).`)) return;

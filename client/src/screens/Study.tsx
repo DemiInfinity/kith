@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Me, type Mood, type Turn } from "../api";
 import { Toggle } from "../components/bits";
 import { action } from "../lib/action";
+import { reportRemark } from "../lib/remarks";
 
 interface Subject { name: string; board: string; coursework: boolean; courseworkNote: string; confidence: number; dates: { kind: "mock" | "exam" | "deadline"; label: string; date: string }[] }
 interface SubjectRow { id: number; subject: Subject }
@@ -119,9 +120,13 @@ function Cards({ v, reload }: { v: StudyView; reload: () => void }) {
   const [msg, setMsg] = useState("");
   const load = useCallback(() => api<{ cards: Card[] }>(`/api/study/cards/due${subjectId ? `?subjectId=${subjectId}` : ""}`).then((r) => { setDue(r.cards); setFlip(false); }), [subjectId]);
   useEffect(() => { void load(); }, [load]);
+  const reviewed = useRef(0);
   const grade = action(async (g: string) => {
     if (!due?.[0]) return;
     await api(`/api/study/cards/${due[0].id}/review`, { body: { grade: g } });
+    // A session finished (every due card done): how many, for the companion's little comments.
+    reviewed.current++;
+    if (due.length === 1) { reportRemark("study", { kind: "study.flashcards", n: reviewed.current, subjectId: subjectId ?? undefined }); reviewed.current = 0; }
     setDue(due.slice(1));
     setFlip(false);
     reload();
@@ -181,7 +186,11 @@ function PracticeQ({ v }: { v: StudyView }) {
   const mark = async () => {
     if (!q) return;
     setBusy(true);
-    try { setMarked(await api<Marked>("/api/study/practice/mark", { body: { subjectId, question: q.question, marks: q.marks, markScheme: q.markScheme, answer } })); } catch (e) { setMsg((e as Error).message); }
+    try {
+      const m = await api<Marked>("/api/study/practice/mark", { body: { subjectId, question: q.question, marks: q.marks, markScheme: q.markScheme, answer } });
+      setMarked(m);
+      reportRemark("study", { kind: "study.quiz", n: m.score, of: m.outOf, subjectId: subjectId ?? undefined });
+    } catch (e) { setMsg((e as Error).message); }
     setBusy(false);
   };
   if (!v.subjects.length) return <span className="small">Add your subjects first.</span>;
