@@ -27,6 +27,21 @@ export function api<T>(path: string, opts: Omit<RequestOpts, "raw"> & { raw?: Bo
   return client<T>(path, opts);
 }
 
+/**
+ * A change that must reach the server even while the page is closing (leaving a screen, closing the
+ * tab, the phone locking): a keepalive fetch, which the browser finishes after the page has gone.
+ * Small bodies only (browsers cap keepalive at 64 KB). Fire and forget.
+ */
+export function apiKeepalive(path: string, method: "PUT" | "POST", body: unknown): void {
+  const hint = appHint();
+  try {
+    void fetch(`${BASE}${path}`, {
+      method, keepalive: true, credentials: "include", body: JSON.stringify(body),
+      headers: { "content-type": "application/json", "X-Kith": "1", ...(hint ? { "X-Kith-App": hint } : {}) },
+    }).catch(() => undefined);
+  } catch { /* nothing more we can do while the page closes */ }
+}
+
 // ── Shapes shared with the server ───────────────────────────────────────────────────────────
 // In @kith/core, shared with the native apps. The ones carrying the 3D look stay here, with the
 // 3D engine.

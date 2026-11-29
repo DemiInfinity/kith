@@ -9,6 +9,7 @@ import { Icon, IL } from "../../components/Icons";
 import { action } from "../../lib/action";
 import { relationshipTree, timelineOrder } from "../../lib/world";
 import "./oc.css";
+import { reportRemark } from "../../lib/remarks";
 
 const thumbOk = (u?: string) => typeof u === "string" && u.startsWith("data:image/png;base64,");
 const SIZE = 400;
@@ -124,7 +125,12 @@ export function EntryEditor({ draft, worldId, places = [], characters = [], onCl
         ...(d.kind === "event" ? { placeId: d.placeId ?? null } : {}),
       };
       if (d.id) await api(`/api/oc/world/${d.id}`, { method: "PUT", body });
-      else await api("/api/oc/world", { body: { ...body, worldId, placeId: d.placeId } });
+      else {
+        await api("/api/oc/world", { body: { ...body, worldId, placeId: d.placeId } });
+        // A new pin on a map, or a new moment in the timeline: for the companion's little comments.
+        if (d.kind === "place" && d.x !== undefined) reportRemark("map", { kind: "map.pin", worldId, mapId: d.mapId });
+        else if (d.kind === "event") reportRemark("oc", { kind: "oc.timeline", worldId });
+      }
       onSaved();
     } catch (e) { setErr((e as Error).message); }
   };

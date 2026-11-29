@@ -7,12 +7,14 @@ import { Avatar } from "../components/Avatar";
 import { PICTURE_MOODS, pipPictureUrl, setPipPicture, usePipPicture } from "../components/CompanionPic";
 import type { PipStage } from "../pip3d/engine";
 import { DEFAULT_LOOK, normaliseLook, type Look } from "../pip3d/look";
-import { ago, DescribePanel, fileName, LookPanel, MakerStage, MakerTabs, MoodPanel, savePng, SnapMenu, useSay, useStill } from "../pip3d/Maker";
+import { ago, DescribePanel, fileName, MakerStage, MakerTabs, savePng, SnapMenu, useSay, useStill } from "../pip3d/Maker";
+import { Builder } from "../pip3d/Builder";
 import { action } from "../lib/action";
 import { pipCard } from "../pip3d/pipCard";
 import { useMusic } from "../lib/music";
+import { lookParts, reportRemark } from "../lib/remarks";
 
-type Tab = "describe" | "look" | "mood" | "chat";
+type Tab = "describe" | "build" | "chat";
 
 const ROOM_KEY = "kith-pip-room";
 /** Up to two comic panels from the desk, newest first, as pictures for the room's wall. */
@@ -33,6 +35,9 @@ export function MyPip({ me, onSaved, lowPower = false }: { me: Me; onSaved?: (p:
   const toggleRoom = () => setRoomOn((on) => { try { localStorage.setItem(ROOM_KEY, on ? "off" : "on"); } catch { /* fine */ } return !on; });
   const companion = me.profile.name;
   const [look, setLook] = useState<Look | null>(null);
+  // before and after: the look as it was saved, and a look shown on the stage for a moment
+  const [before, setBefore] = useState<Look | null>(null);
+  const [peek, setPeek] = useState<Look | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [dirty, setDirty] = useState(false);
   const [tab, setTab] = useState<Tab>("describe");
@@ -47,10 +52,14 @@ export function MyPip({ me, onSaved, lowPower = false }: { me: Me; onSaved?: (p:
 
   useEffect(() => {
     api<{ look: Look | null; updated: number | null; picture: boolean; moods?: boolean }>("/api/pip/look")
-      .then((r) => { setLook(r.look ? { ...normaliseLook(r.look), name: companion } : { ...DEFAULT_LOOK, name: companion }); setSavedAt(r.updated); setNeedsMoods(!!r.look && r.picture && !r.moods); })
-      .catch(() => setLook({ ...DEFAULT_LOOK, name: companion }));
+      .then((r) => { const l = r.look ? { ...normaliseLook(r.look), name: companion } : { ...DEFAULT_LOOK, name: companion }; setLook(l); setBefore(l); setSavedAt(r.updated); setNeedsMoods(!!r.look && r.picture && !r.moods); })
+      .catch(() => { setLook({ ...DEFAULT_LOOK, name: companion }); setBefore({ ...DEFAULT_LOOK, name: companion }); });
   }, [companion]);
-  const change = (l: Look) => { setLook(l); setDirty(true); };
+  const change = (l: Look) => {
+    // Which part changed (by category only), for the companion's little comments.
+    for (const part of lookParts(look, l)) reportRemark("pip", { kind: "oc.look", part });
+    setLook(l); setDirty(true);
+  };
 
   // The chat picture, kept in step with the look while its tab is open.
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -85,7 +94,7 @@ export function MyPip({ me, onSaved, lowPower = false }: { me: Me; onSaved?: (p:
       const moods = stage ? stage.moodPictures(PICTURE_MOODS, 256) : {};
       const r = await api<{ updated: number; picture: boolean; profile?: Profile }>("/api/pip/look", { method: "PUT", body: { look, picture, moods } });
       if (r.profile) onSaved?.(r.profile);
-      setSavedAt(r.updated); setDirty(false);
+      setSavedAt(r.updated); setDirty(false); setBefore(look);
       if (r.picture) setPipPicture(r.updated);
       setSay(`Saved. This is me now!`);
     } finally {
@@ -102,16 +111,16 @@ export function MyPip({ me, onSaved, lowPower = false }: { me: Me; onSaved?: (p:
     <div className="screen maker-screen">
       <div className="mk-head"><h2 className="screen-title">My {companion}</h2><span className="hand">there’s only one {companion}: the friend you chat with. Make it look however you like.</span></div>
       <div className="maker">
-        <MakerStage look={look} still={still} onStage={setStage} music={music} title={look.name || companion} say={say} fallback={fallback}
+        <MakerStage look={peek ?? look} still={still} onStage={setStage} music={music} title={look.name || companion} say={say} fallback={fallback}
           room={{ spec: roomOn ? { lowPower, pictures } : null, toggle: toggleRoom }}
 
           menu={<SnapMenu stage={stage} name={look.name || companion} fallbackName="pip" cardLabel={`${companion} card`} card={stage ? () => pipCard(stage, stage.getLook(), look.name || companion) : undefined} />} />
         <section className="mk-panel" aria-label={`Make your ${companion}`}>
-          <MakerTabs label="Maker sections" tab={tab} setTab={setTab} tabs={[["describe", "Describe"], ["look", "Look"], ["mood", "Mood"], ["chat", "Chat picture"]]} />
+          <MakerTabs label="Maker sections" tab={tab} setTab={setTab} tabs={[["describe", "Describe"], ["build", "Build"], ["chat", "Chat picture"]]} />
           <div className="mk-body" role="tabpanel">
             {tab === "describe" && <DescribePanel forWhat="pip" look={look} setLook={change} say={setSay} companion={companion} />}
-            {tab === "look" && <LookPanel forWhat="pip" look={look} setLook={change} companion={companion} />}
-            {tab === "mood" && <MoodPanel forWhat="pip" look={look} setLook={change} still={still} setStill={setStill} companion={companion} />}
+            {tab === "build" && <Builder forWhat="pip" look={look} setLook={change} companion={companion} stage={stage} still={still} setStill={setStill} peek={setPeek} before={before ?? look}
+              room={{ on: roomOn, toggle: toggleRoom }} pronouns={me.profile.pronouns} />}
             {tab === "chat" && (
               <div className="mk-pane">
                 <h2>Chat picture</h2>

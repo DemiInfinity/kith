@@ -5,6 +5,7 @@ import { pickGoogleDoc, type GoogleStatus } from "./Google";
 import { action } from "../lib/action";
 import { useCharacter } from "../lib/characters";
 import { CharacterThumb } from "./OC";
+import { reportRemark } from "../lib/remarks";
 
 interface Story { id: number; ts: number; title: string; friendLabel: string; voice: "light" | "medium"; bible: string; characterIds?: number[] }
 
@@ -38,7 +39,7 @@ function StoryView({ me, id, onBack }: { me: Me; id: number; onBack: () => void 
   const who = (a: Passage["author"]) => (a === "child" ? me.name || "Me" : a === "friend" ? s.friendLabel : name);
 
   const add = async () => {
-    try { await api(`/api/stories/${id}/passages`, { body: { author, text } }); setText(""); setMsg(""); void load(); } catch (e) { setMsg((e as Error).message); }
+    try { await api(`/api/stories/${id}/passages`, { body: { author, text } }); setText(""); setMsg(""); void load(); if (author === "child") reportRemark("stories", { kind: "story.chapter", storyId: id }); } catch (e) { setMsg((e as Error).message); }
   };
   const suggest = async (kind: "continue" | "idea" | "edit", passageId?: number) => {
     setBusy(kind);

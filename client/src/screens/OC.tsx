@@ -6,7 +6,8 @@ import { ItemViewer, MakeSheet, useDesk } from "./Desk";
 import { action } from "../lib/action";
 import type { PipStage } from "../pip3d/engine";
 import { describeLook, NEW_CHARACTER, normaliseLook, speciesGuess, type Look } from "../pip3d/look";
-import { ago, DescribePanel, fileName, LookPanel, MakerStage, MakerTabs, MoodPanel, savePng, SnapMenu, useSay, useStill } from "../pip3d/Maker";
+import { ago, DescribePanel, fileName, MakerStage, MakerTabs, savePng, SnapMenu, useSay, useStill } from "../pip3d/Maker";
+import { Builder } from "../pip3d/Builder";
 import { characterCard } from "../pip3d/card";
 import { ensureThumb } from "../pip3d/thumbs";
 import { refreshCharacters } from "../lib/characters";
@@ -17,9 +18,11 @@ import { Moodboard, StorySeeds } from "./oc/Extras";
 import { RelationshipWeb, Timeline } from "./oc/World";
 import { MapEditor, PrintMap } from "./oc/MapEditor";
 import { CharacterWorlds, countsLine, DeleteWorld, WorldForm, WorldsHome } from "./oc/Worlds";
+import { SortCharacters } from "./oc/Sort";
 import { openStory } from "./Stories";
 import { openSceneFor } from "../lib/sceneFor";
 import type { CreditField } from "../lib/authorship";
+import { lookParts, reportRemark } from "../lib/remarks";
 
 const EMPTY: Sheet = { name: "", icon: "⭐", look: "", personality: "", powers: "", backstory: "", likes: "", dislikes: "", palette: [], themeSong: "", relationships: [] };
 const REL = ["friend", "best friend", "rival", "family", "mentor", "teammate", "nemesis", "pet", "sidekick"];
@@ -37,7 +40,7 @@ function takePending(): number | null {
   return id;
 }
 
-type MakerTab = "interview" | "story" | "sheet" | "describe" | "look" | "mood";
+type MakerTab = "interview" | "story" | "sheet" | "describe" | "build";
 const thumbOk = (u?: string) => typeof u === "string" && u.startsWith("data:image/png;base64,");
 
 /** A round picture of a character: their saved thumbnail, or their icon until one is made. */
@@ -61,6 +64,9 @@ function CharacterMaker({ me, initial, all, worlds, newIn, onSaved, onDeleted, o
   const [look, setLookRaw] = useState<Look>(() => normaliseLook(initial?.sheet.model ?? { ...NEW_CHARACTER, name: initial?.sheet.name.slice(0, 20) ?? "" }));
   // A new character starts on Describe, so Pip can help straight away.
   const [tab, setTab] = useState<MakerTab>(initial ? "story" : "describe");
+  // before and after: the look this visit started with, and a look shown on the stage for a moment
+  const [startLook] = useState<Look>(() => look);
+  const [peek, setPeek] = useState<Look | null>(null);
   const [still, setStill] = useStill();
   const [stage, setStage] = useState<PipStage | null>(null);
   const [say, setSay] = useSay();
@@ -84,9 +90,16 @@ function CharacterMaker({ me, initial, all, worlds, newIn, onSaved, onDeleted, o
   const title = sheet.name.trim() || "New character";
 
   useEffect(() => { setSay(initial ? `Hi! I’m ${initial.sheet.name}.` : `Tell me how they look, and I’ll make them!`); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Little comments (lib/remarks.ts): which part of the look changed, by category only.
+  const lastLook = useRef(look);
+  useEffect(() => {
+    for (const part of lookParts(lastLook.current, look)) reportRemark("oc", { kind: "oc.look", part, characterId: initial?.id });
+    lastLook.current = look;
+  }, [look]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lastSaved = useRef<Sheet | null>(initial?.sheet ?? null);
 
   const save = async () => {
-    if (!sheet.name.trim()) { setErr("Give them a name first (it’s in Look)."); setTab("look"); return; }
+    if (!sheet.name.trim()) { setErr("Give them a name first (it’s in Build, under Style)."); setTab("build"); return; }
     setBusy(true); setErr("");
     try {
       const model: Look = { ...look, name: sheet.name.trim().slice(0, 20) };
@@ -101,6 +114,16 @@ function CharacterMaker({ me, initial, all, worlds, newIn, onSaved, onDeleted, o
       setDirty(false);
       onSaved(c);
       setSay(`Saved ${c.sheet.name}!`);
+      // What happened, for the companion's little comments (ids only, never the words).
+      const was = lastSaved.current;
+      lastSaved.current = c.sheet;
+      const characterId = c.id;
+      if (!was) reportRemark("oc", { kind: "oc.created", characterId });
+      else {
+        if (was.name !== c.sheet.name) reportRemark("oc", { kind: "oc.renamed", characterId });
+        if (c.sheet.relationships.length > was.relationships.length) reportRemark("oc", { kind: "oc.relationship", characterId });
+        reportRemark("oc", { kind: "oc.saved", characterId });
+      }
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -149,12 +172,12 @@ function CharacterMaker({ me, initial, all, worlds, newIn, onSaved, onDeleted, o
 
   return (
     <div className="maker">
-      <MakerStage look={look} still={still} onStage={setStage} title={title} say={say}
+      <MakerStage look={peek ?? look} still={still} onStage={setStage} title={title} say={say}
         fallback={initial && thumbOk(initial.sheet.thumb) ? <img src={initial.sheet.thumb} alt={`${title}’s picture`} /> : <span className="oc-thumb ph" style={{ width: 160, height: 160, fontSize: 72 }}>{sheet.icon}</span>}
         menu={<SnapMenu stage={stage} name={sheet.name} fallbackName="character" card={card} />} />
       <section className="mk-panel" aria-label={`${title}’s details`}>
         <MakerTabs label="Character sections" tab={tab} setTab={setTab}
-          tabs={[["interview", "Interview"], ["story", "Story"], ["sheet", "Sheet"], ["describe", "Describe"], ["look", "Look"], ["mood", "Mood"]]} />
+          tabs={[["interview", "Interview"], ["story", "Story"], ["sheet", "Sheet"], ["describe", "Describe"], ["build", "Build"]]} />
         <div className="mk-body" role="tabpanel">
           {tab === "story" && (
             <div className="mk-pane">
@@ -244,8 +267,8 @@ function CharacterMaker({ me, initial, all, worlds, newIn, onSaved, onDeleted, o
             </SheetView>
           )}
           {tab === "describe" && <DescribePanel forWhat="oc" look={look} setLook={setLook} say={setSay} companion={companion} />}
-          {tab === "look" && <LookPanel forWhat="oc" look={look} setLook={setLook} companion={companion} name={{ value: sheet.name, set: (v) => set({ name: v }) }} />}
-          {tab === "mood" && <MoodPanel forWhat="oc" look={look} setLook={setLook} still={still} setStill={setStill} companion={companion} />}
+          {tab === "build" && <Builder forWhat="oc" look={look} setLook={setLook} companion={companion} stage={stage} still={still} setStill={setStill} peek={setPeek} before={startLook}
+            name={{ value: sheet.name, set: (v) => set({ name: v }) }} />}
         </div>
         {err && <span className="small mk-err" role="alert">{err}</span>}
         <div className="mk-foot">
@@ -330,7 +353,7 @@ function WorldView({ id, me, all, thumbs, worlds, onPick, onNew, onBack, onChang
     const s = await api<{ id: number }>(`/api/oc/worlds/${w.id}/story`, { body: {} });
     openStory(s.id, go);
   }, "start that story");
-  const bring = action(async (cid: number) => { await api(`/api/oc/characters/${cid}/worlds`, { body: { action: "add", worldId: w.id } }); setAdding(false); changed(); refreshCharacters(); }, "add them");
+  const bring = action(async (cid: number) => { await api(`/api/oc/characters/${cid}/worlds`, { body: { action: "add", worldId: w.id } }); setAdding(false); changed(); refreshCharacters(); reportRemark("oc", { kind: "oc.world", characterId: cid, worldId: w.id }); }, "add them");
   return (
     <div className="stack ocw-view" style={{ ["--ocw" as string]: w.colour }}>
       <div className="row" style={{ flexWrap: "wrap" }}>
@@ -395,6 +418,7 @@ export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: 
   const [open, setOpen] = useState<string | null>(null);
   const [thumbs, setThumbs] = useState<Record<number, string>>({});
   const [form, setForm] = useState(false);
+  const [sorting, setSorting] = useState(false);
   const { desk, reload } = useDesk(10000);
   const load = useCallback(() => api<{ characters: Character[]; worlds: OcWorld[] }>("/api/oc").then((r) => { setChars(r.characters); setWorlds(r.worlds ?? []); }).catch(() => { setChars((c) => c ?? []); }), []);
   useEffect(() => { void load(); }, [load]);
@@ -453,11 +477,23 @@ export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: 
           <div className="row"><button className="btn ghost small" onClick={home}><Icon name="back" size={16} /> All worlds</button></div>
           <span className="mk-lbl">UNSORTED: IN NO WORLD YET</span>
           <CharGrid chars={unsorted} thumbs={thumbs} onPick={setPicked} onNew={() => newCharacter(null)} newHint="in no world yet" />
-          <span className="small">Put a character in a world from their Story tab (Worlds), or make a world first.</span>
+          {unsorted.length > 0 && <SortCharacters chars={unsorted} worlds={worlds} thumbs={thumbs} preselect={unsorted.map((c) => c.id)} onDone={() => { void load(); refreshCharacters(); }} />}
         </div>
       ) : (
         <>
+          {/* Characters made before worlds existed (or outside one) are found here, ready to sort. */}
+          {unsorted.length > 0 && !sorting && (
+            <div className="oc-sort-banner" role="status">
+              <span><b>{unsorted.length === 1 ? "1 character isn’t" : `${unsorted.length} characters aren’t`} in a world yet</b>: {unsorted.slice(0, 4).map((c) => c.sheet.name).join(", ")}{unsorted.length > 4 ? "…" : ""}</span>
+              <button className="btn small" onClick={() => setSorting(true)}>Sort them</button>
+            </div>
+          )}
+          {sorting && (
+            <SortCharacters chars={[...unsorted, ...(chars ?? []).filter((c) => (c.worldIds ?? []).length)]} worlds={worlds} thumbs={thumbs}
+              preselect={unsorted.map((c) => c.id)} onClose={() => setSorting(false)} onDone={() => { void load(); refreshCharacters(); }} />
+          )}
           <WorldsHome worlds={worlds} unsorted={unsorted.length} onOpen={setWhere} onUnsorted={() => setWhere("unsorted")} onNew={() => setForm(true)} />
+          {!sorting && (chars ?? []).length > 0 && worlds.length > 0 && <div className="row"><button className="chip" onClick={() => setSorting(true)}>Move characters between worlds</button></div>}
           {form && <WorldForm world={null} onClose={() => setForm(false)} onSaved={(w) => { setForm(false); void load(); setWhere(w.id); }} />}
           {chars !== null && chars.length === 0 && worlds.length === 0 && <span className="small">Start with a world (a story or universe for your characters), then make characters in it with {name} helping.</span>}
           <b>Gallery</b>

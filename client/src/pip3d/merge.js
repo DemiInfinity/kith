@@ -41,7 +41,7 @@ function flipIfMirrored(idx, m) {
  * gets texture coordinates wrapped round the node's upright axis, so its pattern carries on from
  * part to part at the same size.
  */
-function colourGeo(mesh, m, withUv = false) {
+export function colourGeo(mesh, m, withUv = false) {
   const src = mesh.geometry, pos = src.attributes.position, nor = src.attributes.normal, col = src.attributes.color;
   const n = pos.count, P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3);
   _n.getNormalMatrix(m);
@@ -61,12 +61,19 @@ function colourGeo(mesh, m, withUv = false) {
     for (let i = 0; i < n; i++) { U[i * 2] = (Math.atan2(P[i * 3], P[i * 3 + 2]) / (Math.PI * 2) + .5) * 6; U[i * 2 + 1] = P[i * 3 + 1] * 8; }
     g.setAttribute("uv", new THREE.BufferAttribute(U, 2));
   }
+  // A pattern drawn in the shader (toon.js): its code, and where on the tile, wrapped round the
+  // node's upright axis so it carries on from part to part at the same size. Every part gets both
+  // (plain parts code 0), so any parts can be merged together.
+  const code = mesh.userData.pat || mesh.material.userData?.pat || 0, PA = new Float32Array(n).fill(code), PU = new Float32Array(n * 2);
+  if (code) for (let i = 0; i < n; i++) { PU[i * 2] = (Math.atan2(P[i * 3], P[i * 3 + 2]) / (Math.PI * 2) + .5) * 6; PU[i * 2 + 1] = P[i * 3 + 1] * 8; }
+  g.setAttribute("pat", new THREE.BufferAttribute(PA, 1));
+  g.setAttribute("puv", new THREE.BufferAttribute(PU, 2));
   g.setIndex(Array.from(flipIfMirrored(indexed(src), m)));
   return g;
 }
 
 /** The part's outline hull in the node's space: position, the push (olDir) and the outline colour. */
-function outlineGeo(mesh, m, ol) {
+export function outlineGeo(mesh, m, ol) {
   const src = mesh.geometry, pos = src.attributes.position, nor = src.attributes.normal, n = pos.count;
   const P = new Float32Array(n * 3), D = new Float32Array(n * 3), C = new Float32Array(n * 3);
   _c.set(ol.color);
@@ -82,6 +89,38 @@ function outlineGeo(mesh, m, ol) {
   g.setAttribute("color", new THREE.BufferAttribute(C, 3));
   g.setIndex(Array.from(flipIfMirrored(indexed(src), m)));
   return g;
+}
+
+/**
+ * Merges every part of a tail group (all its tails) into one mesh and one outline, each vertex
+ * carrying `tw`: how far along it is (0 at the root, 1 at `reach`) and its tail's phase
+ * (`userData.phase` on the part), for the wag in the shader (toon.js). Returns the two meshes.
+ */
+export function mergeWag(group, mat, outlineMat, reach) {
+  group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const geos = [], outs = [], parts = [];
+  group.traverse((o) => { if (o.isMesh && !o.userData.isOutline) parts.push(o); });
+  const tw = (g, phase) => {
+    const p = g.attributes.position, T = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) { _v.fromBufferAttribute(p, i); T[i * 2] = Math.min(1, _v.length() / reach); T[i * 2 + 1] = phase; }
+    g.setAttribute("tw", new THREE.BufferAttribute(T, 2));
+    return g;
+  };
+  for (const c of parts) {
+    _m.multiplyMatrices(inv, c.matrixWorld);
+    const phase = c.userData.phase ?? 0;
+    const g = colourGeo(c, _m); g.deleteAttribute("pat"); g.deleteAttribute("puv"); geos.push(tw(g, phase));
+    const ol = c.children.find((x) => x.userData.isOutline);
+    if (ol) outs.push(tw(outlineGeo(c, _m, ol.userData.isOutline), phase));
+  }
+  for (const c of parts) { c.removeFromParent(); c.geometry.dispose(); c.material.dispose?.(); }
+  group.clear();
+  const out = [];
+  if (geos.length) { const g = mergeGeometries(geos, false); for (const x of geos) x.dispose(); const m = new THREE.Mesh(g, mat); m.userData.merged = true; group.add(m); out.push(m); }
+  if (outs.length) { const g = mergeGeometries(outs, false); for (const x of outs) x.dispose(); const m = new THREE.Mesh(g, outlineMat); m.renderOrder = -1; m.userData.merged = true; group.add(m); out.push(m); }
+  group.userData.premerged = true;
+  return out;
 }
 
 function mergeable(o) {
@@ -101,7 +140,7 @@ export function mergeRigid(node, mats) {
   const byRamp = new Map(), outlines = [], gone = [], nested = [];
   const walk = (o) => {
     for (const c of o.children) {
-      if (c.userData.anim) { nested.push(c); continue; }
+      if (c.userData.anim) { if (!c.userData.premerged) nested.push(c); continue; }
       if (mergeable(c)) {
         _m.multiplyMatrices(inv, c.matrixWorld);
         const ramp = c.material.gradientMap, map = c.material.map ?? null, key = map ? `${ramp?.uuid}:${map.uuid}` : ramp;

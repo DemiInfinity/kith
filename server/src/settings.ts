@@ -185,6 +185,13 @@ export const ParentSettings = z.object({
   heartbeat: z.object({
     checklist: z.string().max(2000).default(DEFAULT_HEARTBEAT),
   }).default({ checklist: DEFAULT_HEARTBEAT }),
+  // Photos in chat (only once a photo checker is set up on the server). `approval`: after the
+  // checker and Claude's own check, each photo waits for the parent to OK it before the companion
+  // sees it (on for the trial). `dailyCap`: how many photos a day can be checked at all.
+  photos: z.object({
+    approval: z.boolean().default(true),
+    dailyCap: z.number().int().min(1).max(50).default(10),
+  }).default({ approval: true, dailyCap: 10 }),
 });
 export type ParentSettings = z.infer<typeof ParentSettings>;
 
@@ -224,6 +231,8 @@ export const CompanionProfile = z.object({
   name: z.string().trim().min(1).max(24).default("Pip"),
   look: z.enum(LOOKS).default("buddy"),
   traits: z.array(z.enum(TRAITS)).max(3).default(["Curious", "Funny", "Encouraging"]),
+  /** How Pip is talked about, from a set list (catalogue.json); separate from its 3D look and style. */
+  pronouns: z.enum(["it/its", "she/her", "he/him", "they/them"]).default("it/its"),
   chatty: z.number().int().min(0).max(100).default(62),
   silly: z.number().int().min(0).max(100).default(70),
   detail: z.number().int().min(0).max(100).default(40),
@@ -246,6 +255,9 @@ export const CompanionProfile = z.object({
   notifications: z
     .object({ checkins: z.boolean().default(true), reminders: z.boolean().default(true), deskReady: z.boolean().default(true) })
     .default({ checkins: true, reminders: true, deskReady: true }),
+  // Little comments while she creates (the speech bubble from the header picture): hers to set.
+  // "sometimes" is "Now and then"; the limits for each are in companion/remarks.ts.
+  remarks: z.enum(["off", "sometimes", "chatty"]).default("sometimes"),
   // soul.md and identity.md notes: the child's own words. No safeguards live here; they can't override them.
   soul: z.string().max(3000).default(""),
   identityNotes: z.string().max(2000).default(""),

@@ -70,15 +70,15 @@ export function kithMark(g: CanvasRenderingContext2D, w: number, h: number) {
 const loadImage = (src: string) => new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
 async function fonts() { try { await document.fonts.ready; } catch { /* the default fonts will do */ } }
 
-/** Every mood in a 4×3 grid, with names, and the look's colours in the last cell. */
+/** Every mood in a grid (five across), with names, and the look's colours in the last cell. */
 export async function expressionSheet(stage: PipStage, look: Look, name: string): Promise<HTMLCanvasElement> {
   await fonts();
-  const cell = 300, gap = 20, pad = 48, top = 150, cols = 4, label = 44;
-  const W = pad * 2 + cols * cell + (cols - 1) * gap, H = top + 3 * (cell + label) + 2 * gap + 70;
+  const cell = 300, gap = 20, pad = 48, top = 150, cols = 5, label = 44, rows = Math.ceil((MOODS.length + 1) / cols);
+  const W = pad * 2 + cols * cell + (cols - 1) * gap, H = top + rows * (cell + label) + (rows - 1) * gap + 70;
   const { cv, g } = sheet(W, H);
   title(g, name || "Unnamed", "Expression sheet", pad, 74, W - pad * 2);
   const pics = stage.moodPictures(MOODS, cell);
-  const cells = gridCells(12, cols, cell, gap, pad, top).map((c, i) => ({ x: c.x, y: c.y + Math.floor(i / cols) * label }));
+  const cells = gridCells(MOODS.length + 1, cols, cell, gap, pad, top).map((c, i) => ({ x: c.x, y: c.y + Math.floor(i / cols) * label }));
   for (const [i, m] of MOODS.entries()) {
     const { x, y } = cells[i];
     g.fillStyle = "#2A1C27"; g.beginPath(); g.roundRect(x, y, cell, cell + label, 22); g.fill();
@@ -87,7 +87,7 @@ export async function expressionSheet(stage: PipStage, look: Look, name: string)
     g.fillStyle = INK; g.font = `800 24px ${SANS}`; g.textAlign = "center"; g.fillText(MOOD_NAMES[m], x + cell / 2, y + cell + 31); g.textAlign = "left";
   }
   // The last cell: the colours.
-  const { x, y } = cells[11];
+  const { x, y } = cells[MOODS.length];
   g.strokeStyle = "#4A3046"; g.lineWidth = 2; g.beginPath(); g.roundRect(x + 1, y + 1, cell - 2, cell + label - 2, 22); g.stroke();
   g.fillStyle = SOFT; g.font = `800 20px ${SANS}`; g.fillText("PALETTE", x + 24, y + 42);
   lookPalette(look).forEach((s, i) => {

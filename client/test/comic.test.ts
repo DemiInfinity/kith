@@ -12,7 +12,7 @@ describe("the scene composer", () => {
   });
   it("has no affectionate moods or close-contact gestures", () => {
     expect(SCENE_MOODS).not.toContain("loving");
-    expect(SCENE_GESTURES).toEqual(["none", "wave", "nod", "clap", "shrug", "think"]);
+    expect(SCENE_GESTURES).toEqual(["none", "wave", "nod", "clap", "shrug", "think", "dance", "cheer", "thumbsup", "facepalm", "peek", "spin", "bow", "salute"]);
   });
   it("keeps bubbles inside the panel and apart from each other", () => {
     const heads = [0.3, 0.42, 0.55, 0.62];

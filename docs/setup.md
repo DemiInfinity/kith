@@ -274,22 +274,72 @@ one. That covers PDF, Word (.docx), OpenDocument (.odt), RTF, text, Markdown, CS
 server reads the text (the first 12,000 characters) and nothing else, and it goes through the same safety check and
 redaction as her messages. Nothing to set up.
 
-### Photos in chat (off until a detector is set up)
+### Photos in chat
 
-Photos, including JPEG, PNG, WebP, GIF and iPhone HEIC/HEIF, are **refused until a child-safety image detector is set
-up**. The app shows the photo option greyed out with the reason, and the parent view's status list says "Photos in
-chat: Off (not set up)". This is on purpose: the [minors policy](minors-policy.md#images) says detection comes first.
+Photos (JPEG, PNG, WebP, GIF and iPhone HEIC/HEIF) are **refused until a photo checker is set up**. The app shows the
+photo option greyed out with the reason, and the parent view's status list says "Photos in chat: Off (not set up)".
+This is on purpose: the [minors policy](minors-policy.md#images) says detection comes first.
 
-Kith doesn't ship a detector, because the real ones (Thorn Safer, the IWF hash list, PhotoDNA) are licensed to
-organisations. Instead, it talks to any detector through one small HTTP contract, so you (or whoever licenses one)
-run an adapter that answers it:
+**What checks a photo once it's on:** a local photo checker on this server (two open models, NudeNet and CLIP, on the
+CPU: no photo leaves home for it), then Claude's own image safety check, then **your OK** for each photo (on by
+default for the trial). **What doesn't:** there's no matching against known child sexual abuse images. Those hash
+lists (Thorn Safer, the IWF list, PhotoDNA) are licensed to organisations, not families. The local checker is a
+strict classifier: it refuses anything that looks like nudity, sexual content, underwear or swimwear, gore, violence,
+self-harm, weapons or drugs, and it can be wrong. See [safety](safety.md#images) for the whole flow.
+
+#### Switching photos on
+
+1. Build and start the checker (it's in the `photos` profile; add `--profile voice` too if you use voice):
+
+   ```bash
+   docker compose --profile photos up -d --build
+   ```
+
+   The build downloads the model weights once, at pinned revisions, and checks each one's SHA-256; a file that doesn't
+   match stops the build. It also runs the checker's tests against the real models. The image is about 600 MB. At
+   runtime the container has no internet (it's on its own internal network, `photoland`, which only Kith shares),
+   a read-only filesystem, no Linux capabilities and limits on memory (`KITH_MEM_IMAGECHECK`, default 1280m; it uses
+   about 800 MB) and processes. A photo took about 0.06 s on a fast laptop (0.12 s on one thread); expect a few
+   tenths of a second on a home server's CPU (`KITH_IMAGECHECK_THREADS`, default 2).
+2. Point Kith at it in `.env`:
+
+   ```bash
+   KITH_IMAGE_SAFETY_DETECTOR=http
+   KITH_IMAGE_SAFETY_URL=http://imagecheck:8080/check
+   KITH_IMAGE_SAFETY_NAME="Local photo checker"   # what the parent view and reports call it
+   KITH_IMAGE_SAFETY_TOKEN=                         # optional: a long random string; the checker then wants it too
+   ```
+
+3. Restart Kith (`docker compose --profile photos up -d`). In the parent view, the **Photos in chat** card should say
+   the checker is running. Tap **Test the photo checker**: it sends a harmless picture made on the server through the
+   checker and says how long it took.
+4. In the same card: **OK each photo before Pip sees it** (on by default) and **Photos a day** (10 by default). Turning
+   the OK off later means a photo that passes both checks goes straight to the companion.
+
+**Switching photos off:** empty `KITH_IMAGE_SAFETY_DETECTOR` in `.env` and restart Kith; you can stop the checker with
+`docker compose stop imagecheck`. If the checker stops or breaks while it's still set, photos are refused (it fails
+closed), never let through.
+
+**Tuning it:** each signal has a low threshold (`imagecheck/checker.py`, `DEFAULT_RULES`). If it refuses too many
+ordinary photos, raise one in `.env`, for example `KITH_IMAGECHECK_THRESHOLDS=nudenet_covered=0.7` (several are
+comma-separated), then `docker compose --profile photos up -d`. A threshold can be raised or lowered (0.01–0.95), never
+switched off. The descriptions CLIP compares against are in `imagecheck/prompts.py` (change them and rebuild).
+
+**What's kept:** nothing. A photo waiting for your OK is only in Kith's memory, for 24 hours at most, and is deleted
+as soon as you decide (or when the server restarts). Afterwards the chat keeps "🖼️ name" and whether it was OK'd.
+The checker keeps and logs nothing about photos.
+
+#### The detector contract
+
+The local checker, or any other detector (an adapter for a licensed hash-matching service, if you ever have one),
+answers one small HTTP contract:
 
 ```bash
 KITH_IMAGE_SAFETY_DETECTOR=http
-KITH_IMAGE_SAFETY_URL=https://detector.example/check   # https, or http to localhost / a private address / a container name
-KITH_IMAGE_SAFETY_TOKEN=…                              # optional, sent as "Authorization: Bearer …"
-KITH_IMAGE_SAFETY_NAME="Thorn Safer"                   # optional, what the parent view and reports call it
-KITH_IMAGE_SAFETY_TIMEOUT_MS=15000                     # optional
+KITH_IMAGE_SAFETY_URL=http://imagecheck:8080/check   # https, or http to localhost / a private address / a container name
+KITH_IMAGE_SAFETY_TOKEN=…                            # optional, sent as "Authorization: Bearer …"
+KITH_IMAGE_SAFETY_NAME="Local photo checker"         # optional, what the parent view and reports call it
+KITH_IMAGE_SAFETY_TIMEOUT_MS=15000                   # optional
 ```
 
 For each photo, Kith `POST`s JSON to that URL. The photo has already been cleaned: metadata stripped, at most 1568 px.
@@ -299,18 +349,21 @@ For each photo, Kith `POST`s JSON to that URL. The photo has already been cleane
   "hashes": { "md5": "…", "sha1": "…", "sha256": "…" } }
 ```
 
-The hashes are of the file as it was uploaded, for exact-match hash lists. The adapter answers `200` with
-`{ "match": false }` or `{ "match": true, "label": "…" }`. Anything else (another status, a timeout, no boolean
-`match`) counts as "couldn't check", and the photo is refused.
+The hashes are of the file as it was uploaded, for exact-match hash lists. The detector answers `200` with
+`{ "match": false }` or `{ "match": true, "label": "…" }`. A classifier also sends `"categories"` (the local checker
+sends `nudity`, `sexual`, `underwear_swimwear`, `gore`, `violence`, `self_harm`, `weapons` or `drugs`, with `"scores"`
+and `"ms"`). Anything else (another status, a timeout, no boolean `match`) counts as "couldn't check", and the photo
+is refused. Kith also asks `GET /health` next to the URL, for the parent view's "running".
 
-- **On a match**, the photo is refused and never kept. She's told first, then you get a "now" report.
-- **On a clear answer**, Claude's safety model looks at the photo too, and only then does the companion see it, for
-  that one turn. Kith never stores photos.
-- **Before you switch it on**, check what the detector's service keeps and where. Photos of your child go to it.
-  Restart Kith after changing these settings. The startup log says "Photos in chat are off: …" while there's no
-  detector.
-
-Details are in [safety](safety.md#images).
+- **A match with categories** (a classifier: "this looks unsafe") is refused and never kept. She's told first, then
+  you get a "now" report for nudity, sexual content or self-harm, or a "today" report for the rest.
+- **A match without categories** (a known-image list) is refused, and you get a "now" report with the CEOP and IWF
+  advice.
+- **On a clear answer**, Claude's safety model looks at the photo too, then (with your OK on) it waits for you, and
+  only then does the companion see it, for that one turn. Kith never stores photos.
+- **Before you use any other detector**, check what its service keeps and where. Photos of your child go to it. The
+  local checker sends nothing anywhere. Restart Kith after changing these settings. The startup log says "Photos in
+  chat are off: …" while there's no detector.
 
 ## 9. Running it
 

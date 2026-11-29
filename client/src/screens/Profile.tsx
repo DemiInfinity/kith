@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { api, type AppState, type Job, type Me, type Mood } from "../api";
+import { api, type AppState, type Job, type Me, type Mood, type Profile as ProfileT } from "../api";
 import { CompanionPic } from "../components/CompanionPic";
 import { Markdown, Toggle, UsageLimits, clock, doingText } from "../components/bits";
 import { Icon, IL, type IconName } from "../components/Icons";
@@ -197,7 +197,7 @@ export function Profile({ me, state, mood, go, initialTab = "desk", panel = fals
 }
 
 /** Settings: everything about you and the companion, including usage (energy). */
-export function Settings({ me, go, state }: { me: Me; go: (to: string) => void; state: AppState | null }) {
+export function Settings({ me, go, state, onSaved }: { me: Me; go: (to: string) => void; state: AppState | null; onSaved?: (p: ProfileT) => void }) {
   const name = me.profile.name;
   const deskToday = useDeskToday();
   const logout = async () => { const r = await api<{ redirect?: string | null }>("/auth/logout", { body: {} }).catch(() => ({ redirect: null })); location.href = r.redirect || "/"; };
@@ -230,6 +230,7 @@ export function Settings({ me, go, state }: { me: Me; go: (to: string) => void; 
           </button>
         ))}
       </div>
+      <div className="setsec"><RemarkSetting me={me} onSaved={onSaved} /></div>
       {isChildMacApp() && <div className="setsec"><MusicSetting name={name} /></div>}
       <button className="btn ghost small" onClick={logout}>Sign out</button>
       <span className="small">{name} is an AI, not a person. It lives on your family’s home server.</span>
@@ -237,6 +238,29 @@ export function Settings({ me, go, state }: { me: Me; go: (to: string) => void; 
   );
 }
 
+
+const REMARK_CHOICES = [["off", "Off"], ["sometimes", "Now and then"], ["chatty", "Chatty"]] as const;
+/** Settings › {name}: the little comments from its picture while she creates (lib/remarks.ts). Hers to choose. */
+function RemarkSetting({ me, onSaved }: { me: Me; onSaved?: (p: ProfileT) => void }) {
+  const name = me.profile.name;
+  const [level, setLevel] = useState(me.profile.remarks ?? "sometimes");
+  const pick = action(async (l: typeof level) => {
+    setLevel(l);
+    onSaved?.(await api<ProfileT>("/api/profile", { method: "PUT", body: { remarks: l } }));
+  }, "change that");
+  return (
+    <>
+      <b style={{ display: "block", margin: "6px 0 10px" }}>Little comments while you create</b>
+      <div className="card" style={{ gap: 8 }}>
+        <span className="small">While you’re in the OC workshop, the builder, Study, Art or Stories, {name} sometimes pops up a short comment from its picture. Tap one to answer, or just carry on.</span>
+        <div className="chips" role="radiogroup" aria-label="Little comments while you create">
+          {REMARK_CHOICES.map(([k, l]) => <button key={k} role="radio" aria-checked={level === k} className={`chip ${level === k ? "on" : ""}`} onClick={() => pick(k)}>{l}</button>)}
+        </div>
+        <span className="small">{level === "off" ? `Off: ${name} stays quiet while you work.` : `${level === "chatty" ? "A bit more often" : "Every so often"}, never in quiet hours. They aren’t saved, and ${me.parentLabel} only sees how many there were today.`}</span>
+      </div>
+    </>
+  );
+}
 
 /** The Mac app only: Pip listens along when Apple Music or Spotify plays. Song names are off to start with. */
 function MusicSetting({ name }: { name: string }) {

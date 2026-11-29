@@ -11,7 +11,8 @@ import { languageNote } from "../study/languages.js";
 export const MODES = ["chat", "talk", "oc", "study", "art", "story", "language"] as const;
 export type Mode = (typeof MODES)[number];
 
-export interface ModeCtx { subjectId?: number; coursework?: boolean; storyId?: number; lang?: string; topic?: string }
+/** remarkId: she tapped one of the little comments to answer it (companion/remarks.ts). */
+export interface ModeCtx { subjectId?: number; coursework?: boolean; storyId?: number; lang?: string; topic?: string; remarkId?: string }
 
 /** Spend label for the ledger. */
 export function spendKind(mode: Mode) {

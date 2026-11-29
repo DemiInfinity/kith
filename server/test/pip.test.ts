@@ -122,9 +122,10 @@ describe("describing a look with words", () => {
     expect(c.look).toMatchObject({ kind: "chibi", ears: "fox", hairStyle: "short", hair: "orange", outfit: "mint", outfitStyle: "hoodie" });
   });
   it("says 'not yet' for parts that don't exist", () => {
-    const r = matchLook("a dragon blob with wings and a crown");
-    expect(r.notYet).toEqual(["crown"]);
+    const r = matchLook("a dragon blob with wings and a jetpack");
+    expect(r.notYet).toEqual(["jetpack"]);
     expect(r.look.wear).toContain("wings"); // small wings are a part now
+    expect(matchLook("a chibi with a crown").look.hat).toEqual({ id: "crown" }); // and so is a crown
     expect(r.refused).toBe(false);
   });
   it("refuses romantic or grown-up looks and changes nothing", () => {

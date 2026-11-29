@@ -20,6 +20,8 @@ export const SPRINGS = {
   back: { stiffness: 45, damping: 6, turn: 0.3, hop: 0.02, max: 0.32 },
   tail: { stiffness: 55, damping: 5, turn: 0.3, hop: 0.02, max: 0.35 },
   ear: { stiffness: 160, damping: 12, turn: 0.12, hop: 0.012, max: 0.25 },
+  /** Floppy ears (dog, lop bunny, sheep): soft and bouncy. */
+  floppyEar: { stiffness: 50, damping: 4.5, turn: 0.3, hop: 0.03, max: 0.45 },
   animalTail: { stiffness: 60, damping: 5.5, turn: 0.35, hop: 0.025, max: 0.4 },
 } as const satisfies Record<string, SpringSpec>;
 

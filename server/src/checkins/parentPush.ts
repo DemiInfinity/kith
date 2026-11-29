@@ -21,7 +21,7 @@ async function deliver(db: DB, n: ParentNote, showSummary: boolean, ttl: number,
   return pushReady() ? sendTo(db, "parent", p, ttl) : 0;
 }
 
-export type ParentKind = "report-now" | "report-today" | "report-fyi" | "weekly" | "budget" | "test" | "language";
+export type ParentKind = "report-now" | "report-today" | "report-fyi" | "weekly" | "budget" | "test" | "language" | "photo";
 
 export interface ParentNote { kind: ParentKind; summary?: string }
 
@@ -35,6 +35,7 @@ export function parentPayload(n: ParentNote, showSummary: boolean) {
     budget: "There's an update about this month's energy.",
     test: "Notifications from Kith reach this device.",
     language: "A language request is waiting for you.",
+    photo: "A photo is waiting for you to OK it.",
   };
   const isReport = n.kind.startsWith("report-");
   const body = isReport && showSummary && n.summary ? n.summary.replace(/\s+/g, " ").slice(0, 140) : (n.kind === "budget" || n.kind === "language") && n.summary ? n.summary : generic[n.kind];
@@ -43,7 +44,7 @@ export function parentPayload(n: ParentNote, showSummary: boolean) {
 
 function wanted(db: DB, kind: ParentKind): boolean {
   const p = loadParentSettings(db).notify;
-  if (kind === "test" || kind === "language") return true; // a request only the parent can answer
+  if (kind === "test" || kind === "language" || kind === "photo") return true; // a request only the parent can answer
   if (kind === "report-now") return p.now;
   if (kind === "report-today") return p.today;
   if (kind === "report-fyi") return p.fyi;

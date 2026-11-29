@@ -29,6 +29,30 @@ export function acceptFor(kind: "document" | "image"): string {
   return kind === "image" ? [...IMAGE_EXT, ...IMAGE_MIME].join(",") : [...DOC_EXT, ...DOC_MIME].join(",");
 }
 
+/** A photo she sent, when the grown-up OKs photos first (the server keeps it on her message's meta). */
+export type PhotoState = "waiting" | "approved" | "declined" | "expired";
+
+/** The line under her message, kindly worded. */
+export function photoStateWords(state: PhotoState, parent: string, companion: string): string {
+  switch (state) {
+    case "waiting": return `Waiting for ${parent} to OK it`;
+    case "approved": return `${parent} OK’d it, so ${companion} can see it`;
+    case "declined": return `${parent} didn’t OK this one, so ${companion} hasn’t seen it`;
+    case "expired": return `Deleted before ${parent} could look. You can share it again`;
+  }
+}
+
+/** The photo's state from a message's meta, if it has one. */
+export function photoStateOf(meta: string | null): PhotoState | null {
+  if (!meta || !meta.includes("\"photo\"")) return null;
+  try {
+    const s = (JSON.parse(meta) as { photo?: { state?: string } }).photo?.state;
+    return s === "waiting" || s === "approved" || s === "declined" || s === "expired" ? s : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A guess from the name and type, only to say "photos are off" before uploading anything. */
 export function looksLikeImage(f: { name: string; type: string }): boolean {
   const n = f.name.toLowerCase();

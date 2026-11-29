@@ -1,7 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { acceptFor, attachmentMarker, looksLikeImage, preflight, UPLOAD_LIMIT, uploadFile } from "../src/lib/upload";
+import { acceptFor, attachmentMarker, looksLikeImage, photoStateOf, photoStateWords, preflight, UPLOAD_LIMIT, uploadFile } from "../src/lib/upload";
 
 afterEach(() => { vi.unstubAllGlobals(); });
+
+describe("a photo waiting for the grown-up's OK", () => {
+  it("reads the state from her message, and words it kindly", () => {
+    expect(photoStateOf(JSON.stringify({ photo: { state: "waiting", name: "cat" } }))).toBe("waiting");
+    expect(photoStateOf(JSON.stringify({ report: {} }))).toBeNull();
+    expect(photoStateOf(JSON.stringify({ photo: { state: "nonsense" } }))).toBeNull();
+    expect(photoStateOf("{not json \"photo\"")).toBeNull();
+    expect(photoStateOf(null)).toBeNull();
+    expect(photoStateWords("waiting", "Mum", "Pip")).toBe("Waiting for Mum to OK it");
+    expect(photoStateWords("approved", "Mum", "Pip")).toMatch(/Mum OK’d it/);
+    expect(photoStateWords("declined", "Mum", "Pip")).toMatch(/didn’t OK this one/);
+    expect(photoStateWords("expired", "Mum", "Pip")).toMatch(/share it again/);
+  });
+});
 
 describe("sharing a file in chat", () => {
   it("offers documents and photos (iPhone HEIC too) in the pickers", () => {

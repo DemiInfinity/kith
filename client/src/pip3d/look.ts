@@ -2,6 +2,7 @@
 // lists (server/src/pip/look.ts): anything not on them is refused, so keep the two in step.
 
 import { type Decal, normaliseDecal } from "./decalData";
+import { CAT, HELD, has, part, SLOTS, type Slot } from "./catalogue";
 
 export const KINDS = ["blob", "chibi"] as const;
 
@@ -28,12 +29,11 @@ export const DEFAULT_TUNE: Tune = { head: 1, eyes: 1, eyeShape: 0, hair: 1, ears
 export const HEX = /^#[0-9A-F]{6}$/;
 export const HAIR_STYLES = ["short", "long", "twin", "bob", "ponytail", "buns", "curly", "braids"] as const;
 export const OUTFIT_STYLES = ["hoodie", "dress", "dungarees", "tracksuit", "pyjamas"] as const;
-export const MOODS = ["listening", "happy", "excited", "thinking", "surprised", "shy", "proud", "loving", "cheeky", "sad", "sleepy"] as const;
+/** The moods: version 1's eleven, then the builder's (the same list as catalogue.json; a test keeps them in step). */
+export const MOODS = ["listening", "happy", "excited", "thinking", "surprised", "shy", "proud", "loving", "cheeky", "sad", "sleepy",
+  "confused", "determined", "cosy", "curious", "silly", "focused", "worried"] as const;
 /** What each mood is called on screen and in the expression sheet. */
-export const MOOD_NAMES: Record<(typeof MOODS)[number], string> = {
-  listening: "Listening", happy: "Happy", excited: "Excited", thinking: "Thinking", surprised: "Surprised", shy: "Shy",
-  proud: "Proud", loving: "Loving", cheeky: "Cheeky", sad: "Sad", sleepy: "Sleepy",
-};
+export const MOOD_NAMES = Object.fromEntries(CAT.moods.map((m) => [m.id, m.name])) as Record<(typeof MOODS)[number], string>;
 export const ACTIVITIES =["none", "study", "art", "writing", "cocoa", "sleepy"] as const;
 export const BEANIES = ["#E3A91C", "#E25C6E", "#6C8FE6", "#7FD0C9"] as const;
 
@@ -81,7 +81,26 @@ export interface Look {
   tune?: Tune;
   /** Stickers and drawing on the hoodie (chibi) or the tummy (blob): vector data only (decal.ts). */
   decal?: Decal;
+  // ── version 2: the builder (catalogue.json). Each one left out falls back to the fields above (resolveLook). ──
+  v?: 2;
+  /** The style preset it started from: face and outfit defaults only, never a lock or a body shape. */
+  build?: string;
+  eyes?: EyeOpts;
+  brows?: string;
+  face?: string[];
+  clothes?: Partial<Record<Slot, Piece>>;
+  hat?: { id: string; c?: string };
+  acc?: { id: string; c?: string }[];
+  ear?: EarOpts;
+  tail?: TailOpts;
+  /** The idle animations it plays now and then while it's awake. */
+  idles?: string[];
 }
+/** A piece of clothing: which, its colour and its pattern. */
+export interface Piece { id: string; c?: string; p?: string }
+export interface EyeOpts { shape?: string; pupil?: string; iris?: string; shine?: string; lashes?: string; glow?: string; left?: string; right?: string }
+export interface EarOpts { id: string; c?: string; inner?: string; tip?: string; size?: number; angle?: number; droop?: number }
+export interface TailOpts { id: string; c?: string; tip?: string; n?: number; len?: number; thick?: number; curl?: number; fluff?: number; angle?: number }
 
 /** The colours actually drawn: a free colour when there is one, else the named one. */
 export const hairColour = (l: Pick<Look, "hair" | "hairHex">) => l.hairHex ?? HAIR[l.hair];
@@ -116,7 +135,7 @@ export function musicWear(wear: Iterable<Look["wear"][number]>, playing: boolean
 }
 
 export const DEFAULT_LOOK: Look = {
-  name: "Pip", kind: "blob", style: "glossy", palette: "pip", pattern: "plain", ears: "none", wear: [], hair: "dark", hairStyle: "long",
+  v: 2, name: "Pip", kind: "blob", style: "glossy", palette: "pip", pattern: "plain", ears: "none", wear: [], hair: "dark", hairStyle: "long",
   ahoge: false, eyesC: "amber", skin: "light", outfit: "lilac", outfitStyle: "hoodie", mood: "listening", activity: "none", beanie: "#E3A91C",
 };
 /** A new character starts as an anime chibi with no name. */
@@ -167,7 +186,206 @@ function optionalExtras(r: Record<string, unknown>, base: Look): Partial<Look> {
   }
   const decal = r.decal !== undefined ? normaliseDecal(r.decal) : base.decal;
   if (decal) out.decal = decal;
+  return { ...out, ...builderExtras(r, base) };
+}
+
+// ── version 2: the builder's fields, checked against the catalogue (unknown ones are left out) ──
+const hexIn = (v: unknown) => (typeof v === "string" && HEX.test(v.toUpperCase()) ? v.toUpperCase() : undefined);
+const clampIn = (v: unknown, [lo, hi]: [number, number]) => (typeof v === "number" && Number.isFinite(v) ? Math.round(Math.max(lo, Math.min(hi, v)) * 100) / 100 : undefined);
+const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+/** Drops the keys whose value is undefined (so a look stays small and compares cleanly). */
+const tidy = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+function builderExtras(r: Record<string, unknown>, base: Look): Partial<Look> {
+  const out: Partial<Look> = { v: 2 };
+  const pick = <K extends keyof Look>(k: K, fn: (v: unknown) => Look[K] | undefined) => { const v = k in r ? fn(r[k]) : base[k]; if (v !== undefined) out[k] = v as Look[K]; };
+  pick("build", (v) => (has(CAT.builds, v) ? v : undefined));
+  pick("brows", (v) => (has(CAT.brows, v) ? v : undefined));
+  pick("eyes", (v) => { const e = obj(v); if (!e) return undefined; const E = CAT.eyes;
+    const o = tidy({ shape: has(E.shapes, e.shape) ? e.shape : undefined, pupil: has(E.pupils, e.pupil) ? e.pupil : undefined, iris: has(E.irises, e.iris) ? e.iris : undefined,
+      shine: has(E.shines, e.shine) ? e.shine : undefined, lashes: has(E.lashes, e.lashes) ? e.lashes : undefined, glow: has(E.glows, e.glow) ? e.glow : undefined, left: hexIn(e.left), right: hexIn(e.right) });
+    return Object.keys(o).length ? o : undefined; });
+  pick("face", (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => has(CAT.faceMarks, x)))].slice(0, CAT.limits.face) as string[] : undefined));
+  pick("clothes", (v) => { const c = obj(v); if (!c) return undefined; const o: Partial<Record<Slot, Piece>> = {};
+    for (const s of SLOTS) { const p = obj(c[s]); if (p && has(CAT.clothes[s], p.id)) o[s] = tidy({ id: p.id, c: hexIn(p.c), p: has(CAT.patterns, p.p) ? p.p : undefined }); }
+    return Object.keys(o).length ? o : undefined; });
+  pick("hat", (v) => { const h = obj(v); return h && has(CAT.hats, h.id) ? tidy({ id: h.id, c: hexIn(h.c) }) : undefined; });
+  pick("acc", (v) => { if (!Array.isArray(v)) return undefined; const seen = new Set<string>(); let held = 0; const o: { id: string; c?: string }[] = [];
+    for (const a of v) { const x = obj(a); if (!x || !has(CAT.accessories, x.id) || seen.has(x.id)) continue; if (HELD.has(x.id) && ++held > CAT.limits.held) continue; seen.add(x.id); o.push(tidy({ id: x.id, c: hexIn(x.c) })); }
+    return o.slice(0, CAT.limits.acc); });
+  pick("ear", (v) => { const e = obj(v); if (!e || !has(CAT.ears, e.id)) return undefined; const R = CAT.ranges.ear;
+    return tidy({ id: e.id, c: hexIn(e.c), inner: hexIn(e.inner), tip: hexIn(e.tip), size: clampIn(e.size, R.size), angle: clampIn(e.angle, R.angle), droop: clampIn(e.droop, R.droop) }); });
+  pick("tail", (v) => { const t = obj(v); if (!t || !has(CAT.tails, t.id)) return undefined; const R = CAT.ranges.tail, [lo, hi] = CAT.limits.tailCount;
+    const n = typeof t.n === "number" && Number.isFinite(t.n) ? Math.round(Math.max(lo, Math.min(hi, t.n))) : undefined;
+    return tidy({ id: t.id, c: hexIn(t.c), tip: hexIn(t.tip), n, len: clampIn(t.len, R.len), thick: clampIn(t.thick, R.thick), curl: clampIn(t.curl, R.curl), fluff: clampIn(t.fluff, R.fluff), angle: clampIn(t.angle, R.angle) }); });
+  pick("idles", (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => has(CAT.idles, x)))].slice(0, CAT.limits.idles) as string[] : undefined));
   return out;
+}
+
+// ── resolving a look: every builder part, from the builder's fields or the version 1 ones ─────────
+
+export interface ResolvedPiece { id: string; c: string; p: string }
+export interface Resolved {
+  build: string;
+  eyes: { shape: string; pupil: string; iris: string; shine: string; lashes: string; glow: string; left: string; right: string };
+  brows: string;
+  face: string[];
+  clothes: Record<Slot, ResolvedPiece>;
+  hat: { id: string; c: string } | null;
+  acc: { id: string; c: string | null }[];
+  ear: (Required<Pick<EarOpts, "id">> & { c: string | null; inner: string | null; tip: string | null; size: number; angle: number; droop: number }) | null;
+  tail: { id: string; c: string | null; tip: string | null; n: number; len: number; thick: number; curl: number; fluff: number | null; angle: number; custom: boolean } | null;
+  idles: string[];
+}
+/** The clothes a version 1 outfit style stands for (drawn exactly as it was). */
+export function legacyClothes(l: Pick<Look, "outfitStyle" | "outfit" | "outfitHex" | "outfitPattern" | "activity">): Record<Slot, Piece> {
+  const c = outfitColour(l), p = l.outfitPattern ?? "plain";
+  const style = l.activity === "sleepy" ? "pyjamas" : l.outfitStyle;
+  const shoes = { id: "trainers" }, none = { id: "none" };
+  switch (style) {
+    case "dress": return { top: { id: "pinafore", c, p }, bottom: { id: "bare" }, outer: none, socks: { id: "knee" }, shoes };
+    case "dungarees": return { top: { id: "tee", c: l.outfit === "cream" ? "#CDA4E8" : "#FFF6EE" }, bottom: { id: "dungarees", c, p }, outer: none, socks: { id: "ankle" }, shoes };
+    case "tracksuit": return { top: { id: "track", c, p }, bottom: { id: "joggers", c, p }, outer: none, socks: none, shoes };
+    case "pyjamas": return { top: { id: "pyjama", c, p }, bottom: { id: "pyjama", c, p }, outer: none, socks: none, shoes };
+    default: return { top: { id: "hoodie", c, p }, bottom: { id: "bare" }, outer: none, socks: { id: "ankle" }, shoes };
+  }
+}
+const LEGACY_ACC: Record<string, string> = { bow: "bow", hairclip: "hairclip", starclips: "starclips", glasses: "glasses", headphones: "headphones", horns: "horns", scarf: "scarf", backpack: "backpack", wings: "wings" };
+
+/**
+ * Every builder part of a look, filled in: the builder's own choice where there is one, else what
+ * the version 1 fields stand for. A look with no builder fields resolves to exactly what was drawn
+ * before (the engine draws from this; the desktop app does the same, see docs/pip-builder.md).
+ */
+export function resolveLook(l: Look): Resolved {
+  const eyeC = eyeColour(l);
+  const legacy = legacyClothes(l);
+  const sleepyPj = l.activity === "sleepy";
+  const clothes = {} as Record<Slot, ResolvedPiece>;
+  for (const s of SLOTS) {
+    const own = sleepyPj && (s === "top" || s === "bottom") ? undefined : l.clothes?.[s];
+    const pc = own ?? legacy[s];
+    const item = part(s, pc.id);
+    clothes[s] = { id: pc.id, c: pc.c ?? (own ? item?.c : undefined) ?? (s === "top" || s === "bottom" || s === "outer" ? (item?.c ?? outfitColour(l)) : (item?.c ?? "#FFF6EE")), p: pc.p ?? "plain" };
+  }
+  // a full dress, robe or suit covers the bottom
+  if (part("top", clothes.top.id)?.draw?.full) clothes.bottom = { id: "bare", c: clothes.bottom.c, p: "plain" };
+  const hat = l.hat ? (l.hat.id === "none" ? null : { id: l.hat.id, c: l.hat.c ?? part("hat", l.hat.id)?.c ?? "#E3A91C" })
+    : l.wear.includes("beanie") ? { id: "beanie", c: l.beanie } : null;
+  const acc = l.acc ? l.acc.map((a) => ({ id: a.id, c: a.c ?? null }))
+    : l.wear.filter((w) => LEGACY_ACC[w]).map((w) => ({ id: LEGACY_ACC[w], c: null }));
+  const earId = l.ear?.id ?? (l.ears === "none" ? "human" : l.ears);
+  const earItem = part("ear", earId);
+  const ear = earItem && earItem.draw?.place !== "none"
+    ? { id: earId, c: l.ear?.c ?? null, inner: l.ear?.inner ?? null, tip: l.ear?.tip ?? null, size: l.ear?.size ?? tuneOf(l).ears, angle: l.ear?.angle ?? 0, droop: l.ear?.droop ?? 0 } : null;
+  const tailId = l.tail?.id ?? (l.ear ? (earItem?.tail ?? "none") : l.ears === "none" ? "none" : l.ears);
+  const t = l.tail;
+  const tail = tailId === "none" || !part("tail", tailId) ? null : {
+    id: tailId, c: t?.c ?? null, tip: t?.tip ?? null, n: tailId === "kitsune" ? (t?.n ?? 3) : 1, len: t?.len ?? 1, thick: t?.thick ?? 1, curl: t?.curl ?? -1, fluff: t?.fluff ?? null, angle: t?.angle ?? 0,
+    // a version 1 tail (fox, wolf, cat, bunny, bear with nothing changed) is drawn the old way
+    custom: !!t && Object.keys(t).some((k) => k !== "id") || !["fox", "wolf", "cat", "bunny", "bear"].includes(tailId),
+  };
+  return {
+    build: l.build ?? "any",
+    eyes: { shape: l.eyes?.shape ?? "round", pupil: l.eyes?.pupil ?? "round", iris: l.eyes?.iris ?? "gradient", shine: l.eyes?.shine ?? "classic", lashes: l.eyes?.lashes ?? "classic",
+      glow: l.eyes?.glow ?? "none", left: l.eyes?.left ?? eyeC, right: l.eyes?.right ?? eyeC },
+    brows: l.brows ?? "soft", face: l.face ?? [], clothes, hat, acc, ear, tail, idles: l.idles ?? [],
+  };
+}
+
+/**
+ * Keeps the version 1 fields in step with the builder's (the same as syncLegacy on the server):
+ * the blob, older apps and the words under the name use them. The builder's own fields still win.
+ */
+export function syncLegacy(l: Look): Look {
+  const out: Look = { ...l, wear: [...l.wear] };
+  const top = part("top", l.clothes?.top?.id);
+  if (top?.legacy && l.clothes?.top) { out.outfitStyle = top.legacy as Look["outfitStyle"]; if (l.clothes.top.c) out.outfitHex = l.clothes.top.c; }
+  const ear = part("ear", l.ear?.id);
+  if (ear?.legacy) out.ears = ear.legacy as Look["ears"];
+  if (l.acc || l.hat) {
+    const w: Look["wear"] = [];
+    if (l.hat ? l.hat.id === "beanie" : l.wear.includes("beanie")) w.push("beanie");
+    for (const a of l.acc ?? l.wear.filter((x) => x !== "beanie").map((id) => ({ id }))) { const lg = part("acc", a.id)?.legacy; if (lg && (WEAR as readonly string[]).includes(lg)) w.push(lg as Look["wear"][number]); }
+    out.wear = [...new Set(w)];
+    if (l.hat?.id === "beanie" && l.hat.c && (BEANIES as readonly string[]).includes(l.hat.c)) out.beanie = l.hat.c as Look["beanie"];
+  }
+  return out;
+}
+
+/** Makes the builder's fields explicit (from the version 1 ones) before the builder changes one, so nothing else moves. */
+export function toBuilder(l: Look): Look {
+  if (l.clothes && l.acc && l.ear !== undefined) return l;
+  const r = resolveLook(l);
+  const clothes = Object.fromEntries(SLOTS.map((s) => [s, tidyPiece(l.clothes?.[s] ?? { id: r.clothes[s].id, c: r.clothes[s].c, p: r.clothes[s].p })])) as Record<Slot, Piece>;
+  return { ...l, v: 2, clothes, acc: l.acc ?? r.acc.map((a) => ({ id: a.id })), hat: l.hat ?? (r.hat ? { id: r.hat.id, c: r.hat.c } : { id: "none" }),
+    ear: l.ear ?? { id: r.ear?.id ?? "human" }, tail: l.tail ?? (r.tail ? { id: r.tail.id } : { id: "none" }) };
+}
+const tidyPiece = (p: Piece): Piece => tidy({ id: p.id, c: p.c, p: p.p && p.p !== "plain" ? p.p : undefined });
+
+/** A style preset (girl, boy, any): its face and outfit defaults. Nothing is locked: any part still goes with any style. */
+export function applyBuild(l: Look, id: string): Look {
+  const b = CAT.builds.find((x) => x.id === id);
+  if (!b) return l;
+  const d = b.defaults as Partial<Look>;
+  const base = toBuilder(l);
+  return syncLegacy(normaliseLook({ ...base, kind: "chibi", build: id, brows: d.brows, hairStyle: d.hairStyle ?? base.hairStyle, eyes: { ...base.eyes, ...d.eyes },
+    clothes: { ...base.clothes, ...d.clothes } }, base));
+}
+/** One of the catalogue's presets, laid over the look (its name, colours and sliders stay). */
+export function applyPreset(l: Look, id: string): Look {
+  const p = CAT.presets.find((x) => x.id === id);
+  if (!p) return l;
+  const base = toBuilder(l);
+  const pl = p.look as Partial<Look>;
+  return syncLegacy(normaliseLook({ ...base, kind: "chibi", ...pl, clothes: { ...base.clothes, outer: { id: "none" }, ...pl.clothes }, hat: pl.hat ?? { id: "none" }, acc: pl.acc ?? [],
+    ear: pl.ear ?? base.ear, tail: pl.tail ?? (pl.ear ? undefined : base.tail), eyes: { ...base.eyes, ...pl.eyes } }, base));
+}
+
+/** What the randomiser can change, each with its own lock. */
+export const RANDOM_GROUPS = ["style", "face", "hair", "clothes", "accessories", "ears", "colours", "mood"] as const;
+export type RandomGroup = (typeof RANDOM_GROUPS)[number];
+/**
+ * A random chibi for "Randomise", changing only the unlocked groups (a locked group stays exactly
+ * as it is). Only ever picks from the catalogue, so a random look is always a valid one.
+ */
+export function randomise(base: Look, locked: ReadonlySet<RandomGroup>, rnd: () => number = Math.random): Look {
+  const any = <T,>(a: readonly T[]): T => a[Math.floor(rnd() * a.length) % a.length];
+  const some = <T,>(a: readonly T[], n: number): T[] => { const pool = [...a], out: T[] = []; while (out.length < n && pool.length) out.push(pool.splice(Math.floor(rnd() * pool.length) % pool.length, 1)[0]); return out; };
+  const l: Look = toBuilder({ ...base, kind: "chibi" });
+  const on = (g: RandomGroup) => !locked.has(g);
+  if (on("style")) l.build = any(CAT.builds).id;
+  if (on("face")) {
+    const E = CAT.eyes;
+    l.eyes = { ...l.eyes, shape: any(E.shapes).id, pupil: any(["round", "round", ...E.pupils.map((p) => p.id)]), iris: any(E.irises).id, shine: any(E.shines.slice(0, 4)).id, lashes: any(E.lashes).id, glow: rnd() < .12 ? any(["left", "right", "both"]) : "none" };
+    l.brows = any(CAT.brows).id;
+    l.face = rnd() < .5 ? some(CAT.faceMarks.map((f) => f.id), 1 + Math.floor(rnd() * 2)) : [];
+  }
+  if (on("hair")) { l.hairStyle = any(HAIR_STYLES); l.ahoge = rnd() < .25; }
+  if (on("clothes")) {
+    const top = any(CAT.clothes.top);
+    l.clothes = { top: { id: top.id }, bottom: { id: top.draw?.full ? "bare" : any(CAT.clothes.bottom.filter((b) => b.id !== "bare")).id },
+      outer: { id: rnd() < .3 ? any(CAT.clothes.outer.slice(1)).id : "none" }, shoes: { id: any(CAT.clothes.shoes).id }, socks: { id: any(CAT.clothes.socks).id } };
+  }
+  if (on("accessories")) {
+    const nonHeld = CAT.accessories.filter((a) => !HELD.has(a.id)).map((a) => a.id), held = [...HELD];
+    l.acc = [...some(nonHeld, Math.floor(rnd() * 3)), ...some(held, rnd() < .4 ? 1 : 0)].map((id) => ({ id }));
+    l.hat = { id: rnd() < .45 ? any(CAT.hats.slice(1)).id : "none" };
+  }
+  if (on("ears")) {
+    const ear = any(CAT.ears);
+    l.ear = { id: ear.id };
+    l.tail = { id: ear.tail ?? "none", ...(ear.tail === "kitsune" ? { n: 1 + Math.floor(rnd() * 9) } : {}) };
+  }
+  if (on("colours")) {
+    const rh = () => hslHex(rnd() * 360, .35 + rnd() * .45, .45 + rnd() * .3);
+    l.hair = any(Object.keys(HAIR) as Look["hair"][]); delete l.hairHex;
+    l.eyesC = any(Object.keys(IRIS) as Look["eyesC"][]); delete l.eyesHex;
+    l.skin = any(Object.keys(SKIN) as Look["skin"][]);
+    if (l.eyes) { delete l.eyes.left; delete l.eyes.right; if (rnd() < .15) { l.eyes.left = rh(); l.eyes.right = rh(); } }
+    if (l.clothes) for (const s of SLOTS) { const pc = l.clothes[s]; if (pc) l.clothes[s] = tidyPiece({ id: pc.id, c: rnd() < .6 ? rh() : undefined, p: rnd() < .2 ? any(CAT.patterns).id : undefined }); }
+  }
+  if (on("mood")) { l.mood = any(MOODS.filter((m) => m !== "loving")); l.idles = some(CAT.idles.map((i) => i.id), 1 + Math.floor(rnd() * 3)); }
+  return syncLegacy(normaliseLook(l, base));
 }
 
 
@@ -176,6 +394,12 @@ export function describeLook(l: Look): string {
   const wear = l.wear.length ? ` · ${l.wear.join(", ")}` : "";
   if (l.kind === "chibi") {
     const hair = l.hairStyle === "twin" ? "twin tails" : l.hairStyle === "curly" ? "curly hair" : `${l.hairStyle} hair`;
+    if (l.clothes || l.ear || l.acc || l.hat) { // the builder's parts, by name
+      const r = resolveLook(l), nm = (k: Parameters<typeof part>[0], id?: string) => (part(k, id)?.name ?? "").replace(/ \(.*\)$/, "").toLowerCase();
+      const ears = r.ear ? `${nm("ear", r.ear.id)} ears${r.tail ? (r.tail.n > 1 ? ` and ${r.tail.n} tails` : " and tail") : ""}` : "human";
+      const extra = [r.hat && nm("hat", r.hat.id), ...r.acc.map((a) => nm("acc", a.id))].filter(Boolean).slice(0, 3);
+      return `Anime chibi · ${l.hairHex ? "" : `${l.hair} `}${hair} · ${ears} · ${nm("top", r.clothes.top.id)}${extra.length ? ` · ${extra.join(", ")}` : ""}`;
+    }
     return `Anime chibi · ${l.hair} ${hair} · ${l.ears === "none" ? "human" : `${l.ears} ears and tail`} · ${l.eyesC} eyes${wear}`;
   }
   const finish = { glossy: "Glossy toy", clay: "Soft clay", plush: "Plush", toon: "Toon" }[l.style];
@@ -185,6 +409,12 @@ export function describeLook(l: Look): string {
 
 /** A guess at the species line for a character sheet, from the look. */
 export function speciesGuess(l: Look): string {
+  if (l.kind === "chibi" && l.ear) {
+    const e = part("ear", l.ear.id);
+    if (!e || e.draw?.place === "none") return "human";
+    const n = e.name.replace(/ \(.*\)$/, "").toLowerCase();
+    return e.group === "fantasy" ? n : `${n} ${["bear", "panda"].includes(e.id) ? "cub" : "kemonomimi"}`;
+  }
   if (l.kind === "chibi") return l.ears === "none" ? "human" : `${l.ears} ${l.ears === "bear" ? "cub" : "kemonomimi"}`;
   return `${l.ears === "none" ? "" : `${l.ears}-eared `}blob creature`;
 }

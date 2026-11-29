@@ -49,8 +49,9 @@ import type { Energy } from "./budget/budget.js";
 import type { LLM } from "./llm.js";
 import type { SafetyChecker } from "./safety/check.js";
 import { detectorFromConfig, type ImageDetector } from "./safety/imageDetector.js";
-import { registerUploads } from "./routes-uploads.js";
-import { takeImage } from "./uploads/held.js";
+import { IMAGE_CHECK_DOWN, registerUploads } from "./routes-uploads.js";
+import { restoreImage, takeImage } from "./uploads/held.js";
+import { turnWithApproval } from "./uploads/approval.js";
 
 export interface AppDeps {
   db: DB; llm: LLM; safety: SafetyChecker; reporters: Reporter[]; studio: Studio;
@@ -74,7 +75,7 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
   registerConnections(app, db);
   // Sharing files in chat: documents always, photos only with a child-safety detector set up.
   const imageDetector = d.imageDetector === undefined ? detectorFromConfig() : d.imageDetector;
-  const uploads = registerUploads(app, { db, reporters: d.reporters, imageDetector });
+  const uploads = registerUploads(app, { db, reporters: d.reporters, imageDetector, turnDeps, llm: d.llm });
 
   /**
    * Text typed outside chat: a worry is reported to the grown-up (she's told first, with the
@@ -99,7 +100,8 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
       apiReady: d.llm.available,
       drawingUploads: false,
       // Sharing in chat: documents always; photos only once a child-safety image check is set up.
-      uploads: (() => { const s = uploads.status(); return { documents: true, images: s.configured, imagesReason: s.reason }; })(),
+      // `photoApproval`: each photo waits for the grown-up's OK before the companion sees it.
+      uploads: (() => { const u = uploads.status(); return { documents: true, images: u.configured, imagesReason: u.reason, photoApproval: s.photos.approval, photosPerDay: s.photos.dailyCap }; })(),
       // When the 3D Pip's chat picture last changed (null: none yet, so the 2D avatar is used).
       pipPicture: pipPictureVersion(db),
     };
@@ -179,7 +181,7 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
   const ChatBody = z.object({
     text: z.string().trim().min(1).max(4000),
     mode: z.enum(MODES).default("chat"),
-    ctx: z.object({ subjectId: z.number().int().optional(), coursework: z.boolean().optional(), storyId: z.number().int().optional(), lang: LangCode.optional(), topic: z.string().max(120).optional() }).default({}),
+    ctx: z.object({ subjectId: z.number().int().optional(), coursework: z.boolean().optional(), storyId: z.number().int().optional(), lang: LangCode.optional(), topic: z.string().max(120).optional(), remarkId: z.string().regex(/^[A-Za-z0-9_-]{8,24}$/).optional() }).default({}),
     thread: z.number().int().optional(),
     // A document shared from the Mac app, or read by POST /api/uploads (its text only).
     file: z.object({ name: z.string().max(200), text: z.string().min(1).max(12_000) }).optional(),
@@ -202,7 +204,14 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
     const { image: imageRef, ...rest } = body;
     const image = imageRef ? takeImage(req.user!.sid, imageRef.id) : null;
     if (imageRef && !image) return reply.code(410).send({ error: "That photo isn't here any more. Add it again?", code: "image-gone" });
-    const turn = await takeTurn(turnDeps(), { ...rest, image: image ?? undefined });
+    // With the grown-up's OK switched on, Claude looks at the photo now and it then waits for them
+    // (uploads/approval.ts); her words still go straight away.
+    const result = image && imageRef && loadParentSettings(db).photos.approval
+      ? await turnWithApproval(turnDeps(), rest, image, () => restoreImage(req.user!.sid, imageRef.id, image))
+      : await takeTurn(turnDeps(), { ...rest, image: image ?? undefined });
+    if ("unavailable" in result) return reply.code(503).send({ error: IMAGE_CHECK_DOWN, code: "image-check-unavailable" });
+    if ("full" in result) return reply.code(429).send({ error: `Lots of photos are already waiting for ${config.people.parentLabel}. Try again once they've had a look.`, code: "photos-waiting" });
+    const turn = result;
     // Coursework help is logged so they can show their teacher exactly what help they had.
     const subject = getSubject(db, body.ctx.subjectId);
     if ((body.mode === "study" || body.mode === "art") && (body.ctx.coursework || subject?.subject.coursework)) {
@@ -706,7 +715,7 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
         parentPushDevices: deviceCount(db, "parent"),
         parentMacApp: macAppConnected(db),
         // Read-only: photos in chat stay off until a detector is set up in the environment.
-        imageSafety: uploads.status(),
+        imageSafety: { ...uploads.status(), approval: s.photos.approval },
         models: { full: config.anthropic.fullModel, low: config.anthropic.lowModel, safety: config.anthropic.safetyModel },
       },
       childName: childName(db),

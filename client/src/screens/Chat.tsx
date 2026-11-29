@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ConfirmCard } from "../components/ConfirmCard";
 import { ChangeCard } from "../components/ChangeCard";
 import { api, isAbort, type ApiError, type Me, type Message, type Mode, type ModeCtx, type Mood, type ReportInfo, type Turn } from "../api";
-import { acceptFor, attachmentMarker, preflight, uploadFile, type Attachment } from "../lib/upload";
+import { acceptFor, attachmentMarker, looksLikeImage, photoStateOf, photoStateWords, preflight, uploadFile, type Attachment } from "../lib/upload";
+import { usePoll } from "../lib/poll";
 import { dayLabel, EnergyCard, Markdown } from "../components/bits";
 import type { AppState, Memory, PipChange, Profile } from "../api";
 import { Icon, type IconName } from "../components/Icons";
@@ -12,6 +13,7 @@ import { hasKana, parseLesson, say, voiceFor } from "../lib/kana";
 import { CharacterCard } from "../components/CharacterCard";
 import { refreshCharacters } from "../lib/characters";
 import { clickOpensMenu, keyOpensMenu } from "../lib/bubble";
+import { EMOTES, isGesture, playGesture } from "../pip3d/reactions";
 
 /** What the chat is about right now (set by "Ask Pip" buttons in Study, Art, the OC workshop…). */
 export interface ChatContext { mode: Mode; ctx: ModeCtx; label: string; voice?: string }
@@ -78,18 +80,22 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
   useEffect(() => { void loadChanges(); }, []);
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [made, setMade] = useState<Record<number, Turn["effects"]>>({});
+  // emote reactions: the reply's gesture, shown under it (and played by the live picture in the header)
+  const [emotes, setEmotes] = useState<Record<number, string>>({});
   // Only one character preview animates at a time ("message id:character id"); the newest by default.
   const [liveCard, setLiveCard] = useState<string | null>(null);
   const [text, setText] = useState("");
   // Something shared with the next message: a document's text (read by the server, or by the Mac
   // app), or a photo that passed the child-safety check (only when one is set up).
   const [file, setFile] = useState<Attachment | null>(null);
-  const [uploading, setUploading] = useState<{ name: string; pct: number; stop: AbortController } | null>(null);
+  const [uploading, setUploading] = useState<{ name: string; pct: number; stop: AbortController; photo: boolean } | null>(null);
   const [menu, setMenu] = useState(false);
   const docInput = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const imagesOn = !!me.uploads?.images;
   const imagesReason = me.uploads?.imagesReason || "Photos aren’t switched on yet.";
+  // The trial set-up: after the checks, each photo waits for the grown-up's OK.
+  const photoApproval = !!me.uploads?.photoApproval;
   const fromMac = (f: SharedFile): Attachment => ({ kind: "document", name: f.name, text: f.text, truncated: f.truncated });
   useEffect(() => {
     const on = (e: Event) => {
@@ -106,7 +112,7 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
     uploading?.stop.abort();
     const stop = new AbortController();
     setErr("");
-    setUploading({ name: f.name, pct: 0, stop });
+    setUploading({ name: f.name, pct: 0, stop, photo: looksLikeImage(f) });
     try {
       const a = await uploadFile(f, (p) => setUploading((u) => (u && u.stop === stop ? { ...u, pct: Math.round(p * 100) } : u)), stop.signal);
       setFile(a);
@@ -187,6 +193,13 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
       }
     }).catch((e) => setErr((e as Error).message));
   }, [thread]);
+  // A photo waiting for the grown-up's OK: look for news now and then (the decision, then the
+  // companion's reply to the photo, arrive as new messages). Not while a turn is being sent.
+  const photoWaiting = !!messages?.some((m) => m.role === "child" && photoStateOf(m.meta) === "waiting");
+  usePoll(() => {
+    if (busy) return;
+    void api<{ messages: Message[] }>(`/api/messages?thread=${thread}`).then((r) => setMessages((m) => (busy || !m ? m : r.messages))).catch(() => undefined);
+  }, photoWaiting ? 10_000 : null, false);
   // Open at the newest message, and stay at the bottom while things below load in and grow
   // (character cards, pictures), unless she has scrolled up to read something.
   const list = useRef<HTMLDivElement>(null);
@@ -305,6 +318,7 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
       if (turn.effects.characters.length) { refreshCharacters(); setLiveCard(`${turn.reply.id}:${turn.effects.characters[0]}`); }
       onTurn(turn);
       onMood(turn.mood);
+      if (isGesture(turn.gesture)) { setEmotes((e) => ({ ...e, [turn.reply.id]: EMOTES[turn.gesture as keyof typeof EMOTES] })); playGesture(turn.gesture); }
       setAnnounce(`${name}: ${turn.reply.text}`);
       if (turn.openHelp) openHelp();
     } catch (e) {
@@ -370,6 +384,16 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
                     onClick={() => setPicked(picked === m.id ? null : m.id)}>…</button>
                 )}
               </div>
+              {m.role === "child" && (() => {
+                const ps = photoStateOf(m.meta);
+                if (!ps) return null;
+                return (
+                  <span className={`photostate ${ps}`}>
+                    {ps === "waiting" ? <span className="typing" aria-hidden="true"><i /><i /><i /></span> : <Icon name={ps === "approved" ? "check" : "camera"} size={14} />}
+                    {photoStateWords(ps, me.parentLabel, name)}
+                  </span>
+                );
+              })()}
               {picked === m.id && (
                 <div className={`msgactions ${m.role === "child" ? "me" : ""}`}>
                   <button className="chip" onClick={() => split(m.id)}><Icon name="split" size={16} /> Side chat from here</button>
@@ -400,6 +424,7 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
                   ))}
                 </div>
               )}
+              {emotes[m.id] && <span className="emote small" aria-label={`${name} ${emotes[m.id].replace(/^\S+ /, "")}`}>{emotes[m.id]}</span>}
               {made[m.id]?.confirms?.map((p) => <ConfirmCard key={p.id} p={p} />)}
               {made[m.id]?.jobs.map((j) => (
                 <button key={j.id} className="filecard" onClick={() => go("/pip")}>
@@ -416,7 +441,7 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
       </div>
       {context && (
         <div className="ctxchip">
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><Icon name={context.mode === "study" ? "study" : context.mode === "art" ? "art" : context.mode === "language" ? "globe" : "oc"} size={15} />{context.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, "")}</span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><Icon name={context.mode === "study" ? "study" : context.mode === "art" ? "art" : context.mode === "language" ? "globe" : context.mode === "chat" ? "sparkle" : "oc"} size={15} />{context.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, "")}</span>
           {context.ctx.coursework && <span className="small" style={{ color: "var(--ember)" }}>tutor only</span>}
           {context.mode === "language" && <button className={`chip ${hints ? "on" : ""}`} style={{ minHeight: 32, padding: "0 10px" }} aria-pressed={hints} onClick={() => setHintsSaved(!hints)}>English hints</button>}
           <button className="x" aria-label="Back to everyday chat" onClick={onClearContext}><Icon name="close" size={16} /></button>
@@ -463,14 +488,14 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
             <Icon name="note" size={20} /><span><b>A document</b><span className="small">PDF, Word, OpenDocument, RTF, text, Markdown, CSV or a web page. {name} reads the words.</span></span>
           </button>
           <button type="button" className="attachopt" aria-disabled={!imagesOn} onClick={pickPhoto}>
-            <Icon name="camera" size={20} /><span><b>A photo</b><span className="small">{imagesOn ? "JPEG, PNG, WebP, GIF or an iPhone photo (HEIC). Each one is checked for safety first." : imagesReason}</span></span>
+            <Icon name="camera" size={20} /><span><b>A photo</b><span className="small">{imagesOn ? `JPEG, PNG, WebP, GIF or an iPhone photo (HEIC). Each one is checked for safety first${photoApproval ? `, then ${me.parentLabel} OKs it` : ""}.` : imagesReason}</span></span>
           </button>
         </div>
       )}
       {uploading && (
         <div className="filechip" role="status" aria-live="polite">
           <Icon name="hourglass" size={16} />
-          <span><b>{uploading.name}</b><span className="small"> · {uploading.pct < 100 ? `sending ${uploading.pct}%` : "reading it…"}</span>
+          <span><b>{uploading.name}</b><span className="small"> · {uploading.pct < 100 ? `sending ${uploading.pct}%` : uploading.photo ? "checking it’s safe…" : "reading it…"}</span>
             <span className="uploadbar" aria-hidden="true"><i style={{ width: `${uploading.pct}%` }} /></span></span>
           <button type="button" className="iconbtn" aria-label="Stop sending the file" onClick={() => uploading.stop.abort()}><Icon name="close" size={14} /></button>
         </div>
@@ -478,7 +503,8 @@ export function Chat({ me, thread, context, onClearContext, onSplit, onTurn, onM
       {file && !uploading && (
         <div className="filechip" role="status">
           {file.kind === "image" ? <img className="filethumb" src={file.thumb} alt="" width={36} height={36} /> : <Icon name="note" size={16} />}
-          <span><b>{file.kind === "image" ? `🖼️ ${file.name}` : `📄 ${file.name}`}</b>{file.kind === "document" && file.truncated ? <span className="small"> · {name} will read the first part</span> : null}</span>
+          <span><b>{file.kind === "image" ? `🖼️ ${file.name}` : `📄 ${file.name}`}</b>{file.kind === "document" && file.truncated ? <span className="small"> · {name} will read the first part</span> : null}
+            {file.kind === "image" ? <span className="small"> · checked{photoApproval ? `; ${me.parentLabel} OKs it before ${name} sees it` : ""}</span> : null}</span>
           <button type="button" className="iconbtn" aria-label={file.kind === "image" ? "Remove the photo" : "Remove the document"} onClick={() => setFile(null)}><Icon name="close" size={14} /></button>
         </div>
       )}

@@ -80,7 +80,11 @@ characters, a Sheet change at 50 rows of 10 cells, Slides at 4 changes) so the c
 applied.
 
 **3D looks come from fixed lists.** Pip's 3D look and each character's are plain data checked against fixed lists
-(kind, hair, ears, cosy outfits from a set list, a few extras); anything else is refused. "Describe it" asks the small
+(kind, hair, ears and tails, cosy outfits from a set list, extras), all from one catalogue
+(`server/src/pip/catalogue.json`, see `docs/pip-builder.md`); anything else is refused. Every part is modest and
+age-appropriate: there are no body-shape options, no revealing or fetish styles, no hearts in the eyes, props are
+cartoon or fantasy only (no real weapons), and the gestures and idle animations never touch anyone. Styles (girl,
+boy, any) are presets for the face and clothes, not locks, and pronouns are kept separate. "Describe it" asks the small
 model to pick from those lists only (its answer is checked again), and turns down romantic or grown-up looks before
 asking; when the model can't be used, simple word matching does the same. Pictures are made in the browser from the
 3D look and only accepted as small PNGs. "Help me write it" drafts a short, kind backstory and gets the output check
@@ -149,7 +153,7 @@ always kept (added back if it's removed). If the list were ever empty, the safet
 | Spending (in money; the child sees energy) | Everyday chats |
 | Reports, at three levels, with what the child was told | Memories (they're the child's) |
 | A note if the safety check was unavailable | The companion's files and schedule (soul.md, the chat summary, check-ins) |
-| A weekly summary at topic level, the same one the child sees | |
+| A weekly summary at topic level, the same one the child sees | The companion's little comments while she creates (only how many today) |
 | Everything on the desk, and the journal | |
 | Every tool or connection the companion used | |
 
@@ -368,6 +372,29 @@ view › Settings › Browser › "Look things up in chat").
 - **If stress shows up**, the normal safety rules apply: kindness, "Grown-up?", and reports when it's more than a
   bad day.
 
+## Little comments while she creates
+
+While she's in the OC workshop, the Pip builder, a map, Study, Art, Stories or Languages, the companion now and then
+says something short from its picture in the header ("Ooh, a new tail. Very Luna."). Details and the API are in
+[remarks.md](remarks.md).
+
+- **What's sent:** small events only: a character created, saved, renamed or put in a world; which part of a look
+  changed, by category (hair, tail, outfit…); a map pin, region, path or name; a relationship or timeline event; a
+  flashcard session's count, a practice question's score, a sketchbook piece, a story part; a few minutes idle. Ids
+  and numbers, never keystrokes or anything she typed. Names come from her own OC data on the server.
+- **Usually nothing:** at most one every few minutes and a handful a day ("Now and then": one per 6 minutes, 8 a day;
+  "Chatty": one per 3 minutes, 12 a day; the server's ceilings are `KITH_REMARKS_MIN_GAP_S` and
+  `KITH_REMARKS_MAX_PER_DAY`), and a roll of the dice before each one. Never in quiet hours, never while the energy is
+  resting, never while a chat reply is pending, and never twice about the same thing in a day. She can switch them
+  off (Settings › Little comments while you create); the parent sees her setting read-only.
+- **Checked like everything else:** most remarks are fixed lines filled in with her characters' names. Now and then
+  one comes from the small model (the desk's budget, kind "remark", a tiny answer). Every line passes the fixed rules
+  (no guilt, no "come and chat", no nagging about homework or breaks, no romance) and a model line also passes the
+  output safety check. If either fails, or the check can't run, the companion says nothing (no fallback).
+- **Ephemeral:** a remark isn't added to chat history or memory, isn't in the weekly summary and isn't reported.
+  Only a daily count is kept (and which topics it has commented on today, as ids and part names), which the parent
+  sees. If she taps a remark to answer it, its words are held in the server's memory for that one chat turn.
+
 ## Documents shared in chat
 
 - **Any device can share a document** with the composer's + button, by dropping it on the chat, or by pasting it:
@@ -383,40 +410,86 @@ view › Settings › Browser › "Look things up in chat").
 
 - **No photo-real image generation.** "Drawings" are simple SVG made by the model, shown as images (scripts can't
   run in them).
-- **Photos in chat are off until a child-safety image detector is set up.** That's the rule in the minors policy:
-  detection comes first. With no detector, `POST /api/uploads` refuses every photo before decoding it. Nothing is
-  kept or sent anywhere. She's told why, and the composer's photo option is shown greyed out with the same reason.
-  The parent view shows "Photos in chat: Off (not set up)". It's read-only: a detector can only be set up on the
-  server.
-- **Kith doesn't ship a detector.** The real ones (Thorn Safer, the IWF hash list, PhotoDNA) are licensed to
-  organisations, so Kith has one small HTTP contract that an adapter for any of them can answer. See
-  [setup](setup.md#photos-in-chat-off-until-a-detector-is-set-up). It fails closed: an error, a timeout or an
-  unclear answer counts as "couldn't check", and the photo is refused.
-- **With a detector, every photo goes through these steps in order:**
-  1. Its type is read from its bytes (JPEG, PNG, WebP, GIF, HEIC/HEIF).
-  2. It's decoded. iPhone HEIC goes through libheif, because prebuilt sharp has no HEVC. GIFs give their first frame.
-  3. It's turned the right way up and shrunk to at most 1568 px on the long edge.
-  4. It's re-encoded as a fresh JPEG with no metadata, so EXIF, GPS, camera serials and embedded thumbnails are gone.
-  5. The detector checks it. It gets the cleaned JPEG and hashes (MD5, SHA-1, SHA-256) of the uploaded bytes, for
-     exact-match lists. The uploaded bytes themselves are never kept.
-- **A match is refused and reported straight away.** The photo is dropped (it was only ever in memory), and it isn't
-  shown to the companion or sent to Claude. She's told first in her chat: she's not in trouble, she gets the
-  helplines, and she hears about Childline's Report Remove. Then the grown-up gets a "now" report
-  (`image_safety_match`). It says what happened, not to look for, save or forward the image, and where to get help
-  and report it (CEOP, the NSPCC, the IWF).
-- **Only after a clear check**, the cleaned photo is held in memory, tied to her session, for up to 15 minutes until
-  she sends her message. It's never written to disk or the database. On that turn:
-  - Claude's safety model looks at the photo itself. It can keep it back from the companion (nudity, gore, injuries,
-    anything not suitable), and it can raise a report like a message would. It fails closed: if it can't run, the
-    companion doesn't see the photo.
-  - Only then does the companion get it, as an image for that one turn. Any writing in it is treated as untrusted
-    outside text.
-  - The reply gets the usual output check. The chat keeps "🖼️ name". The photo can't be used again, and later turns
-    never see it.
+- **Photos in chat are off until a photo checker is set up.** That's the rule in the minors policy: detection comes
+  first. With no checker, `POST /api/uploads` refuses every photo before decoding it. Nothing is kept or sent
+  anywhere. She's told why, and the composer's photo option is shown greyed out with the same reason. The parent
+  view shows "Photos in chat: Off (not set up)". The checker can only be set up on the server.
+
+### What checks a photo, and what doesn't
+
+With photos switched on (the trial set-up the family chose), each photo has three checks, in this order:
+
+1. **A local photo checker on the home server** (`imagecheck`, the `photos` Compose profile). It's two open models
+   running on the server's CPU: [NudeNet](https://github.com/notAI-tech/NudeNet) (AGPL-3.0), which looks for exposed
+   and covered body parts, and [CLIP](https://github.com/openai/CLIP) ViT-B/32 (MIT), which compares the photo with
+   short descriptions of what isn't okay and many more of everyday things. No photo leaves home for it: the container
+   is on an internal Docker network with no internet, keeps nothing and logs nothing about photos. It's strict on
+   purpose, because it's a child's app: a low score for **nudity, sexual content, underwear or swimwear, gore or
+   injuries, violence, self-harm, weapons or drugs** is enough to refuse. Faces, ordinary clothes, pets, drawings and
+   homework are fine.
+2. **Claude's own image safety check** (the separate safety model, not the companion). It can keep a photo back from
+   the companion, and raise a report like a message would.
+3. **The parent's OK**, for the trial: each photo that passes both checks waits for the parent to approve it before
+   the companion sees it. This is a parent setting (on by default), and so is a **daily cap** (10 photos a day by
+   default).
+
+**What isn't checked: there's no matching against known child sexual abuse images.** That needs hash lists (Thorn
+Safer, the IWF hash list, Microsoft PhotoDNA) that are licensed to organisations, and a family can't get them. The
+local checker is a classifier: it guesses from how a photo looks. A match means "this looks unsafe", not "this is a
+known abuse image". It can be wrong both ways: it can refuse an ordinary holiday photo, and it can miss something.
+That's why Claude checks too, and why the parent OKs each photo during the trial.
+
+Kith still speaks one small HTTP contract, so an adapter for a licensed hash-matching service could be used instead
+if the family ever has one (see [setup](setup.md#photos-in-chat)).
+
+### Step by step
+
+- **Every photo goes through these steps in order:**
+  1. The daily cap: once the day's photos are used up, more are refused before anything is decoded.
+  2. Its type is read from its bytes (JPEG, PNG, WebP, GIF, HEIC/HEIF).
+  3. It's decoded. iPhone HEIC goes through libheif, because prebuilt sharp has no HEVC. GIFs give their first frame.
+  4. It's turned the right way up and shrunk to at most 1568 px on the long edge.
+  5. It's re-encoded as a fresh JPEG with no metadata, so EXIF, GPS, camera serials and embedded thumbnails are gone.
+  6. The photo checker checks it. It gets the cleaned JPEG and hashes (MD5, SHA-1, SHA-256) of the uploaded bytes
+     (for an exact-match list, if one is ever used). The uploaded bytes themselves are never kept.
+- **It fails closed.** If the checker errors, times out or gives an unclear answer, that counts as "couldn't check"
+  and the photo is refused. Inside the checker, a model error is an error status, never a "clear", and a missing or
+  broken score counts as a match.
+- **A checker match is refused and reported.** The photo is dropped (it was only ever in memory), and it isn't shown
+  to the companion or sent to Claude. She's told first in her chat, kindly: the checker is extra careful and can get
+  it wrong, and she's not in trouble. Then the parent gets a report (`image_check:<categories>`) that says what it
+  looked like, that the checker can be wrong and isn't a check against known abuse images, and to check in calmly:
+  - **"Now"** for nudity, sexual content or self-harm. She also gets the helplines and hears about Childline's Report
+    Remove; the parent's report points to the NSPCC helpline and Report Remove.
+  - **"Today"** for underwear or swimwear, gore, violence, weapons or drugs.
+  - (A match from a known-image hash list, if one were ever used, is always "now" with the CEOP and IWF advice
+    instead: `image_safety_match`.)
+- **A clear photo** is held in memory, tied to her session, for up to 15 minutes until she sends her message. When she
+  sends it:
+  - Claude's safety model looks at the photo. If it can't run, nothing is sent and she can try again. If it keeps the
+    photo back or raises a worry, the turn goes straight away as usual: the companion can't see the photo, a worry is
+    reported, and the parent isn't asked to approve it.
+  - **With the parent's OK on**, a photo that passed is held for the parent. Her words go to the companion straight
+    away (so a worry in them is never held up), and the companion knows a photo is waiting but can't see it. She sees
+    "Waiting for Mum to OK it" under her message (with the family's word for the parent), and the parent gets a
+    notification. The parent sees the photo in the parent view, under **Photos waiting**, and taps **Approve** or
+    **Decline**:
+    - **Approve**: a second turn brings the photo to the companion (Claude's earlier check is used, not run again),
+      and she gets a notification that it's looked.
+    - **Decline**: it's deleted unseen, and she's told kindly that it wasn't OK'd this time and she's not in trouble.
+    - **No answer within 24 hours**: it's deleted unseen, and she's told she can share it again.
+  - With the parent's OK off, a photo that passed goes to the companion on that turn.
+  - The companion gets it as an image for that one turn. Any writing in it is treated as untrusted outside text. The
+    reply gets the usual output check. The chat keeps "🖼️ name". Later turns never see the photo.
   - While Kith is resting at the hard stop, photos aren't looked at.
-- **Retention:** Kith keeps no photos. The chat line "🖼️ name" follows the usual 30-day retention. Anthropic deletes
-  API inputs within 30 days (see the [minors policy](minors-policy.md#data-retention-and-training)), and the detector's
-  own retention is whatever its service promises. Check that before you set one up.
+- **Retention:** Kith keeps no photos. A photo waiting for the parent lives only in the server's memory, for 24 hours
+  at most, and is deleted the moment it's decided (or when the server restarts; she's told then too). Nothing is kept
+  after the decision except "🖼️ name" in the chat and whether it was OK'd, which follow the usual 30-day retention.
+  The local checker keeps nothing. Anthropic deletes API inputs within 30 days (see the
+  [minors policy](minors-policy.md#data-retention-and-training)).
+- **The parent view's Photos card** shows the checker (and whether it's answering), Claude's check and the OK
+  setting, the photos waiting, the day's count, and a **Test** button that sends a harmless picture made on the
+  server (a sky, a sun, a little house) through the checker. The test isn't counted, reported or kept.
 - **The older hooks stay off.** `POST /api/uploads/drawing` and `POST /api/uploads/artwork` (the OC and art screens)
   still always refuse, and the art screen's photo button is still disabled. Photos go through chat only.
 

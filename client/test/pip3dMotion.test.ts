@@ -53,7 +53,7 @@ describe("reactions from the reply", () => {
     expect(tl.every((r) => r.at <= 6)).toBe(true);
   });
   it("only knows the closed list of gestures, none of them close-contact", () => {
-    expect(GESTURES).toEqual(["nod", "wave", "clap", "shrug", "think"]);
+    expect(GESTURES).toEqual(["nod", "wave", "clap", "shrug", "think", "dance", "cheer", "thumbsup", "facepalm", "peek", "spin", "bow", "salute"]);
     expect(isGesture("wave")).toBe(true);
     expect(isGesture("hug")).toBe(false);
     expect(isGesture("kiss")).toBe(false);

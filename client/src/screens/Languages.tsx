@@ -10,6 +10,7 @@ import { Icon } from "../components/Icons";
 import { Toggle } from "../components/bits";
 import { rows, say, toRomaji, voiceFor } from "../lib/kana";
 import { action } from "../lib/action";
+import { reportRemark } from "../lib/remarks";
 
 type Lang = string;
 interface LangProfile {
@@ -233,9 +234,13 @@ function Cards({ info, onBack }: { info: LangInfo; onBack: () => void }) {
   useEffect(() => { void load(); }, [load]);
   const c = due?.[0];
   const hear = (t: string) => { if (!say(t, voiceOf(info))) setMsg("This device doesn’t have a voice for that language yet."); };
+  const reviewed = useRef(0);
   const grade = action(async (g: string) => {
     if (!c) return;
     await api(`/api/languages/cards/${c.id}/review`, { body: { grade: g } });
+    // A session finished: how many cards, for the companion's little comments.
+    reviewed.current++;
+    if (due!.length === 1) { reportRemark("languages", { kind: "lang.flashcards", n: reviewed.current }); reviewed.current = 0; }
     setDue(due!.slice(1));
     setFlip(false);
   }, "save that card");
