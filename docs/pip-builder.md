@@ -286,9 +286,14 @@ off screen on one still stage, only when on screen, and kept in localStorage und
   `status` words shown under Pip's name ("baking something") and an optional `hobby`. `catalogue.hobbies` (music,
   games, cooking, gardening, sport, magic, books, art, crafts, stars, adventure) are what she can pick for Pip
   (`look.hobbies`).
-- **Drawing** (`client/src/pip3d/activities.js`): `buildActivity` makes small toon props in the body's space (merged
-  with the body, so they cost no extra draws) or in a hand; at most one moving part (a page, a card, a ball, a rope)
-  gets its own node. `poseFor(activity, t)` gives arm targets, head turns, a bob, a sway and sometimes a mouth shape;
+- **Drawing** (`client/src/pip3d/activities.js`): `buildActivity` makes small toon props (scaled 1.3, held ones 1.35)
+  in their own nodes, marked `userData.actProps`: one in the body's space, one on each hand pivot (so held props move
+  with the hands) and one on the head (headphones). Each node merges into one mesh and one outline (about two draws
+  each), and is never merged away into the body. The blob has no hands: it holds the same prop sets in front of it
+  (`BLOB_ACTIVITY` maps the version 1 chibi-only activities to the nearest set). Version 1's own props, the easel and
+  the bed are marked too. `actor.activityCheck()` lists each prop node with its meshes, whether it's drawn and
+  whether it's in the camera's view, for automated checks. With an activity on, head-and-shoulders pictures (the
+  header) frame down to the hands so the held prop shows. `poseFor(activity, t)` gives arm targets, head turns, a bob, a sway and sometimes a mouth shape;
   the engine eases towards them. Effects reuse the pooled sprites (notes, Zs, sparkles, a lightbulb). A gesture
   interrupts any activity, and talking makes Pip look up. A new activity's props appear in a small puff (the
   wardrobe's pooled points). Loops run at the idle rate and the stage still sleeps after the quiet time.

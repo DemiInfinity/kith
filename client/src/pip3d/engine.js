@@ -20,7 +20,7 @@ import { DEFAULT_LOOK, PALETTES, SKIN, eyeColour, hairColour, musicWear, normali
 import { mergeRigid, mergedOutlineMaterial, mergeWag } from "./merge";
 import { buildAccessories, buildClothes, buildEars, buildHat, buildTail } from "./parts";
 import { buildHair, floatHair } from "./hair";
-import { buildActivity, NEW_ACTIVITIES, poseFor } from "./activities";
+import { BLOB_ACTIVITY, buildActivity, NEW_ACTIVITIES, poseFor } from "./activities";
 import { faceStep, frameDelay, QUIET_MS, wakeAt } from "./frameBudget";
 import { drawDecal } from "./decal";
 import { makeRamp, SKIN_STEPS, TOON_STEPS, toonMat, wagOutlineMaterial, wagUniforms } from "./toon";
@@ -201,7 +201,7 @@ function capture(boxFn, framing = "portrait", px = 1024, clear = false, size = n
 }
 
 const S = {
-  THREE, scene, small,
+  THREE, scene, small, camera,
   poke, invalidate, loopOnce, capture, reframe, relight,
   /** An event happened at `now` (a mood change): full speed for a moment, without asking for a frame. */
   mark(now) { lastEvent = now; },
@@ -797,7 +797,7 @@ function buildChibi() {
 
   // props: built in the body's space where they're used, facing her; the arms then reach for them (see animateChibi)
   const act = state.activity;
-  const propRoot = new THREE.Group(); body.add(propRoot);
+  const propRoot = new THREE.Group(); propRoot.userData.anim = true; propRoot.userData.actProps = true; body.add(propRoot);
   const P = {};
   const book = (cover) => { const g = new THREE.Group(); // open book tilted up towards her face, pages in a soft V
     for (const sx of [-1, 1]) { const c = add(g, new THREE.BoxGeometry(.13, .012, .18), toon(cover), [sx * .066, -.006, 0], [0, 0, sx * .14], [1, 1, 1], "thin");
@@ -843,7 +843,7 @@ function buildChibi() {
   const stage = {};
   const popIn = (g) => { g.scale.setScalar(0.001); g.userData.pop = true; g.userData.anim = true; return g; };
   if (act === "art") { // easel with a canvas, turned to face her (and partly towards you)
-    const easel = popIn(new THREE.Group()); easel.position.set(.66, -.6, .3); easel.rotation.y = -1.0; easel.scale.setScalar(1.15); chibiRoot.add(easel); stage.easel = easel;
+    const easel = popIn(new THREE.Group()); easel.position.set(.66, -.6, .3); easel.rotation.y = -1.0; easel.scale.setScalar(1.15); easel.userData.actProps = true; chibiRoot.add(easel); stage.easel = easel;
     const wood = toon("#B07A4F");
     for (const [x, z, rz, rx] of [[-.17, .06, .12, -.1], [.17, .06, -.12, -.1], [0, -.18, 0, .32]]) add(easel, new THREE.CylinderGeometry(.018, .022, 1.1, 8), wood, [x, .52, z], [rx, 0, rz], [1, 1, 1], "thin");
     add(easel, new THREE.BoxGeometry(.5, .035, .08), wood, [0, .36, .1], [0, 0, 0], [1, 1, 1], "thin"); // ledge
@@ -854,7 +854,7 @@ function buildChibi() {
     stage.canvas = { cv, cx, ctex, board, step: 0, done: -1 };
   }
   if (act === "sleepy") { // a cosy bed across the stage; she climbs in, lies down, the blanket tucks over
-    const bedOuter = popIn(new THREE.Group()); bedOuter.position.set(.05, -.6, -.05); chibiRoot.add(bedOuter); stage.bed = bedOuter;
+    const bedOuter = popIn(new THREE.Group()); bedOuter.position.set(.05, -.6, -.05); bedOuter.userData.actProps = true; chibiRoot.add(bedOuter); stage.bed = bedOuter;
     const bed = new THREE.Group(); bed.scale.set(1.4, 1.2, 1.2); bedOuter.add(bed);
     const frame = toon("#B07A4F");
     add(bed, new THREE.BoxGeometry(1.55, .2, .72), frame, [0, .13, 0], [0, 0, 0], [1, 1, 1], "mid");
@@ -1191,30 +1191,31 @@ const dropTex = glyphTex(g => { g.lineWidth = 4; g.strokeStyle = "#5E9CD6"; g.be
 const bulbTex = glyphTex(g => { g.fillStyle = "#FFE27A"; g.beginPath(); g.arc(32, 26, 18, 0, Math.PI * 2); g.fill(); g.stroke(); g.fillStyle = "#B79CB0"; g.fillRect(24, 42, 16, 12); g.strokeRect(24, 42, 16, 12); });
 const fxQ = mkSprite(qTex), fxDrop = mkSprite(dropTex), fxBulb = mkSprite(bulbTex);
 const _fxv = new THREE.Vector3();
+const curFx = () => (state.kind === "chibi" ? CH?.PA : blobPA)?.fx ?? null;
 function moodFx(t, still, m, ms = 9) {
   { const chibi = state.kind === "chibi", cx = 0, cy = chibi ? .62 + (CH ? CH.hop : 0) : .2, rad = chibi ? .72 : 1.15;
     // loving: little hearts float up around the head
     fxHearts.forEach((h, i) => { h.visible = m === "loving"; if (!h.visible) return; const q = still ? (i + .5) / 3 : (t * .32 + i / 3) % 1, sx = i % 2 ? 1 : -1;
       h.position.set(cx + sx * (rad * .9 + q * .12) + (still ? 0 : Math.sin(q * 8 + i) * .04), cy + rad * .2 + q * .7, .45); h.material.opacity = still ? 1 : Math.sin(q * Math.PI); h.scale.setScalar(.14 + q * .08); });
     // excited and proud: sparkles twinkle around the head
-    fxSparks.forEach((sp, i) => { sp.visible = m === "excited" || m === "proud" || CH?.PA?.fx === "sparkles"; if (!sp.visible) return; const a = [.5, 2.5, 1.2, 2.0][i] + (m === "proud" ? .1 : 0), tw = still ? 1 : Math.max(0, Math.sin(t * (m === "excited" ? 7 : 3) + i * 1.7));
+    fxSparks.forEach((sp, i) => { sp.visible = m === "excited" || m === "proud" || curFx() === "sparkles"; if (!sp.visible) return; const a = [.5, 2.5, 1.2, 2.0][i] + (m === "proud" ? .1 : 0), tw = still ? 1 : Math.max(0, Math.sin(t * (m === "excited" ? 7 : 3) + i * 1.7));
       sp.position.set(cx + Math.cos(a) * rad * 1.15, cy + Math.sin(a) * rad * .95 + .1, .45); sp.scale.setScalar(.04 + tw * (m === "excited" ? .13 : .1)); sp.material.opacity = .3 + tw * .7; });
     // sad (blob): a tear rolls down from one eye, over and over
     fxTear.visible = m === "sad" && !chibi; if (fxTear.visible) { const q = still ? .3 : (t * .45) % 1; _fxv.set(-.24, -.14 - q * .22, .07); face.localToWorld(_fxv); moodFxG.worldToLocal(_fxv); fxTear.position.copy(_fxv); fxTear.scale.setScalar(.1 + Math.min(q, .2) * .3); fxTear.material.opacity = still ? 1 : 1 - Math.max(0, q - .7) / .3; }
     // headphones: music notes drift up from the ear cups
-    fxNotes.forEach((n, i) => { n.visible = (state.wear.has("headphones") || CH?.PA?.fx === "notes") && !(chibi && state.activity === "sleepy"); if (!n.visible) return;
+    fxNotes.forEach((n, i) => { n.visible = (state.wear.has("headphones") || curFx() === "notes") && !(chibi && state.activity === "sleepy"); if (!n.visible) return;
       const sx = i % 2 ? 1 : -1, q = still ? (i + .5) / 4 : (t * .38 + i / 4) % 1;
       n.position.set(cx + sx * (rad * 1.02 + q * .28) + (still ? 0 : Math.sin(q * 9 + i) * .05), cy - rad * .05 + q * .75, .4); n.material.opacity = still ? 1 : Math.sin(q * Math.PI); n.scale.setScalar(.12 + q * .07); n.material.rotation = still ? 0 : Math.sin(t * 3 + i) * .25; });
     // surprised: a "!" pops above the head
     // confused: a "?" bobs by the head; worried: a little sweat drop
     fxQ.visible = m === "confused"; if (fxQ.visible) { fxQ.position.set(cx + rad * .7, cy + rad * 1.05 + (still ? 0 : Math.sin(t * 2.4) * .04), .45); fxQ.scale.setScalar(.22); }
-    fxBulb.visible = chibi && CH?.PA?.fx === "bulb"; if (fxBulb.visible) { const q = still ? .5 : (t * .4) % 1; const pop = q < .15 ? easeBack(q / .15) : q > .85 ? 1 - (q - .85) / .15 : 1; fxBulb.position.set(cx + rad * .5, cy + rad * 1.15, .45); fxBulb.scale.setScalar(Math.max(.001, .24 * pop)); }
+    fxBulb.visible = curFx() === "bulb"; if (fxBulb.visible) { const q = still ? .5 : (t * .4) % 1; const pop = q < .15 ? easeBack(q / .15) : q > .85 ? 1 - (q - .85) / .15 : 1; fxBulb.position.set(cx + rad * .5, cy + rad * 1.15, .45); fxBulb.scale.setScalar(Math.max(.001, .24 * pop)); }
     fxDrop.visible = m === "worried"; if (fxDrop.visible) { const q = still ? .3 : (t * .5) % 1; fxDrop.position.set(cx + rad * .72, cy + rad * .55 - q * .12, .5); fxDrop.scale.setScalar(.12); fxDrop.material.opacity = still ? 1 : 1 - Math.max(0, q - .7) / .3; }
     fxBang.visible = m === "surprised"; if (fxBang.visible) { const q = still ? 1 : easeBack(Math.min(1, ms / .35)); fxBang.position.set(cx + rad * .55, cy + rad * 1.1, .45); fxBang.scale.setScalar(Math.max(.001, q * .26)); }
   }
   const chibi = state.kind === "chibi", bedtime = chibi && state.activity === "sleepy";
   const hx = chibi ? .55 : .95, hy = chibi ? 1.22 + (CH ? CH.hop : 0) : 1.15; // just above and to the side of the head
-  fxZs.forEach((z, i) => { z.visible = (m === "sleepy" || (chibi && CH?.PA?.fx === "zzz")) && !bedtime; if (!z.visible) return;
+  fxZs.forEach((z, i) => { z.visible = (m === "sleepy" || curFx() === "zzz") && !bedtime; if (!z.visible) return;
     const q = still ? (i + .5) / 3 : (t * .3 + i / 3) % 1;
     z.position.set(hx + q * .35 + (still ? 0 : Math.sin(q * 7 + i) * .04), hy - .1 + q * .6, .4); z.material.opacity = still ? .9 : Math.sin(q * Math.PI); z.scale.setScalar(.12 + q * .14); });
   bubble.visible = m === "thinking";
@@ -1223,6 +1224,37 @@ function moodFx(t, still, m, ms = 9) {
 }
 
 // ── state → scene ────────────────────────────────────────────────────────────────
+let blobProps = null, blobPA = null, blobAct = "";
+const addM = (parent, geo, mat, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1], ol = "mid", olColor) => { const m = new THREE.Mesh(geo, mat); m.position.set(...pos); m.rotation.set(...rot); m.scale.set(...scale); if (ol) withOutline(m, ol, olColor); parent.add(m); return m; };
+function buildBlobProps() {
+  const want = state.kind === "chibi" ? "" : (BLOB_ACTIVITY[state.activity] ?? state.activity);
+  if (want === blobAct && (blobProps || !want)) return;
+  if (blobProps) { pip.remove(blobProps); blobProps.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); for (const h of [...head.children]) if (h.userData.blobProp) { head.remove(h); h.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); } }
+  blobProps = null; blobPA = null; blobAct = want;
+  if (!want || !NEW_ACTIVITIES.has(want) && want !== "cocoa") return;
+  blobProps = new THREE.Group(); blobProps.position.set(0, .12, .5); blobProps.scale.setScalar(2.4); pip.add(blobProps);
+  const hand = (sx) => { const h = new THREE.Group(); h.position.set(sx * .22, -.14, .24); blobProps.add(h); return h; };
+  const arms = [{ hand: hand(-1), sx: -1 }, { hand: hand(1), sx: 1 }];
+  const headGroup = new THREE.Group(); headGroup.userData.blobProp = true; head.add(headGroup);
+  const toonB = (c) => toonMat({ color: c, gradientMap: toonRamp });
+  const lightenB = (hex, k) => new THREE.Color(hex).lerp(new THREE.Color("#ffffff"), k), darkenB = (hex, k) => new THREE.Color(hex).lerp(new THREE.Color("#140a12"), k);
+  blobPA = buildActivity({ add: addM, toon: toonB, lighten: lightenB, darken: darkenB, M: { white: toonB("#FFF6EE") }, body: blobProps, head: headGroup, arms, propScale: 1, handScale: 1 }, want);
+  mergeRigid(blobProps, merged);
+}
+/** For the checks: every prop node of the activity now, with whether it's drawn and in view. */
+function activityCheck() {
+  const out = [], frustum = new THREE.Frustum(), cam = S.camera;
+  cam.updateMatrixWorld(); frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+  root.updateMatrixWorld(true);
+  (state.kind === "chibi" ? chibiRoot : pip).traverse((o) => { // only the kind on show (the other is hidden and rebuilt when needed)
+    if (!o.userData.actProps) return;
+    let shown = true; for (let x = o; x; x = x.parent) if (!x.visible) { shown = false; break; }
+    let meshes = 0, verts = 0; o.traverse((m) => { if (m.isMesh && !m.userData.isOutline) { meshes++; verts += m.geometry?.attributes?.position?.count ?? 0; } });
+    const box = new THREE.Box3().setFromObject(o), size = box.getSize(new THREE.Vector3());
+    out.push({ meshes, verts, shown, inView: !box.isEmpty() && frustum.intersectsBox(box), size: +size.length().toFixed(3) });
+  });
+  return { activity: state.activity, kind: state.kind, props: out, fx: (state.kind === "chibi" ? CH?.PA : blobPA)?.fx ?? null };
+}
 function apply() {
   applyStyle();
   updateDecal();
@@ -1231,6 +1263,7 @@ function apply() {
   const isChibi = state.kind === "chibi";
   pip.visible = !isChibi; chibiRoot.visible = isChibi;
   if (isChibi) buildChibi();
+  buildBlobProps();
   chibi.visible = hair.visible = isChibi;
   const tn = tuneOf(state);
   head.position.y = isChibi ? .5 : 0; head.scale.setScalar(isChibi ? .62 : tn.head);
@@ -1259,7 +1292,7 @@ function framingBox(framing) {
   if (framing === "full") return visBox(chibiOn ? chibiRoot : pip);
   if (!chibiOn) return visBox(pip);
   const box = visBox(CH.head), hc = CH.head.getWorldPosition(new THREE.Vector3());
-  box.min.y = hc.y - .78; box.min.x = Math.max(box.min.x, hc.x - .75); box.max.x = Math.min(box.max.x, hc.x + .75);
+  box.min.y = hc.y - (CH.act !== "none" ? 1.05 : .78); // with an activity, its held prop is in the picture too box.min.x = Math.max(box.min.x, hc.x - .75); box.max.x = Math.min(box.max.x, hc.x + .75);
   return box;
 }
 /** Runs `fn` with the look's own things only (no music headphones), for pictures. */
@@ -1316,6 +1349,8 @@ const api = {
   setLook(l) { state = toState(l); ownWear = new Set(state.wear); state.wear = musicWear(ownWear, music); apply(); poke(); },
   setMusic(on) { on = !!on; if (on === music) return; music = on; state.wear = musicWear(ownWear, music); apply(); poke(); },
   setMood(m) { if (state.mood !== m) S.mark(performance.now()); state.mood = m; invalidate(); },
+  /** The props of the activity now: meshes, drawn, in view (for the checks). */
+  activityCheck,
   setActivity(a) { if (state.activity === a) return; state.activity = a; apply(); if (state.kind === "chibi" && !still && !S.reduced() && a !== "none") actPuff = performance.now() / 1000; poke(); },
   /** A little reaction to a sentence: "tilt" (a question), "bounce" (an exclamation), "nod" (a yes). */
   react(kind) { if (!MOVE_SECS[kind] || still || S.reduced()) return; move = { kind, t0: performance.now() / 1000 }; poke(); },
@@ -1461,6 +1496,7 @@ return {
       if (m === "curious" || m === "confused") pip.rotation.z += .12;
       if (m === "worried") pip.position.y += Math.sin(t * 9) * .006;
     } else if (state.kind !== "chibi") pip.rotation.z = 0;
+    if (blobPA && state.kind !== "chibi") poseFor(blobAct, t, blobPA, (x, y, z) => new THREE.Vector3(x, y, z), still);
     const poofing = poofStep(t);
     moodFx(t, still, m, ms);
     if (!move && !still && talkOpen <= 0 && state.idles?.length && now > nextIdle && !S.quiet()) {
