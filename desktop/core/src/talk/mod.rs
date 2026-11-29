@@ -5,4 +5,5 @@
 pub mod audio;
 pub mod call;
 pub mod kokoro;
+pub mod session;
 pub mod vad;
