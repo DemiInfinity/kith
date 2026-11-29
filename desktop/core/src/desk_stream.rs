@@ -392,7 +392,7 @@ impl Default for Backoff {
 }
 
 impl Backoff {
-    pub fn next(&mut self) -> Duration {
+    pub fn next_wait(&mut self) -> Duration {
         let w = self.wait;
         self.wait = (self.wait * 2).min(Duration::from_secs(10));
         w
@@ -532,7 +532,7 @@ fn run(url: String, token: Option<String>, rx: Receiver<Cmd>, stopped: Arc<Atomi
         }
         on(LinkEvent::Status(LinkStatus::Connecting));
         // Wait out the backoff, still taking commands (a watch to remember, or close).
-        let until = Instant::now() + backoff.next();
+        let until = Instant::now() + backoff.next_wait();
         loop {
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -594,10 +594,10 @@ fn send(ws: &mut Ws, m: &ClientMsg) -> bool {
 }
 
 fn session(mut ws: Ws, rx: &Receiver<Cmd>, stopped: &AtomicBool, watch: &mut Option<Watch>, on: &mut dyn FnMut(LinkEvent)) -> Ended {
-    if let Some(w) = watch.clone() {
-        if !send(&mut ws, &ClientMsg::Watch(w)) {
-            return Ended::Again;
-        }
+    if let Some(w) = watch.clone()
+        && !send(&mut ws, &ClientMsg::Watch(w))
+    {
+        return Ended::Again;
     }
     let mut pending: Vec<InputEvent> = vec![];
     let mut queued_at: Option<Instant> = None;
@@ -655,14 +655,14 @@ fn session(mut ws: Ws, rx: &Receiver<Cmd>, stopped: &AtomicBool, watch: &mut Opt
         match ws.read() {
             Ok(tungstenite::Message::Text(t)) => {
                 let Some(m) = parse_message(t.as_str()) else { continue };
-                if let ServerMsg::Hello(h) = &m {
-                    if h.v != PROTOCOL_VERSION {
-                        on(LinkEvent::Unsupported(h.v));
-                        stopped.store(true, Ordering::SeqCst);
-                        let _ = ws.close(None);
-                        let _ = ws.flush();
-                        return Ended::Stop;
-                    }
+                if let ServerMsg::Hello(h) = &m
+                    && h.v != PROTOCOL_VERSION
+                {
+                    on(LinkEvent::Unsupported(h.v));
+                    stopped.store(true, Ordering::SeqCst);
+                    let _ = ws.close(None);
+                    let _ = ws.flush();
+                    return Ended::Stop;
                 }
                 on(LinkEvent::Message(m));
             }
@@ -700,7 +700,7 @@ mod tests {
     }
 
     /// A tiny real JPEG (8 × 8, made with sips), to check decoding.
-    const JPEG: &[u8] = include_bytes!("../tests/data/tiny.jpg");
+    const JPEG: &[u8] = include_bytes!("../fixtures/tiny.jpg");
 
     #[test]
     fn pictures_decode() {
@@ -795,10 +795,10 @@ mod tests {
     #[test]
     fn backoff_and_clicks() {
         let mut b = Backoff::default();
-        let w: Vec<u64> = (0..7).map(|_| b.next().as_millis() as u64).collect();
+        let w: Vec<u64> = (0..7).map(|_| b.next_wait().as_millis() as u64).collect();
         assert_eq!(w, [500, 1000, 2000, 4000, 8000, 10000, 10000]);
         b.reset();
-        assert_eq!(b.next().as_millis(), 500);
+        assert_eq!(b.next_wait().as_millis(), 500);
         let mut c = Clicks::default();
         let t = Instant::now();
         assert_eq!(c.press(t, 10.0, 10.0), 1);
@@ -816,6 +816,7 @@ mod tests {
         seen: Arc<Mutex<Vec<String>>>,
     }
 
+    #[allow(clippy::type_complexity, clippy::result_large_err)]
     fn fake(conns: usize, script: fn(usize, &mut tungstenite::WebSocket<TcpStream>, &Arc<Mutex<Vec<String>>>)) -> Fake {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();

@@ -436,7 +436,7 @@ mod tests {
         feed(&mut v, &mut run, VOICE, 3500.0);
         assert_eq!(&evs(&run)[..2], [VadEvent::Start, VadEvent::Max]);
         assert!(run.events[1].0 - run.events[0].0 <= 3000.0);
-        assert!(MAX_TURN_MS < 120_000.0);
+        const { assert!(MAX_TURN_MS < 120_000.0) };
     }
 
     #[test]
