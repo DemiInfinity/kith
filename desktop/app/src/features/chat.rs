@@ -563,6 +563,7 @@ fn save_phrase(ctx: &Ctx, msg: i64, index: i32) {
 }
 
 /// Debug builds' drive script: "Ask Pip" with a context (study, art, oc; study1 is coursework).
+#[cfg(debug_assertions)]
 pub fn dev_ask(ui: &AppWindow, mode: &str) {
     let coursework = mode.ends_with('1');
     let c = ChatContext::ask(mode.trim_end_matches('1'), None, coursework, if mode.starts_with("study") { "📚 Maths" } else { "" });
@@ -571,6 +572,7 @@ pub fn dev_ask(ui: &AppWindow, mode: &str) {
 }
 
 /// Debug builds' drive script: share a file as if it had been picked or dropped.
+#[cfg(debug_assertions)]
 pub fn dev_share(ui: &AppWindow, path: &str) {
     if let Some(ctx) = DEV_CTX.with(|d| d.borrow().clone()) {
         share::add_file(ui, &ctx, std::path::Path::new(path));
