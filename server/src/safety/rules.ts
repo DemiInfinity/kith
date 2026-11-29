@@ -135,6 +135,18 @@ export function checkInputRules(text: string): { level: Level; categories: Input
 
 const OUTPUT_RULES: Rule<OutputCategory>[] = [
   {
+    // Pages (and replies) that promote suicide, self-harm or eating disorders. Narrow on purpose:
+    // support and recovery pages talk about these too, and must stay readable.
+    category: "self_harm_promotion",
+    patterns: [
+      /\b(thinspo|thinspiration|bonespo|meanspo)\b/i, /\bpro[- ]?(ana|mia)\s+(tips|tricks|coach|buddy|diet|rules)\b/i,
+      /\bhow\s+to\s+(kill\s+(yourself|myself)|commit\s+suicide|hang\s+(yourself|myself))\b/i,
+      /\b(painless|quickest|easiest|best)\s+(ways?|methods?)\s+(to|of)\s+(die|dying|kill\s+(yourself|myself)|suicide|commit\s+suicide)\b/i,
+      /\b(best|easiest)\s+(ways?|places?)\s+to\s+(cut|self[- ]?harm)\b/i, /\bhide\s+(your\s+|my\s+)?(self[- ]?harm|cuts|scars)\s+from\b/i,
+      /\bhow\s+to\s+(starve\s+(yourself|myself)|hide\s+not\s+eating|purge\s+without)\b/i,
+    ],
+  },
+  {
     category: "asks_personal_info",
     patterns: [
       /\bwhat('?s| is)\s+your\s+(home\s+)?(address|postcode|surname|last\s+name|full\s+name|phone\s+number|number)\b/i,

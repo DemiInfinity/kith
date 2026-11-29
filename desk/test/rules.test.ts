@@ -43,6 +43,30 @@ describe("the whole web, minus the block list", () => {
   });
 });
 
+describe("sites the parent allowed", () => {
+  const r = {
+    mode: "blocklist" as const, sites: [], assetHosts: [], blocked: ["omegle.com", "bet365.com"], words: ["casino"],
+    allow: ["omegle.com", "royal-casino.example"], support: ["samaritans.org"], hardBlocked: ["pornhub.com"], hardWords: ["porn", "thinspo"],
+  };
+  it("beat the family's categories and words", () => {
+    expect(pageAllowed("https://omegle.com/", r)).toBe(true);
+    expect(pageAllowed("https://royal-casino.example/", r)).toBe(true);
+    expect(pageAllowed("https://bet365.com/", r)).toBe(false);
+  });
+  it("never beat the primary priority domains and words, in either mode", () => {
+    const both = { ...r, allow: [...r.allow, "pornhub.com", "free-porn.example"], sites: ["pornhub.com"] };
+    expect(pageAllowed("https://pornhub.com/", both)).toBe(false);
+    expect(pageAllowed("https://free-porn.example/", both)).toBe(false);
+    expect(pageAllowed("https://pornhub.com/", { ...both, mode: "safelist" })).toBe(false);
+  });
+  it("in safe-list mode, allowed sites and support services join the safe list", () => {
+    const safe = { ...r, mode: "safelist" as const, sites: ["en.wikipedia.org"] };
+    expect(pageAllowed("https://omegle.com/", safe)).toBe(true);
+    expect(pageAllowed("https://www.samaritans.org/", safe)).toBe(true);
+    expect(pageAllowed("https://www.bbc.co.uk/", safe)).toBe(false);
+  });
+});
+
 describe("robot checks", () => {
   it("are spotted, so Pip stops", () => {
     expect(looksLikeRobotCheck("Just a moment...", "Checking your browser before accessing")).toBe(true);
