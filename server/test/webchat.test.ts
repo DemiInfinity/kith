@@ -145,7 +145,8 @@ describe("one turn's web use", () => {
     const browser = new Browser(db, desk, okSafety, fetch, tmp());
     const w = new WebTurn(db, { kind: "kith", max: 3 }, []);
     const read = w.kithTools(browser)[1];
-    expect(await read.run({ url: "https://bet365.com/" })).toMatch(/That site is blocked/);
+    expect(await read.run({ url: "https://bet365.com/" })).toMatch(/That site's blocked \(category: Gambling and betting\), so I've asked .* and carried on without it/);
+    expect(all<{ host: string; by: string; status: string }>(db, "SELECT host, by, status FROM web_asks")).toEqual([{ host: "bet365.com", by: "companion", status: "open" }]);
     expect(await read.run({ url: "https://en.wikipedia.org/wiki/Cell" })).toMatch(/took too long/);
     expect(all<{ ok: number }>(db, "SELECT ok FROM tool_log").map((r) => r.ok)).toEqual([0, 0]);
   });

@@ -20,6 +20,7 @@ import { childName, requireRole } from "./auth.js";
 import type { Studio } from "./desk/studio.js";
 import { DeskError } from "./desk/deskClient.js";
 import { DeskStream, originAllowed } from "./desk/stream.js";
+import { registerAsks } from "./routes-asks.js";
 import { screenInput } from "./reporting/outside.js";
 import type { Reporter } from "./reporting/reporter.js";
 import type { SafetyChecker } from "./safety/check.js";
@@ -62,6 +63,8 @@ export function saveLayout(db: DB, person: string, l: Layout) {
 export async function registerDesktop(app: FastifyInstance, d: DesktopDeps) {
   const { db, studio } = d;
   const stream = d.stream ?? new DeskStream({ db, studio });
+  // Asks: a change is shown on the blocked page straight away.
+  registerAsks(app, { db, studio, reporters: d.reporters, safety: d.safety, onChange: () => stream.refresh() });
   await app.register(websocket, { options: { maxPayload: 64 * 1024, perMessageDeflate: false } });
   app.addHook("onClose", async () => stream.shutdown());
 

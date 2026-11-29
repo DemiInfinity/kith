@@ -15,11 +15,24 @@
 //   a slow watcher gets fewer pictures (always the latest), never a queue. Quality and size adapt.
 
 import type { DB } from "../db.js";
-import { all, run } from "../db.js";
+import { all, get, run } from "../db.js";
 import { config } from "../config.js";
 import { loadParentSettings, loadProfile } from "../settings.js";
 import { logActivity } from "./activity.js";
 import type { Studio } from "./studio.js";
+import { childName } from "../auth.js";
+import { reportOutsideChat } from "../reporting/outside.js";
+import { supportLine } from "./browse.js";
+
+/**
+ * What the blocked page shows (docs/desk.md, "Blocked pages and asks"): the site, its category in
+ * plain words, why, whether it can be asked about (never a primary priority category), and the
+ * open ask for it, if there is one.
+ */
+export interface BlockedInfo {
+  url: string; host: string; category: string; label: string; why: string; locked: boolean;
+  canAsk: boolean; reasonRequired: boolean; ask: { id: number; status: string } | null;
+}
 
 export const PROTOCOL_VERSION = 1;
 /** Pictures a watcher may have unacknowledged before it's skipped (it gets the latest when it catches up). */
@@ -49,6 +62,7 @@ interface DeskState {
   t: "state"; running: boolean; busy: boolean; url: string; title: string; why: string; jobId: number | null;
   tabs: { title: string; url: string }[]; active: number; driver: string | null; robotCheck: boolean; signIn: boolean;
   cursor: { x: number; y: number }; streaming: boolean;
+  blocked?: { url: string; ts: number } | null; withheld?: boolean;
 }
 
 class Viewer {
@@ -282,12 +296,58 @@ export class DeskStream {
       t: "state", running: !!s.running, streaming: !!s.streaming, busy: !!s.busy, url: s.url, title, why: s.why, jobId: s.jobId,
       tabs, active: s.active, driver: s.driver, robotCheck: !!s.robotCheck, signIn: !!s.signIn,
       browsing: { enabled: b.enabled, mode: b.mode },
+      blocked: s.blocked && s.blocked.ts > this.now() - 10 * 60_000 ? this.blockedInfo(s.blocked.url) : null,
+      withheld: !!s.withheld,
     };
     const key = JSON.stringify(out);
     if (key === this.safeKey) return;
     this.safeKey = key;
     this.safe = out;
     this.broadcast(out);
+  }
+
+  /** Why a page is blocked, for the blocked page (null: it isn't, after all). */
+  blockedInfo(url: string): BlockedInfo | null {
+    const b = loadParentSettings(this.d.db).browser;
+    const v = this.d.studio.browser.verdict(url, b);
+    if (!v.blocked) return null;
+    const open = get<{ id: number; status: string }>(this.d.db, "SELECT id, status FROM web_asks WHERE host = ? ORDER BY (status = 'open') DESC, ts DESC LIMIT 1", v.host);
+    return {
+      url: url.slice(0, 500), host: v.host, category: v.category, label: v.label, why: v.why, locked: v.locked,
+      canAsk: v.askable, reasonRequired: b.asks.reasonRequired, ask: open ?? null,
+    };
+  }
+
+  /** Republishes the state (an ask changed, so the blocked page should show it). */
+  refresh() { this.safeKey = ""; void this.publishState(); }
+
+  private checked = new Map<string, number>();
+  /**
+   * A page the child opened herself is checked like the pages Pip reads. One that promotes
+   * self-harm, suicide or disordered eating is replaced by a kind page with support lines, and
+   * reported the tell-first way (she's told in her chat first). Each page is checked once an hour.
+   */
+  async checkChildPage(url: string) {
+    const t = this.now();
+    if ((this.checked.get(url) ?? 0) > t - 3_600_000) return;
+    this.checked.set(url, t);
+    if (this.checked.size > 300) this.checked.clear();
+    const br = this.d.studio.browser;
+    let page: { url: string; title: string; text: string };
+    try { page = await this.d.studio.desk.pageText(); } catch { return; }
+    if (!page.url || page.url !== url || !page.text.trim()) return;
+    const verdict = await br.pageCheck(`${page.title}\n${page.text}`, "a page she opened", br.verdict(url).why === "support").catch(() => ({ ok: true, selfHarm: false }));
+    if (!verdict.selfHarm) return;
+    const db = this.d.db;
+    const s = loadParentSettings(db);
+    const host = (() => { try { return new URL(url).hostname; } catch { return url; } })();
+    await this.d.studio.desk.act({ type: "withhold", text: supportLine(s.helplines) }).catch(() => undefined);
+    run(db, "INSERT INTO browse_log(ts, url, title, why, job_id, outcome) VALUES (?,?,?,?,NULL,?)", t, url.slice(0, 500), host, "a page she opened", "withheld: self-harm or suicide promotion");
+    const child = childName(db) || "your child";
+    reportOutsideChat({ db, reporters: br.reporters, childName: childName(db) }, {
+      level: "today", categories: ["self_harm"], steer: "", source: "rules",
+      parentSummary: `The desk browser held back a page that promotes self-harm, suicide or disordered eating (${host}), which ${child} opened. It may be worth a gentle check-in.`,
+    }, "the desk browser");
   }
 
   private broadcast(m: unknown) {
@@ -307,6 +367,7 @@ export class DeskStream {
     if (recent) return;
     run(this.d.db, "INSERT INTO browse_log(ts, url, title, why, job_id, outcome) VALUES (?,?,?,?,NULL,'read')", t, url.slice(0, 500), shown.slice(0, 200), `taken over by ${by}`.slice(0, 200));
     logActivity(this.d.db, "🧭", `${by} browsed “${shown || url}”`);
+    if (by !== config.people.parentLabel) void this.checkChildPage(url).catch(() => undefined);
   }
 
   // ── Adapting the picture to the watchers ─────────────────────────────────────────────────
@@ -459,7 +520,10 @@ export class DeskStream {
     if (a === "go") {
       const url = typeof m.url === "string" ? m.url.slice(0, 500) : "";
       // The server checks first (the desk and the egress proxy check again).
-      if (!this.d.studio.browser.allowed(url)) return v.json({ t: "error", code: "blocked", message: loadParentSettings(this.d.db).browser.mode === "blocklist" ? "That site is blocked." : "That page isn't on the family's safe list." });
+      if (!this.d.studio.browser.allowed(url)) {
+        const blocked = this.blockedInfo(url);
+        return v.json({ t: "error", code: "blocked", message: blocked ? `That site's blocked (category: ${blocked.label}).` : "That site is blocked.", blocked });
+      }
       type = "go";
       try { const l = await this.d.studio.desk.act({ type, url }); if (l.navigated) await this.logNav(l.url, l.title, v.who); }
       catch (err) { v.json({ t: "error", code: "refused", message: (err as Error).message }); }
