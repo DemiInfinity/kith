@@ -129,7 +129,8 @@ component Screens inherits Rectangle {
     if s == "google": GoogleScreen {}
     if s == "notifications": NotificationsScreen {}
     if s == "connectors": ConnectorsScreen {}
-    if s == "help-centre": HelpCentreScreen {}
+    if s == "help-centre" && ShellStore.role != "parent": HelpCentreScreen {}
+    if s == "help-centre" && ShellStore.role == "parent": ParentScreen {}
     if s == "parent": ParentScreen {}
     if s == "parent-reports": ParentScreen {}
     if s == "parent-connectors": ParentScreen {}
