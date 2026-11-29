@@ -75,7 +75,10 @@ export function sheetWords(sheet: Partial<Sheet> | Record<string, unknown>): Rec
   return typeof name === "string" && name ? { ...rest, modelName: name } : rest;
 }
 
-export interface Character { id: number; ts: number; updated: number; sheet: Sheet }
+/** `worldIds`: the worlds she put them in (none: Unsorted); `homeWorldId`: the one they're from. */
+export interface Character { id: number; ts: number; updated: number; sheet: Sheet; worldIds: number[]; homeWorldId: number | null }
+
+export const PIN_ICONS = ["castle", "house", "school", "tower", "cave", "shop", "forest", "mountain", "lighthouse", "ship", "portal", "star", "ruin", "tree", "temple", "cafe"] as const;
 
 export const WorldEntry = z.object({
   kind: z.enum(["place", "event", "group"]),
@@ -86,6 +89,13 @@ export const WorldEntry = z.object({
   /** For places: the pin on the world map, 0–100 from the left and from the top. */
   x: z.number().min(0).max(100).optional(),
   y: z.number().min(0).max(100).optional(),
+  /** For places: how the pin looks, and which of the world's maps it's on (left out: the first). */
+  pin: z.object({ icon: z.enum(PIN_ICONS).default("star"), color: z.string().regex(HEX).default("#F7A055"), size: z.number().int().min(1).max(3).default(2) }).optional(),
+  mapId: z.number().int().positive().optional(),
+  /** For events: the place it happens at. */
+  placeId: z.number().int().positive().optional(),
+  /** Her characters who are part of it. */
+  characterIds: z.array(z.number().int().positive()).max(12).transform((ids) => [...new Set(ids)]).optional(),
 });
 export type WorldEntry = z.infer<typeof WorldEntry>;
 
@@ -108,14 +118,28 @@ export function sheetProblems(sheet: Partial<Sheet>): string[] {
   return [...bad];
 }
 
-export function listCharacters(db: DB): Character[] {
-  return all<{ id: number; ts: number; updated: number; sheet: string }>(db, "SELECT * FROM characters ORDER BY updated DESC")
-    .map((r) => ({ ...r, sheet: Sheet.parse(JSON.parse(r.sheet)) }));
+type CharRow = { id: number; ts: number; updated: number; sheet: string; home_world_id: number | null };
+function memberships(db: DB): Map<number, number[]> {
+  const m = new Map<number, number[]>();
+  for (const r of all<{ world_id: number; character_id: number }>(db, "SELECT world_id, character_id FROM oc_world_members ORDER BY world_id")) {
+    m.set(r.character_id, [...(m.get(r.character_id) ?? []), r.world_id]);
+  }
+  return m;
+}
+const toCharacter = (r: CharRow, worldIds: number[]): Character =>
+  ({ id: r.id, ts: r.ts, updated: r.updated, sheet: Sheet.parse(JSON.parse(r.sheet)), worldIds, homeWorldId: r.home_world_id && worldIds.includes(r.home_world_id) ? r.home_world_id : worldIds[0] ?? null });
+
+/** Every character, newest edit first; with `worldId`, only those in that world (0: the Unsorted ones). */
+export function listCharacters(db: DB, worldId?: number): Character[] {
+  const m = memberships(db);
+  return all<CharRow>(db, "SELECT id, ts, updated, sheet, home_world_id FROM characters ORDER BY updated DESC, id DESC")
+    .map((r) => toCharacter(r, m.get(r.id) ?? []))
+    .filter((c) => worldId === undefined || (worldId === 0 ? c.worldIds.length === 0 : c.worldIds.includes(worldId)));
 }
 
 export function getCharacter(db: DB, id: number): Character | null {
-  const r = get<{ id: number; ts: number; updated: number; sheet: string }>(db, "SELECT * FROM characters WHERE id = ?", id);
-  return r ? { ...r, sheet: Sheet.parse(JSON.parse(r.sheet)) } : null;
+  const r = get<CharRow>(db, "SELECT id, ts, updated, sheet, home_world_id FROM characters WHERE id = ?", id);
+  return r ? toCharacter(r, all<{ world_id: number }>(db, "SELECT world_id FROM oc_world_members WHERE character_id = ? ORDER BY world_id", id).map((x) => x.world_id)) : null;
 }
 
 /** Create or merge fields into a sheet. Returns problems instead of saving if it isn't okay. */
@@ -129,16 +153,17 @@ export function saveCharacter(db: DB, input: { id?: number; fields: Partial<Shee
   const problems = sheetProblems(parsed.data);
   if (problems.length) return { ok: false, problems };
   const now = Date.now();
-  if (dryRun) return { ok: true, character: { id: existing?.id ?? 0, ts: existing?.ts ?? now, updated: now, sheet: parsed.data } };
+  if (dryRun) return { ok: true, character: { id: existing?.id ?? 0, ts: existing?.ts ?? now, updated: now, sheet: parsed.data, worldIds: existing?.worldIds ?? [], homeWorldId: existing?.homeWorldId ?? null } };
   if (existing) {
     run(db, "UPDATE characters SET sheet = ?, updated = ? WHERE id = ?", JSON.stringify(parsed.data), now, existing.id);
     keepVersion(db, existing.id, parsed.data, now);
+    touchWorlds(db, existing.worldIds, now);
     return { ok: true, character: { ...existing, updated: now, sheet: parsed.data } };
   }
   const res = run(db, "INSERT INTO characters(ts, updated, sheet) VALUES (?,?,?)", now, now, JSON.stringify(parsed.data));
   const id = Number(res.lastInsertRowid);
   keepVersion(db, id, parsed.data, now);
-  return { ok: true, character: { id, ts: now, updated: now, sheet: parsed.data } };
+  return { ok: true, character: { id, ts: now, updated: now, sheet: parsed.data, worldIds: [], homeWorldId: null } };
 }
 
 // ── Version history ──────────────────────────────────────────────────────────────────────
@@ -200,8 +225,11 @@ export function linkRelationships(db: DB, rels: Sheet["relationships"], selfId?:
 
 /** Deleting a character unlinks it from the others (their sheets keep its name as words). */
 export function deleteCharacter(db: DB, id: number) {
+  const worlds = all<{ world_id: number }>(db, "SELECT world_id FROM oc_world_members WHERE character_id = ?", id).map((r) => r.world_id);
   const gone = run(db, "DELETE FROM characters WHERE id = ?", id).changes > 0;
   run(db, "DELETE FROM character_versions WHERE character_id = ?", id);
+  run(db, "DELETE FROM oc_world_members WHERE character_id = ?", id);
+  if (gone) touchWorlds(db, worlds);
   if (gone) {
     for (const r of all<{ id: number; sheet: string }>(db, "SELECT id, sheet FROM characters")) {
       const sheet = JSON.parse(r.sheet) as { relationships?: { withId?: number }[] };
@@ -213,45 +241,100 @@ export function deleteCharacter(db: DB, id: number) {
   return gone;
 }
 
-export function listWorld(db: DB) {
-  return all<{ id: number; ts: number; kind: string; json: string }>(db, "SELECT * FROM world ORDER BY ts")
-    .map((r) => ({ id: r.id, ...WorldEntry.parse(JSON.parse(r.json)) }));
+/** A world was changed (for "last edited" on its card). */
+export function touchWorlds(db: DB, ids: (number | null | undefined)[], ts = Date.now()) {
+  for (const id of new Set(ids)) if (id) run(db, "UPDATE oc_worlds SET updated = ? WHERE id = ?", ts, id);
 }
-/** A world entry, checked like a sheet. A place always gets a pin on the map. */
-function worldEntry(entry: unknown): { ok: true; entry: WorldEntry } | { ok: false; problems: string[] } {
+
+export type WorldItem = WorldEntry & { id: number; worldId: number | null };
+type WorldRow = { id: number; json: string; world_id: number | null };
+const toItem = (r: WorldRow): WorldItem => ({ id: r.id, worldId: r.world_id, ...WorldEntry.parse(JSON.parse(r.json)) });
+/** Places, events and groups, in the order added; with `worldId`, only that world's. */
+export function listWorld(db: DB, worldId?: number): WorldItem[] {
+  const rows = worldId === undefined
+    ? all<WorldRow>(db, "SELECT id, json, world_id FROM world ORDER BY ts, id")
+    : all<WorldRow>(db, "SELECT id, json, world_id FROM world WHERE world_id = ? ORDER BY ts, id", worldId);
+  return rows.map(toItem);
+}
+export function getWorldItem(db: DB, id: number): WorldItem | null {
+  const r = get<WorldRow>(db, "SELECT id, json, world_id FROM world WHERE id = ?", id);
+  return r ? toItem(r) : null;
+}
+/** A world entry, checked like a sheet (and kept fictional). A place always gets a pin on the map. */
+function worldEntry(db: DB, entry: unknown, worldId: number | null): { ok: true; entry: WorldEntry } | { ok: false; problems: string[] } {
   const p = WorldEntry.safeParse(entry);
   if (!p.success) return { ok: false, problems: p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) };
   const e = p.data;
-  const problems = sheetProblems({ backstory: `${e.name} ${e.note} ${e.when}` });
+  const words = `${e.name} ${e.note} ${e.when}`;
+  const problems = [...new Set([...sheetProblems({ backstory: words }), ...fictionalProblems(words)])];
   if (problems.length) return { ok: false, problems };
   if (e.kind === "place") {
     const pin = pinFor(e.name);
     e.x ??= pin.x;
     e.y ??= pin.y;
+    delete e.placeId;
   } else {
     delete e.x;
     delete e.y;
+    delete e.pin;
+    delete e.mapId;
+  }
+  // Links only to things that are there (a map or place of the same world, characters that exist).
+  if (e.mapId !== undefined && !get(db, "SELECT 1 AS x FROM oc_maps WHERE id = ? AND world_id IS ?", e.mapId, worldId)) delete e.mapId;
+  if (e.placeId !== undefined && !get(db, "SELECT 1 AS x FROM world WHERE id = ? AND kind = 'place' AND world_id IS ?", e.placeId, worldId)) delete e.placeId;
+  if (e.characterIds) {
+    e.characterIds = e.characterIds.filter((id) => !!get(db, "SELECT 1 AS x FROM characters WHERE id = ?", id));
+    if (!e.characterIds.length) delete e.characterIds;
   }
   return { ok: true, entry: e };
 }
-export function addWorld(db: DB, entry: z.input<typeof WorldEntry>, dryRun = false) {
-  const w = worldEntry(entry);
+export function addWorld(db: DB, entry: z.input<typeof WorldEntry>, dryRun = false, worldId: number | null = null) {
+  const w = worldEntry(db, entry, worldId);
   if (!w.ok) return { ok: false as const, problems: w.problems };
-  if (dryRun) return { ok: true as const, id: 0, entry: w.entry };
-  const res = run(db, "INSERT INTO world(ts, kind, json) VALUES (?,?,?)", Date.now(), w.entry.kind, JSON.stringify(w.entry));
-  return { ok: true as const, id: Number(res.lastInsertRowid), entry: w.entry };
+  if (dryRun) return { ok: true as const, id: 0, entry: w.entry, worldId };
+  const now = Date.now();
+  const res = run(db, "INSERT INTO world(ts, kind, json, world_id) VALUES (?,?,?,?)", now, w.entry.kind, JSON.stringify(w.entry), worldId);
+  touchWorlds(db, [worldId], now);
+  return { ok: true as const, id: Number(res.lastInsertRowid), entry: w.entry, worldId };
 }
-/** Changing an entry: the fields given replace the old ones (the same checks as adding). */
+/** Changing an entry: the fields given replace the old ones (the same checks as adding). A null removes a field. */
 export function updateWorld(db: DB, id: number, fields: Record<string, unknown>) {
-  const r = get<{ json: string }>(db, "SELECT json FROM world WHERE id = ?", id);
+  const r = get<{ json: string; world_id: number | null }>(db, "SELECT json, world_id FROM world WHERE id = ?", id);
   if (!r) return { ok: false as const, problems: ["not found"], missing: true };
-  const w = worldEntry({ ...JSON.parse(r.json), ...fields });
+  const merged: Record<string, unknown> = { ...JSON.parse(r.json), ...fields };
+  for (const k of Object.keys(merged)) if (merged[k] === undefined || merged[k] === null) delete merged[k];
+  const w = worldEntry(db, merged, r.world_id);
   if (!w.ok) return { ok: false as const, problems: w.problems };
   run(db, "UPDATE world SET kind = ?, json = ? WHERE id = ?", w.entry.kind, JSON.stringify(w.entry), id);
-  return { ok: true as const, id, entry: w.entry };
+  touchWorlds(db, [r.world_id]);
+  return { ok: true as const, id, entry: w.entry, worldId: r.world_id };
 }
 export function deleteWorld(db: DB, id: number) {
-  return run(db, "DELETE FROM world WHERE id = ?", id).changes > 0;
+  const r = get<{ world_id: number | null }>(db, "SELECT world_id FROM world WHERE id = ?", id);
+  const gone = run(db, "DELETE FROM world WHERE id = ?", id).changes > 0;
+  if (gone) {
+    touchWorlds(db, [r?.world_id]);
+    // Events that happened there keep their words, without the link.
+    for (const e of all<WorldRow>(db, "SELECT id, json, world_id FROM world WHERE kind = 'event' AND world_id IS ?", r?.world_id ?? null)) {
+      const j = JSON.parse(e.json) as { placeId?: number };
+      if (j.placeId === id) { delete j.placeId; run(db, "UPDATE world SET json = ? WHERE id = ?", JSON.stringify(j), e.id); }
+    }
+  }
+  return gone;
+}
+
+// ── Keeping every place fictional ──────────────────────────────────────────────────────────
+// sheetProblems already turns down personal details (postcodes, phone numbers, "I go to X
+// School"). Place names and map labels are short, so they get a closer look too: a street
+// address, a flat or house number, a school named the way real ones are ("St Mary's C of E
+// Primary School"), or "my house" / "where I live" can't go on a map. Made-up schools
+// ("Moonlight Academy", "The school") are fine.
+const STREET = /\b\d{1,4}[a-z]?,?\s+(?:[A-Z][\w'-]*\s+){1,3}(?:Road|Rd|Street|St|Avenue|Ave|Lane|Ln|Drive|Dr|Close|Crescent|Way|Grove|Gardens|Court|Place|Terrace|Mews|Row)\b/i;
+const FLAT = /\b(?:flat|apartment|apt|unit|house\s+number)\s+(?:no\.?\s*)?\d{1,4}\b/i;
+const REAL_SCHOOL = /\b(?:[A-Z][\w'.-]*\s+){1,5}(?:Primary|Secondary|High|Grammar|Junior|Infant|Infants|Middle|Comprehensive|Community|Prep|Preparatory|C\s+of\s+E|CofE|CE|Catholic|RC)\s+(?:School|Academy|College)\b|\b(?:[A-Z][\w'.-]*\s+){1,4}(?:Academy\s+Trust|Sixth\s+Form\s+College)\b/;
+const MINE = /\b(?:my|our)\s+(?:real\s+)?(?:house|home|school|street|road|flat|address|town|village|postcode)\b|\bwhere\s+i\s+(?:really\s+)?live\b|\bnear\s+(?:me|my\s+house)\b/i;
+export function fictionalProblems(text: string): string[] {
+  return STREET.test(text) || FLAT.test(text) || REAL_SCHOOL.test(text) || MINE.test(text) ? ["places stay made up: no real addresses or schools"] : [];
 }
 
 export function charactersForPrompt(db: DB, ids: number[]): string {
@@ -264,16 +347,15 @@ export function charactersForPrompt(db: DB, ids: number[]): string {
     .join("\n");
 }
 
-export function ocWorkshopNote(db: DB): string {
-  const chars = listCharacters(db);
-  const world = listWorld(db);
+export function ocWorkshopNote(_db: DB): string {
   return `You're in the OC workshop. Help build original characters by asking one good, specific question at a time
 (look, personality, powers, backstory, likes, palette, theme song, relationships, their world). Save answers as you go
 with save_character (merge only the fields that changed; put how they look in look_description so their 3D model matches). Friendships, rivalries and adventures are great; romance and
 anything sexual are not, so steer away kindly. Offer to make sketches, palettes, comics or scenes on the desk with
 start_desk_project and character_ids. In role-play scenes, you can voice the characters, but you stay an AI and the
 same rules apply.
-Their characters so far: ${chars.length ? chars.map((c) => `${c.sheet.name} (id ${c.id})`).join(", ") : "none yet"}.
-Their world: ${world.length ? world.map((w) => `${w.kind} ${w.name}${w.when ? ` (${w.when})` : ""}`).join(", ") : "nothing yet"}.
-Places go on their world map and events on their timeline: with add_to_world, give a place x and y, and an event a when.`;
+Her characters and worlds are in the OC index in your notes; get_character, get_world and search_oc give the details.
+Each world has its own characters, places, events, groups and maps. With save_character and add_to_world, say which world
+(by name); when she has more than one and it isn't clear which she means, ask her first. Places go on that world's map
+(give x and y) and events on its timeline (give a when).`;
 }

@@ -49,7 +49,7 @@ interface Area { label: string; use: string; match: (t: BriefTool) => boolean }
 const named = (...names: string[]) => (t: BriefTool) => names.includes(t.name);
 const AREAS: Area[] = [
   { label: "Desk (making things)", use: "Make stories, quizzes, flashcards, games, posters, slides…; they appear on your desk when ready", match: named("start_desk_project", "change_desk_item") },
-  { label: "Characters", use: "Make or change their OCs and their world, in any chat, when they ask", match: named("save_character", "add_to_world") },
+  { label: "Characters", use: "Look up their OCs and worlds any time; make or change them only when they ask", match: named("save_character", "add_to_world", "get_character", "get_world", "search_oc") },
   { label: "Memory and you", use: "Ask to remember (saved only on their yes), suggest soul changes, tweak how you talk, switch check-ins when asked, search old chats only when asked", match: named("remember", "propose_soul_change", "tune_personality", "change_checkins", "recall_history") },
   { label: "Plans", use: "Reminders or desk jobs at a time they ask for; Mac calendar/reminders need their yes on the Mac", match: named("schedule", "add_calendar_event", "add_reminder") },
   { label: "Languages", use: "Ask their grown-up for a new language they want to learn", match: named("request_language") },

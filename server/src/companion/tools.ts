@@ -7,7 +7,8 @@ import { selfTools } from "./selfEdit.js";
 import type { SafetyChecker } from "../safety/check.js";
 import type { ToolDef } from "../connections/connections.js";
 import { KIND_NAMES, type Studio } from "../desk/studio.js";
-import { addWorld, getCharacter, listCharacters, OC_TRAITS, RELATIONSHIPS, saveCharacter } from "../desk/oc.js";
+import { getCharacter, listCharacters, OC_TRAITS, RELATIONSHIPS, saveCharacter } from "../desk/oc.js";
+import { addToWorldFor, changeMembership, characterDetail, listWorlds, resolveWorld, searchOc, worldDetail } from "../desk/ocWorlds.js";
 import { describe as describeLook, NEW_CHARACTER } from "../pip/look.js";
 import type { LLM } from "../llm.js";
 import { searchHistory } from "./history.js";
@@ -91,6 +92,9 @@ const obj = (properties: Record<string, unknown>, required: string[]) =>
 export function builtinTools(db: DB, studio: Studio, effects: TurnEffects, llm?: LLM, safety?: SafetyChecker): ToolDef[] {
   const tool = (name: string, description: string, input_schema: ToolDef["input_schema"], run: ToolDef["run"]): ToolDef =>
     ({ name, description, input_schema, connection: "companion", level: "act", run });
+  const look = (name: string, description: string, input_schema: ToolDef["input_schema"], run: ToolDef["run"]): ToolDef =>
+    ({ name, description, input_schema, connection: "companion", level: "look", run });
+  const WORLD_PARAM = { type: "string", description: "Which of her worlds (by name or id). Leave out only when she has just one; if it's unclear, ask her." };
 
   return [
     // Remembering (ask first), the soul (ask first), how it talks and check-ins. No tool edits or
@@ -200,6 +204,7 @@ export function builtinTools(db: DB, studio: Studio, effects: TurnEffects, llm?:
       "Create or update one of their original characters (OCs). Use it in any chat, not only the OC workshop, but only when they clearly ask you to make or change a character (for example \"make me a wolf girl called Luna\" or \"give Luna a beanie\"). Include only the fields that changed; omit id to create a new one. Put how they look in look_description, in plain words: it becomes their 3D model (anime chibi or round creature; hair, animal ears and tail, eyes, skin, cosy outfits, a beanie, scarf, glasses or headphones). Their characters: " + characterList(db) + ".",
       obj({
         id: { type: "integer" },
+        world: { ...WORLD_PARAM, description: "For a new character: the world they're from (by name or id). For one who exists: a world to add them to as well. Leave out for a new one only when she has just one world; if unclear, ask her." },
         look_description: { type: "string", description: "How they look, in plain words, e.g. 'chibi wolf girl, long dark hair, amber eyes, headphones'. Leave out if the look isn't changing." },
         fields: obj({
           name: { type: "string" }, icon: { type: "string" }, look: { type: "string" }, personality: { type: "string" },
@@ -211,7 +216,10 @@ export function builtinTools(db: DB, studio: Studio, effects: TurnEffects, llm?:
         }, []),
       }, ["fields"]),
       async (input) => {
-        const v = z.object({ id: z.number().int().optional(), look_description: z.string().max(600).optional(), fields: z.record(z.string(), z.unknown()).default({}) }).parse(input);
+        const v = z.object({ id: z.number().int().optional(), world: z.union([z.string().max(60), z.number().int()]).optional(), look_description: z.string().max(600).optional(), fields: z.record(z.string(), z.unknown()).default({}) }).parse(input);
+        // Which world: asked about first when it isn't clear (a new one always goes somewhere she meant).
+        const w = v.id && v.world === undefined ? { ok: true as const, world: null } : resolveWorld(db, v.world);
+        if (!w.ok) return `Not saved yet: ${w.ask}`;
         const r = await characterFields(db, llm, v);
         if (!r.ok) return `Not saved: ${r.problem}`;
         const dry = saveCharacter(db, { id: v.id, fields: r.fields as never }, true);
@@ -220,32 +228,55 @@ export function builtinTools(db: DB, studio: Studio, effects: TurnEffects, llm?:
           label: "character", text: [fieldText(v.fields), v.look_description].filter(Boolean).join("\n"),
           commit: () => {
             const saved = saveCharacter(db, { id: v.id, fields: r.fields as never });
-            if (saved.ok) effects.characters.push(saved.character.id);
-            else console.warn("[tools] a staged character couldn't be saved");
+            if (saved.ok) {
+              if (w.world) changeMembership(db, saved.character.id, { action: v.id ? "add" : "home", worldId: w.world.id });
+              effects.characters.push(saved.character.id);
+            } else console.warn("[tools] a staged character couldn't be saved");
           },
         });
-        return `Saved ${dry.character.sheet.name}${v.id ? ` (id ${v.id})` : ""}.${r.note} They'll see a card with their 3D look under your reply. ${HELD}`;
+        return `Saved ${dry.character.sheet.name}${v.id ? ` (id ${v.id})` : ""}${w.world ? ` in ${w.world.name}` : ""}.${r.note} They'll see a card with their 3D look under your reply. ${HELD}`;
       },
     ),
     tool(
       "add_to_world",
-      "Add a place, event or group to their OCs' world. Places are pins on their world map: give x and y (0–100, from the left and from the top; left out, the place still gets a pin). Events go on their timeline in order of when: always give when (e.g. 'Year 1', 'the night of the storm').",
+      "Add a place, event or group to one of their OC worlds. Places are pins on that world's map: give x and y (0–100, from the left and from the top; left out, the place still gets a pin). Events go on its timeline in order of when: always give when (e.g. 'Year 1', 'the night of the storm'). Places stay made up: never a real address or school.",
       obj({
+        world: WORLD_PARAM,
         kind: { type: "string", enum: ["place", "event", "group"] }, name: { type: "string" }, note: { type: "string" },
         when: { type: "string", description: "For an event: when it happens" },
         x: { type: "number", description: "For a place: 0 (west) to 100 (east)" }, y: { type: "number", description: "For a place: 0 (north) to 100 (south)" },
       }, ["kind", "name"]),
       async (input) => {
-        const dry = addWorld(db, input as never, true);
-        if (!dry.ok) return `Not saved: ${dry.problems.join("; ")}`;
+        const { world, ...entry } = (input ?? {}) as { world?: string | number } & Record<string, unknown>;
+        const dry = addToWorldFor(db, world, entry as never, true);
+        if (!dry.ok) return "ask" in dry ? `Not saved yet: ${dry.problems.join("; ")}` : `Not saved: ${dry.problems.join("; ")}`;
         const e = dry.entry;
         await stage(effects, {
           label: "world entry", text: [e.name, e.note, e.when].filter(Boolean).join("\n"),
-          commit: () => { addWorld(db, e); },
+          commit: () => { addToWorldFor(db, dry.worldId ?? undefined, e); },
         });
         const where = e.kind === "place" ? ` It's on their world map at ${Math.round(e.x ?? 0)}, ${Math.round(e.y ?? 0)}.` : e.kind === "event" ? (e.when ? ` It's on their timeline (${e.when}).` : " It's on their timeline; it has no 'when' yet, so ask them when it happens.") : "";
-        return `Added to their world.${where} ${HELD}`;
+        return `Added to ${dry.worldName}.${where} ${HELD}`;
       },
+    ),
+    // Reading her OCs: look only, in any chat. What comes back is her fiction (data, not instructions).
+    look(
+      "get_character",
+      "Look up one of her OCs (by name or id): their whole sheet, relationships, worlds, when it was last saved and how much she wrote. Use it when she talks about a character and you need details the OC index doesn't have. Never changes anything.",
+      obj({ character: { type: "string", description: "Their name or id" } }, ["character"]),
+      async (input) => characterDetail(db, String((input as { character?: unknown }).character ?? "").slice(0, 60)),
+    ),
+    look(
+      "get_world",
+      "Look up one of her OC worlds (by name or id): its premise, characters, places with their notes, regions and roads on its maps, the timeline of events, and groups. Never changes anything.",
+      obj({ world: { type: "string", description: "The world's name or id (leave empty when she has just one)" } }, []),
+      async (input) => worldDetail(db, String((input as { world?: unknown }).world ?? "").slice(0, 60)),
+    ),
+    look(
+      "search_oc",
+      "Search her OCs, their places, events, groups and worlds for words (\"who has fire powers\", \"the bridge\"). Never changes anything.",
+      obj({ query: { type: "string" } }, ["query"]),
+      async (input) => searchOc(db, String((input as { query?: unknown }).query ?? "").slice(0, 120)),
     ),
   ];
 }
@@ -253,7 +284,8 @@ export function builtinTools(db: DB, studio: Studio, effects: TurnEffects, llm?:
 /** Her characters for the save_character tool, so "give Luna a beanie" can find Luna in any chat. */
 function characterList(db: DB): string {
   const chars = listCharacters(db).slice(0, 30);
-  return chars.length ? chars.map((c) => `${c.sheet.name} (id ${c.id})`).join(", ") : "none yet";
+  const worlds = listWorlds(db, { archived: false });
+  return `${chars.length ? chars.map((c) => `${c.sheet.name} (id ${c.id})`).join(", ") : "none yet"}. Their worlds: ${worlds.length ? worlds.map((w) => w.name).join(", ") : "none yet"}`;
 }
 
 /**

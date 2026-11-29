@@ -135,3 +135,85 @@
 .oc-seed { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,0.03); box-shadow: inset 0 0 0 1px var(--line-soft); }
 .oc-seed b { font-family: var(--serif); font-size: 1.0625rem; font-weight: 600; }
 .oc-seed span { font-size: 0.875rem; line-height: 1.45; color: var(--text-3); }
+
+/* ── Worlds: the workshop's home, one world, and moving characters between them ─────────── */
+.ocw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px; }
+.ocw-card { display: flex; flex-direction: column; min-width: 0; padding: 0; border: 0; border-radius: 20px; overflow: hidden; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line-soft); color: var(--text); text-align: left; cursor: pointer; }
+.ocw-card:hover, .ocw-card:focus-visible { box-shadow: inset 0 0 0 2px var(--ocw, var(--lilac-soft)); }
+.ocw-card.archived { opacity: 0.7; }
+.ocw-cover { display: block; width: 100%; height: auto; aspect-ratio: 5 / 3; object-fit: cover; background: var(--ocw, var(--card)); }
+.ocw-cover.ph { display: grid; place-items: center; color: var(--muted); background: repeating-linear-gradient(45deg, rgba(255,255,255,0.03) 0 10px, transparent 10px 20px), var(--card); }
+.ocw-new .ocw-cover.ph { color: var(--lilac-soft); }
+.ocw-body { display: flex; flex-direction: column; gap: 3px; padding: 10px 14px 14px; min-width: 0; }
+.ocw-body b { font-family: var(--serif); font-size: 1.125rem; font-weight: 600; overflow-wrap: anywhere; }
+.ocw-premise { font-size: 0.875rem; line-height: 1.35; color: var(--text-3); overflow-wrap: anywhere; }
+.ocw-counts { font-size: 0.75rem; font-weight: 800; color: var(--muted); }
+.ocw-when { font-size: 0.6875rem; font-weight: 800; color: var(--faint); }
+.ocw-banner { display: grid; grid-template-columns: minmax(0, 1fr); border-radius: 22px; overflow: hidden; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line-soft); }
+.ocw-banner img { display: block; width: 100%; height: auto; max-height: 180px; object-fit: cover; }
+.ocw-banner-text { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px 16px; min-width: 0; }
+.ocw-banner-text h3 { margin: 0; font-family: var(--serif); font-size: 1.625rem; font-weight: 600; overflow-wrap: anywhere; }
+@media (min-width: 700px) { .ocw-banner { grid-template-columns: 280px minmax(0, 1fr); align-items: center; } .ocw-banner img { max-height: none; height: 100%; } }
+.ocw-actions { flex-wrap: wrap; gap: 6px; }
+.ocw-icons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ocw-icon { width: 44px; height: 44px; border: 0; border-radius: 12px; background: var(--card-2); font-size: 1.375rem; box-shadow: inset 0 0 0 1px var(--line-soft); }
+.ocw-icon.on { box-shadow: inset 0 0 0 2px var(--lilac); }
+.ocw-iconin { width: 72px; text-align: center; font-size: 1.25rem; }
+.ocw-choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line-soft); font-size: 0.875rem; line-height: 1.4; cursor: pointer; }
+.ocw-choice input { margin-top: 3px; width: 20px; height: 20px; flex: none; }
+.ocw-choice.danger b { color: var(--ember-2); }
+.ocw-delete .btn.danger { background: #B83A3A; color: #fff; }
+.ocw-member .chips { gap: 6px; }
+.ocw-chip { display: inline-flex; align-items: center; gap: 6px; padding-right: 4px; }
+.ocw-home { padding: 1px 8px; border-radius: 999px; background: rgba(247,160,85,0.18); color: var(--ember-2); font-size: 0.6875rem; font-weight: 900; }
+.ocw-mini { min-height: 28px; padding: 0 8px; border: 0; border-radius: 999px; background: rgba(255,255,255,0.06); color: var(--muted); font-size: 0.6875rem; font-weight: 800; }
+.ocw-moves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 6px; }
+.ocw-moves .select { min-width: 0; width: 100%; }
+
+/* ── Maps: the drawing, and the tools (a bottom sheet on phones, a side panel when there's room) ── */
+.ocm { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ocm-maps { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.ocm-maps .chip { flex: none; min-height: 36px; }
+.ocm-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: start; }
+@media (min-width: 900px) { .ocm-layout { grid-template-columns: minmax(0, 1fr) 300px; } .ocm-toolrow { flex-wrap: wrap; } .ocm-palette { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; } }
+.ocm-stage { position: relative; width: 100%; aspect-ratio: 10 / 7; border-radius: 18px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); background: #1a1418; }
+.ocm-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ocm-stage.tool-move .ocm-svg { cursor: grab; }
+.ocm-stage.tool-paint .ocm-svg, .ocm-stage.tool-region .ocm-svg, .ocm-stage.tool-path .ocm-svg, .ocm-stage.tool-pin .ocm-svg, .ocm-stage.tool-label .ocm-svg { cursor: crosshair; }
+.ocm-pin { cursor: pointer; }
+.ocm-pin.sel > path:first-child, .ocm-region.sel path, .ocm-path.sel path:last-child { filter: drop-shadow(0 0 6px #fff); }
+.ocm-label.sel { text-decoration: underline; }
+.ocm-float { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; }
+.ocm-fab { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 12px; background: rgba(20,12,20,0.75); color: #fff; font-size: 1.25rem; font-weight: 900; }
+.ocm-status { position: absolute; left: 10px; bottom: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(20,12,20,0.6); color: #fff; font-size: 0.6875rem; font-weight: 800; }
+.ocm-status:empty { display: none; }
+.ocm-palette { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line), 0 -6px 18px rgba(0,0,0,0.18); }
+/* Phones: the map stays in view at the top while the tools (a sheet under it) scroll. */
+@media (max-width: 899px) { .ocm-stage { position: sticky; top: 0; z-index: 3; box-shadow: inset 0 0 0 1px var(--line), 0 8px 18px rgba(0,0,0,0.35); } .ocm-palette { border-radius: 18px; } }
+.ocm-toolrow { display: flex; gap: 4px; overflow-x: auto; align-items: center; scrollbar-width: none; }
+.ocm-toolrow.small-row { gap: 6px; }
+.ocm-toolrow.small-row .chip { flex: none; min-height: 34px; }
+.ocm-tool { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 52px; min-height: 52px; padding: 6px 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: 0.6875rem; font-weight: 800; }
+.ocm-tool.on { background: rgba(231,180,238,0.16); color: var(--lilac-soft); box-shadow: inset 0 0 0 1px var(--lilac); }
+.ocm-tool:disabled { opacity: 0.35; }
+.ocm-flip { display: inline-flex; transform: scaleX(-1); }
+.ocm-sep { flex: none; width: 1px; height: 32px; background: var(--line); margin: 0 2px; }
+.ocm-hint { display: flex; flex-direction: column; gap: 6px; }
+.ocm-sheet { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 14px; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line-soft); }
+.ocm-terrains, .ocm-styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.ocm-terr, .ocm-style { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 8px; border: 0; border-radius: 10px; background: var(--card); color: var(--text); font-size: 0.75rem; font-weight: 800; text-align: left; box-shadow: inset 0 0 0 1px var(--line-soft); }
+.ocm-terr.on, .ocm-style.on { box-shadow: inset 0 0 0 2px var(--lilac); }
+.ocm-terr i, .ocm-style i { flex: none; width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.25); }
+.ocm-terr i.erase { background: repeating-linear-gradient(45deg, #fff 0 4px, #ccc 4px 8px); }
+.ocm-swatches { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ocm-sw { width: 32px; height: 32px; border: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.18); }
+.ocm-sw[aria-checked="true"] { box-shadow: 0 0 0 3px var(--card-2), 0 0 0 5px var(--lilac); }
+.ocm-swatches input[type="color"] { width: 36px; height: 32px; border: 0; background: none; padding: 0; }
+.ocm-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.ocm-pins { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.ocm-pinbtn { display: grid; place-items: center; aspect-ratio: 1; min-height: 36px; border: 0; border-radius: 10px; background: var(--card); color: var(--text-3); box-shadow: inset 0 0 0 1px var(--line-soft); }
+.ocm-pinbtn.on { color: var(--ember-2); box-shadow: inset 0 0 0 2px var(--ember); }
+.ocm-note { font-size: 0.875rem; line-height: 1.45; color: var(--text-3); overflow-wrap: anywhere; }
+.ocm-list { margin: 0; padding-left: 18px; font-size: 0.875rem; line-height: 1.5; }
+.oc-printmap { margin-top: 10mm; break-before: page; }
+.oc-printmap svg { width: 100%; height: auto; }

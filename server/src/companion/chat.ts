@@ -20,6 +20,7 @@ import { maxLevel, type InputVerdict } from "../safety/types.js";
 import { createReport, deliverReport, markTold, type Reporter, type ReportLevel } from "../reporting/reporter.js";
 import { identity, safeguards, selfEditNote, soulText, type PromptCtx } from "./prompt.js";
 import { memoriesForPrompt } from "./memory.js";
+import { ocIndex } from "../desk/ocWorlds.js";
 import { builtinTools, endCallTool, stage, type Staged, type TurnEffects } from "./tools.js";
 import { googleTools, proposalText } from "./googleTools.js";
 import { checkOutputAll } from "../safety/chunks.js";
@@ -351,7 +352,7 @@ async function generateReply(
     // 2. Who the companion is, in the child's words (soul.md, identity.md) and what it remembers (memory.md).
     {
       type: "text",
-      text: [soulText(ctx), identity(ctx), selfEditNote(profile.name), memoriesForPrompt(db), convo.summary ? `Earlier in your conversations (summary):\n${convo.summary}` : ""].filter(Boolean).join("\n\n"),
+      text: [soulText(ctx), identity(ctx), selfEditNote(profile.name), memoriesForPrompt(db), ocIndex(db), convo.summary ? `Earlier in your conversations (summary):\n${convo.summary}` : ""].filter(Boolean).join("\n\n"),
       cache_control: { type: "ephemeral" },
     },
     {

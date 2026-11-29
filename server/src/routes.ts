@@ -23,6 +23,7 @@ import { applySoul, decline as declineChange, getChange, listChanges, memoryForA
 import { KIND_NAMES, SANDBOX_CSP, sandboxDocument, type Studio } from "./desk/studio.js";
 import { DeskError } from "./desk/deskClient.js";
 import { addWorld, deleteCharacter, deleteWorld, givenFields, listCharacters, listWorld, saveCharacter, sheetWords } from "./desk/oc.js";
+import { ensureAWorld, getWorld, joinWorld, listWorlds, resolveWorld } from "./desk/ocWorlds.js";
 import { registerPip, stampsOk } from "./routes-pip.js";
 import { registerOc } from "./routes-oc.js";
 import { decalWords } from "./pip/look.js";
@@ -572,7 +573,8 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
   });
 
   // ── OC workshop ───────────────────────────────────────────────────────────────────────
-  app.get("/api/oc", { preHandler: either }, async () => ({ characters: listCharacters(db), world: listWorld(db) }));
+  // Everything at once (the workshop filters by world): characters carry their worlds, entries theirs.
+  app.get("/api/oc", { preHandler: either }, async () => ({ characters: listCharacters(db), world: listWorld(db), worlds: listWorlds(db) }));
   // Her characters are her own writing: a worry the fixed rules find (self-harm, danger, secrets) is
   // reported (she's told first), the same as anywhere else she types.
   const ocWorry = (reply: import("fastify").FastifyReply, fields: unknown) => {
@@ -587,7 +589,11 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
     if (ocWorry(reply, fields)) return;
     if (!(await stampsOk(d, reply, decalWords(fields.model), "a sticker on a character"))) return;
     const r = saveCharacter(db, { fields });
-    return r.ok ? r.character : reply.code(422).send({ error: `Not saved: ${r.problems.join("; ")}` });
+    if (!r.ok) return reply.code(422).send({ error: `Not saved: ${r.problems.join("; ")}` });
+    // Made inside a world: they start there, at home.
+    const worldId = Number((req.body as { worldId?: unknown } | null)?.worldId);
+    if (Number.isInteger(worldId) && worldId > 0 && getWorld(db, worldId)) { const j = joinWorld(db, r.character.id, worldId); if (j.ok) return j.character; }
+    return r.character;
   });
   app.put("/api/oc/characters/:id", { preHandler: child }, async (req, reply) => {
     const fields = givenFields(req.body);
@@ -599,7 +605,10 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
   app.delete("/api/oc/characters/:id", { preHandler: child }, async (req) => ({ ok: deleteCharacter(db, Number((req.params as { id: string }).id)) }));
   app.post("/api/oc/world", { preHandler: child }, async (req, reply) => {
     if (ocWorry(reply, req.body)) return;
-    const r = addWorld(db, req.body as never);
+    // Each place, event and group belongs to one world (left out: her only one).
+    const w = resolveWorld(db, (req.body as { worldId?: number } | null)?.worldId);
+    if (!w.ok) return reply.code(400).send({ error: "Which world is it in?" });
+    const r = addWorld(db, req.body as never, false, (w.world ?? ensureAWorld(db)).id);
     return r.ok ? r : reply.code(422).send({ error: `Not saved: ${r.problems.join("; ")}` });
   });
   app.delete("/api/oc/world/:id", { preHandler: child }, async (req) => ({ ok: deleteWorld(db, Number((req.params as { id: string }).id)) }));
