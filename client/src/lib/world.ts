@@ -63,7 +63,7 @@ export interface TreeNode {
  * each row spaced `colW` apart, parents centred over their children.
  */
 export function relationshipTree(chars: WebChar[], rootId: number, opts: { maxDepth?: number; perNode?: number; colW?: number; rowH?: number } = {}): { nodes: TreeNode[]; width: number; height: number } {
-  const { maxDepth = 2, perNode = 6, colW = 110, rowH = 120 } = opts;
+  const { maxDepth = 2, perNode = 6, colW = 110, rowH = 140 } = opts;
   const byId = new Map(chars.map((c) => [c.id, c]));
   if (!byId.has(rootId)) return { nodes: [], width: 0, height: 0 };
   // Every link, both ways, in the order she wrote them.

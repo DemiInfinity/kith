@@ -61,7 +61,8 @@ export function RelationshipWeb({ chars, thumbs, onOpen }: { chars: Character[];
             return (
               <g key={`e-${n.key}`} className={n.charId === null ? "oc-web-leaf" : "oc-web-edge"}>
                 <path d={`M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`} fill="none" />
-                {n.kind && <text x={(x1 + x2) / 2} y={my - 4} textAnchor="middle">{n.kind.slice(0, 22)}</text>}
+                {/* The kind of link sits just above the person it describes, so labels never crowd the one at the top. */}
+                {n.kind && <text x={x2} y={(n.charId === null ? n.y - 10 : y2 - 7)} textAnchor="middle">{n.kind.slice(0, 22)}</text>}
               </g>
             );
           })}
