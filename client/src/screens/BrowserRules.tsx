@@ -29,8 +29,8 @@ export function bandFor(a: AgeS, now = new Date()): Band | null {
   return age <= 10 ? "8-10" : age <= 12 ? "11-12" : age <= 15 ? "13-15" : "16-17";
 }
 
-export function BrowserRules({ rules, age, setRules, setAge, child }: {
-  rules: RulesS; age: AgeS; setRules: (p: Partial<RulesS>) => void; setAge: (a: AgeS) => void; child: string;
+export function BrowserRules({ rules, age, setRules, setAge, child, companion = "Pip" }: {
+  rules: RulesS; age: AgeS; setRules: (p: Partial<RulesS>) => void; setAge: (a: AgeS) => void; child: string; companion?: string;
 }) {
   const [meta, setMeta] = useState<Bands | null>(null);
   const [site, setSite] = useState("");
@@ -89,7 +89,7 @@ export function BrowserRules({ rules, age, setRules, setAge, child }: {
           <summary className="small">The public lists behind the categories (fetched daily, checked, cached)</summary>
           <ul className="small">{(meta?.lists ?? []).map((l) => <li key={l.id}>{l.name} ({l.licence}) for {meta?.categories.find((c) => c.key === l.category)?.label}{l.domains ? `: ${l.domains.toLocaleString()} sites` : ": not fetched yet"}{l.ok === false ? " (last download failed; the cached copy is in use)" : ""}</li>)}</ul>
         </details>
-        <label className="field">Your own extra lists (one per line: <code>https://… category</code>, e.g. <code>https://example.org/list.txt gambling</code>)
+        <label className="field">Your own extra lists (one per line: the https address, a space, then its category, e.g. “https://example.org/list.txt gambling”)
           <textarea className="textarea" value={rules.extraLists.map((l) => `${l.url} ${l.category}`).join("\n")}
             onChange={(e) => setRules({ extraLists: e.target.value.split("\n").map((l) => l.trim().split(/\s+/)).filter((p) => p[0]).map(([url, cat]) => ({ url, category: (meta?.categories.some((c) => c.key === cat) ? cat : "adult") as Category })).slice(0, 5) })} /></label>
       </>}
@@ -97,7 +97,7 @@ export function BrowserRules({ rules, age, setRules, setAge, child }: {
       <b style={{ marginTop: 8 }}>Test a site</b>
       <form className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); void runTest(); }}>
         <input className="input" aria-label="A site to test" placeholder="e.g. example.com" value={site} onChange={(e) => setSite(e.target.value)} style={{ flex: 1 }} />
-        <button className="btn small" type="submit">Test</button>
+        <button className="btn primary small" type="submit">Test</button>
       </form>
       {test && <span className="small" role="status">{test.blocked ? <><b>{test.host}</b> is blocked: {test.label}{test.locked ? " (always blocked)" : ""}. {test.why}</> : <><b>{test.host ?? site}</b> isn’t blocked. {test.why}</>} (Saved settings: save first to test changes.)</span>}
 
@@ -110,7 +110,7 @@ export function BrowserRules({ rules, age, setRules, setAge, child }: {
           <Toggle key={c} label={askLabel(c)} checked={rules.asks.categories.includes(c)}
             onChange={(v) => setRules({ asks: { ...rules.asks, categories: v ? [...rules.asks.categories, c] : rules.asks.categories.filter((x) => x !== c) } })} />
         ))}
-        <Toggle label="Pip may ask too (when something it’s reading is blocked; it carries on without the page)" checked={rules.asks.companion} onChange={(v) => setRules({ asks: { ...rules.asks, companion: v } })} />
+        <Toggle label={`${companion} may ask too (when something it’s reading is blocked; it carries on without the page)`} checked={rules.asks.companion} onChange={(v) => setRules({ asks: { ...rules.asks, companion: v } })} />
         <Toggle label="A reason is required" checked={rules.asks.reasonRequired} onChange={(v) => setRules({ asks: { ...rules.asks, reasonRequired: v } })} />
         <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
           <label className="field" style={{ flex: "1 1 160px" }}>“Allow once” lasts
@@ -155,14 +155,14 @@ export function AsksCard({ child, companion }: { child: string; companion: strin
       <b style={{ marginTop: 8 }}>Asks{open.length ? ` (${open.length} waiting)` : ""}</b>
       {!open.length && <span className="small">No asks waiting.</span>}
       {open.map((a) => (
-        <div key={a.id} className="pwarn" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}>
+        <div key={a.id} className="card" style={{ display: "flex", flexDirection: "column", gap: 6, padding: 14 }}>
           <span><b>{a.host}</b> · {a.label} · {a.by === "child" ? child : companion} · {when(a.ts)}</span>
           {a.reason && <span className="small">“{a.reason}”</span>}
           <span className="small">{a.title ? <><b>Preview:</b> {a.title}{a.description ? ` — ${a.description}` : ""}</> : "Fetching a safe preview…"} (only you see this)</span>
           <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-            <button className="btn small" onClick={() => void answer(a.id, "once")}>Allow once</button>
-            <button className="btn small" onClick={() => void answer(a.id, "week")}>Allow for a week</button>
-            <button className="btn small" onClick={() => void answer(a.id, "always")}>Always allow this site</button>
+            <button className="btn primary small" onClick={() => void answer(a.id, "once")}>Allow once</button>
+            <button className="btn primary small" onClick={() => void answer(a.id, "week")}>Allow for a week</button>
+            <button className="btn primary small" onClick={() => void answer(a.id, "always")}>Always allow this site</button>
             <button className="btn ghost small" onClick={() => void answer(a.id, "no")}>Not this one</button>
           </div>
         </div>

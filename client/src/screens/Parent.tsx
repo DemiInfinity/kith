@@ -752,7 +752,7 @@ function SettingsForm({ initial, onSaved, onDirty, section = "settings", compani
             <option value="safelist">Only the favourite sites below</option>
           </select></label>
         <AsksCard child={childName} companion={companion} />
-        <BrowserRules rules={s.browser} age={s.age} child={childName} setRules={setWeb} setAge={(age) => setS((x) => ({ ...x, age }))} />
+        <BrowserRules rules={s.browser} age={s.age} child={childName} companion={companion} setRules={setWeb} setAge={(age) => setS((x) => ({ ...x, age }))} />
         {s.browser.mode === "blocklist" && (
           <label className="field">Your own blocked sites (one per line; subdomains are blocked too)
             <textarea className="textarea" value={s.browser.blocked.join("\n")} onChange={(e) => setWeb({ blocked: list(e.target.value) })} /></label>

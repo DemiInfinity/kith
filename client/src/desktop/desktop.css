@@ -133,6 +133,9 @@
 .kb-blocked-l { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 0.8125rem; font-weight: 700; }
 .kb-blocked-err { color: #a8402e !important; }
 .kb-blocked-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.kb-blocked-card .input { background: #fff; color: var(--kd-ink); border: 1px solid var(--kd-line); }
+.kb-blocked-card .input::placeholder { color: var(--kd-sub); }
+.kb-blocked-card .btn.ghost { background: #fff; color: var(--kd-ink); border-color: var(--kd-line); }
 .kb-foot { padding: 6px 10px; font-size: 0.75rem; color: var(--kd-sub); background: #fff; border-top: 1px solid var(--kd-line); flex: none; }
 .kb-foot b { color: var(--kd-ink); }
 

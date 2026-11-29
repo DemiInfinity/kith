@@ -55,7 +55,7 @@ export function BlockedPanel({ info, parentLabel, canAskHere, onClose, ask = ask
             </label>
             {err && <p className="kb-blocked-err" role="alert">{err}</p>}
             <div className="kb-blocked-row">
-              <button className="btn" type="submit" disabled={busy || (info.reasonRequired && !reason.trim())}>{w.button}</button>
+              <button className="btn primary" type="submit" disabled={busy || (info.reasonRequired && !reason.trim())}>{w.button}</button>
               <button className="btn ghost" type="button" onClick={onClose}>Go back</button>
             </div>
           </form>

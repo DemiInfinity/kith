@@ -166,7 +166,7 @@ export function BrowserApp({ link, hello, state, cursor, presence, frames, visib
   };
 
   const nav = (a: "back" | "forward" | "reload" | "home" | "newtab") => link?.send({ t: "nav", a });
-  const go = () => { const u = urlText.trim(); if (u) link?.send({ t: "nav", a: "go", url: addressFor(u) }); setEditingUrl(false); stage.current?.focus(); };
+  const go = () => { const u = urlText.trim(); if (u) onBlockedClose?.(); if (u) link?.send({ t: "nav", a: "go", url: addressFor(u) }); setEditingUrl(false); stage.current?.focus(); };
   const setQ = (q: typeof quality) => { setQuality(q); try { localStorage.setItem("kith-desk-quality", q); } catch { /* fine */ } };
 
   const tabs = state?.tabs ?? [];
