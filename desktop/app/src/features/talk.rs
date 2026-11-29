@@ -665,6 +665,35 @@ fn show_mini(ui: &AppWindow, ctx: &Ctx) {
     render(ui);
 }
 
+/// Debug builds: a call in a given state for screenshots (devdrive.rs `talk=`), with no
+/// microphone or voice: "words" (both sides' words and the written-instead note), "ended" (Pip
+/// hung up), "nomic" (the microphone isn't allowed).
+#[cfg(debug_assertions)]
+pub fn dev_show(ui: &AppWindow, what: &str) {
+    let n = now();
+    {
+        let mut s = lock(&CALL);
+        s.open(n);
+        let c = s.call();
+        match what {
+            "ended" => {
+                let (p, _) = s.replied(c, "Bye for now! Talk soon.", kith_core::types::Mood::Happy, false, n);
+                s.voice_done(c, p.unwrap_or(0), true, n);
+            }
+            "nomic" => {
+                s.mic_tap(n);
+                s.mic_opened(false, 0, n);
+            }
+            _ => {
+                s.heard(c, "Can you help me with my fractions homework?", n);
+                s.replied(c, "Of course! Fractions are just parts of a whole. What’s the first question?", kith_core::types::Mood::Happy, false, n);
+                s.no_voice(c, "", n);
+            }
+        }
+    }
+    render(ui);
+}
+
 /// On whichever space she's on (NSWindowCollectionBehaviorCanJoinAllSpaces), as mini.rs has it.
 fn all_spaces(win: &slint::winit_030::winit::window::Window) {
     #[cfg(target_os = "macos")]

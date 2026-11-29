@@ -215,8 +215,8 @@ export component TalkScreen inherits Rectangle {
         x: (parent.width - self.width) / 2; y: parent.height * 0.3 - self.height / 2;
     }
     Rectangle {
-        y: parent.height * 0.6; height: parent.height * 0.8;
-        background: @radial-gradient(circle, #f5964629 0%, #f5964600 70%);
+        y: parent.height * 0.6; height: parent.height * 0.4;
+        background: @linear-gradient(180deg, #f5964600 0%, #f596461a 100%);
     }
     VerticalLayout {
         // The head: shrink, "Talking with Pip · 0:05", the power chip; Grown-up? on the right.
@@ -297,9 +297,8 @@ export component TalkScreen inherits Rectangle {
             spacing: 8px;
             alignment: end;
             HorizontalLayout {
-                alignment: center;
                 VerticalLayout {
-                    width: min(760px, root.width - 32px);
+                    horizontal-stretch: 1;
                     spacing: 8px;
                     if TalkStore.heard != "": Bubble { text: TalkStore.heard; me: true; }
                     if TalkStore.said != "": Bubble { text: TalkStore.said; }
