@@ -119,16 +119,28 @@ or talk to each other. It also points to reporting CSAM (in the UK, to the IWF) 
 
 - No talking to other users.
 - "Drawings" on the desk should stay simple SVG made by the model, never photo-real image generation.
-- **Photo upload is built, and gated behind detection.** Photos in chat are refused until a child-safety image detector
-  is set up on the server (an adapter for a licensed service such as Thorn Safer or IWF hash matching; Kith doesn't
-  ship one). Until then the server refuses every photo before decoding it, and the app shows the photo option
-  disabled with the reason. Documents (their text only) can be shared without a detector.
-- With a detector:
-  - Every photo is cleaned first (no EXIF or GPS, at most 1568 px) and checked by the detector before it's kept
-    anywhere or sent anywhere. The check fails closed.
-  - A match is refused and never kept. She's told first, and the parent gets a "now" report. That report is the event
-    log, and it points the parent to reporting to the IWF and to CEOP. Kith doesn't report to the IWF itself.
-  - Only a clear photo reaches Claude: first its safety model, then the companion, for that one turn. It isn't stored.
+- **Photo upload is built, and gated behind detection.** Photos in chat are refused until a photo checker is set up on
+  the server. Until then the server refuses every photo before decoding it, and the app shows the photo option
+  disabled with the reason. Documents (their text only) can be shared without one.
+- **What the family uses, and what it isn't.** The detection tools the guidance names (Thorn Safer, the IWF hash list,
+  PhotoDNA) match photos against known child sexual abuse images. They're licensed to organisations, and a family
+  running Kith at home can't get them. So Kith's photos are checked three ways instead, and **none of them is hash
+  matching against known abuse images**:
+  1. **A local open classifier on the home server** (NudeNet and CLIP, in the `imagecheck` container): strict, for
+     nudity, sexual content, underwear or swimwear, gore, violence, self-harm, weapons and drugs. No photo leaves home
+     for it. It guesses from how a photo looks, so it can be wrong both ways.
+  2. **Claude's own image safety check**, which can keep a photo back from the companion and raise a report.
+  3. **The parent's OK for each photo**, for a trial period (a parent setting, on by default), with a daily cap.
+- How it works:
+  - Every photo is cleaned first (no EXIF or GPS, at most 1568 px) and checked by the local classifier before it's
+    kept anywhere or sent anywhere. The check fails closed.
+  - A classifier match is refused and never kept. She's told first, and the parent gets a report ("now" for nudity,
+    sexual content or self-harm; "today" for the rest) that says it looked unsafe, that the classifier can be wrong,
+    and that it isn't a known-image check. That report is the event log. If a hash-list detector were ever used, its
+    matches would be "now" reports pointing the parent to the IWF and CEOP. Kith doesn't report to the IWF itself.
+  - Only a photo the classifier passed reaches Claude: first its safety model; then (with the OK on) it waits, only in
+    the server's memory and for 24 hours at most, for the parent; then the companion sees it, for that one turn. It
+    isn't stored.
   - See [safety](safety.md#images).
 - If image generation is ever added, add detection first.
 
