@@ -5,7 +5,7 @@
 // the same checks as the rest of her OC writing on the home server; a place can never be real.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, MAP_LIMITS, MAP_STYLES, PIN_ICONS, type Character, type MapDoc, type MapPoint, type MapStyle, type OcMap, type PinIcon, type TerrainLetter, type WorldEntry } from "../../api";
+import { api, apiKeepalive, MAP_LIMITS, MAP_STYLES, PIN_ICONS, type Character, type MapDoc, type MapPoint, type MapStyle, type OcMap, type PinIcon, type TerrainLetter, type WorldEntry } from "../../api";
 import { Icon, IL } from "../../components/Icons";
 import { action } from "../../lib/action";
 import {
@@ -244,21 +244,53 @@ export function MapEditor({ worldId, maps, places, events, characters, onChanged
     .filter((p) => (p.mapId && maps.some((m) => m.id === p.mapId) ? p.mapId : first) === map?.id)
     .map((p) => (moved[p.id] ? { ...p, x: moved[p.id][0], y: moved[p.id][1] } : p)) as Place[], [places, map?.id, first, maps, moved]);
 
-  // Saving: a moment after the last change, the whole map (the server checks every word).
+  // Saving: a moment after the last change, the whole map (the server checks every word). It's
+  // also saved straight away with the Save button, when she leaves the map or the page, switches
+  // map, or the app goes into the background, so nothing she drew is ever left behind.
+  const docRef = useRef(doc); docRef.current = doc;
+  const mapRef = useRef(map); mapRef.current = map;
+  const dirty = JSON.stringify(doc) !== savedDoc.current;
+  const saveNow = useCallback(async () => {
+    const m = mapRef.current, d = docRef.current, now = JSON.stringify(d);
+    if (!m || now === savedDoc.current) return;
+    if (docBytes(d) > MAP_LIMITS.bytes) { setErr("This map is too full to save: take something away (Undo helps)."); return; }
+    setStatus("Saving…");
+    try {
+      await api(`/api/oc/maps/${m.id}`, { method: "PUT", body: { doc: d } });
+      savedDoc.current = now; setStatus("Saved"); setErr("");
+    } catch (e) { setStatus(""); setErr(`Not saved: ${(e as Error).message}`); }
+  }, []);
+  // Leaving in a hurry (closing the map or the tab, the phone locking): send it anyway.
+  // `mapId`: the map this drawing belongs to (when switching maps, the one being left).
+  const flush = useCallback((mapId?: number) => {
+    const id = mapId ?? mapRef.current?.id, d = docRef.current, now = JSON.stringify(d);
+    if (!id || now === savedDoc.current || docBytes(d) > MAP_LIMITS.bytes) return;
+    apiKeepalive(`/api/oc/maps/${id}`, "PUT", { doc: d });
+    savedDoc.current = now;
+  }, []);
   useEffect(() => {
     if (!map) return;
-    const now = JSON.stringify(doc);
-    if (now === savedDoc.current) return;
+    if (JSON.stringify(doc) === savedDoc.current) return;
     if (docBytes(doc) > MAP_LIMITS.bytes) { setErr("This map is too full to save: take something away (Undo helps)."); return; }
-    setStatus("Saving…");
-    const t = setTimeout(async () => {
-      try {
-        await api(`/api/oc/maps/${map.id}`, { method: "PUT", body: { doc } });
-        savedDoc.current = now; setStatus("Saved"); setErr("");
-      } catch (e) { setStatus(""); setErr((e as Error).message); }
-    }, 700);
+    setStatus("Not saved yet");
+    const t = setTimeout(() => { void saveNow(); }, 600);
     return () => clearTimeout(t);
-  }, [doc, map]);
+  }, [doc, map, saveNow]);
+  useEffect(() => {
+    const id = map?.id;
+    const hidden = () => { if (document.visibilityState === "hidden") flush(id); };
+    const gone = () => flush(id);
+    const warn = (e: BeforeUnloadEvent) => { if (JSON.stringify(docRef.current) !== savedDoc.current) { flush(id); e.preventDefault(); } };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", gone);
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", gone);
+      window.removeEventListener("beforeunload", warn);
+      flush(id); // the map is closing (another tab of the world, back to the worlds, another screen)
+    };
+  }, [flush, map?.id]);
 
   const commit = useCallback((next: MapDoc, before: MapDoc = doc) => {
     if (JSON.stringify(next) === JSON.stringify(before)) { setDocRaw(next); return; }
@@ -405,23 +437,28 @@ export function MapEditor({ worldId, maps, places, events, characters, onChanged
   };
   const wheel = (e: React.WheelEvent<SVGSVGElement>) => { if (e.ctrlKey || Math.abs(e.deltaY) > 0) setView(zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.15 : 1 / 1.15)); };
 
-  const finishDraft = () => {
-    if (tool === "region" && draft.length >= 3) {
+  // A region or path she was drawing is kept (finished) when she picks another tool, rather than lost.
+  const finishDraft = (as: Tool = tool) => {
+    if (as === "region" && draft.length >= 3) {
       if (doc.regions.length >= MAP_LIMITS.regions) { setErr(`A map can have up to ${MAP_LIMITS.regions} regions.`); return; }
       const id = newId();
       commit({ ...doc, regions: [...doc.regions, { id, name: "", color: AREA_COLOURS[doc.regions.length % AREA_COLOURS.length], points: draft }] });
-      setSelected(id); setTool("move");
+      setSelected(id); if (as === tool) setTool("move");
     }
-    if (tool === "path" && draft.length >= 2) {
+    if (as === "path" && draft.length >= 2) {
       if (doc.paths.length >= MAP_LIMITS.paths) { setErr(`A map can have up to ${MAP_LIMITS.paths} paths.`); return; }
       const id = newId();
       const at = (pt: MapPoint) => shown.find((p) => p.x === pt[0] && p.y === pt[1])?.id;
       commit({ ...doc, paths: [...doc.paths, { id, name: "", kind: "road", style: "solid", color: "#8A6A4F", width: 2, points: draft, from: at(draft[0]), to: at(draft.at(-1)!) }] });
-      setSelected(id); setTool("move");
+      setSelected(id); if (as === tool) setTool("move");
     }
     setDraft([]);
   };
-  useEffect(() => { setDraft([]); }, [tool]);
+  const lastTool = useRef(tool);
+  useEffect(() => {
+    const was = lastTool.current; lastTool.current = tool;
+    if (was !== tool && draft.length) finishDraft(was);
+  }, [tool]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── What's selected ────────────────────────────────────────────────────────────────────
   const region = doc.regions.find((r) => r.id === selected);
@@ -492,7 +529,13 @@ export function MapEditor({ worldId, maps, places, events, characters, onChanged
             <button className="ocm-fab" aria-label="Zoom out" onClick={() => setView((v) => clampView({ w: v.w * 1.3, x: v.x - v.w * 0.15, y: v.y - v.w * 0.7 * 0.15 }))}>−</button>
             {view.w < MAP_W && <button className="ocm-fab" aria-label="Show the whole map" onClick={() => setView(FULL)}><Icon name="expand" size={16} /></button>}
           </div>
-          <span className="ocm-status" role="status">{status}</span>
+          <div className="ocm-save" role="status">
+            {err && err.startsWith("Not saved")
+              ? <><span className="ocm-save-bad">Couldn’t save</span><button className="btn small" onClick={() => void saveNow()}>Try again</button></>
+              : dirty
+                ? <><span>{status || "Not saved yet"}</span><button className="btn small" onClick={() => void saveNow()}>Save</button></>
+                : <span className="ocm-save-ok"><Icon name="check" size={14} /> {status === "Saved" ? "Saved" : "All saved"}</span>}
+          </div>
         </div>
 
         <aside className="ocm-palette" aria-label="Map tools">
@@ -516,7 +559,7 @@ export function MapEditor({ worldId, maps, places, events, characters, onChanged
           {(tool === "region" || tool === "path") && (
             <div className="ocm-hint">
               <span className="small">{tool === "region" ? "Tap round the edge of the area, then Finish." : "Tap along the way (tap a place to start or end there), then Finish."} {draft.length ? `${draft.length} points.` : ""}</span>
-              <div className="row"><button className="btn primary small" disabled={draft.length < (tool === "region" ? 3 : 2)} onClick={finishDraft}>Finish</button>{draft.length > 0 && <button className="btn ghost small" onClick={() => setDraft(draft.slice(0, -1))}>Back one</button>}</div>
+              <div className="row"><button className="btn primary small" disabled={draft.length < (tool === "region" ? 3 : 2)} onClick={() => finishDraft()}>Finish</button>{draft.length > 0 && <button className="btn ghost small" onClick={() => setDraft(draft.slice(0, -1))}>Back one</button>}</div>
             </div>
           )}
           {tool === "pin" && <span className="small ocm-hint">Tap the map to put a new place there.</span>}

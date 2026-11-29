@@ -241,3 +241,9 @@
 .oc-sort-name b, .oc-sort-name .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oc-sort-foot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .oc-sort-foot .select, .oc-sort-foot .input { flex: 1 1 180px; min-width: 0; }
+
+/* The map's save state: always visible, with Save (or Try again) when there's something unsaved. */
+.ocm-save { position: absolute; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; border-radius: 999px; background: rgba(28,18,25,0.82); color: #fff; font-size: 0.75rem; font-weight: 800; z-index: 3; }
+.ocm-save .btn.small { min-height: 30px; padding: 0 12px; }
+.ocm-save-ok { display: inline-flex; align-items: center; gap: 4px; color: #b9f0c9; padding-right: 6px; }
+.ocm-save-bad { color: #ffb4a8; }
