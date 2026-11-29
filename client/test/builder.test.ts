@@ -12,6 +12,8 @@ import { SCENE_GESTURES, SCENE_MOODS } from "../src/pip3d/comic";
 // @ts-expect-error plain JavaScript, no types
 import { buildAccessories, buildClothes, buildEars, buildHat, buildTail } from "../src/pip3d/parts.js";
 // @ts-expect-error plain JavaScript, no types
+import { buildHair } from "../src/pip3d/hair.js";
+// @ts-expect-error plain JavaScript, no types
 import { mergeRigid, mergedOutlineMaterial, mergeWag } from "../src/pip3d/merge.js";
 // @ts-expect-error plain JavaScript, no types
 import { makeRamp, SKIN_STEPS, TOON_STEPS, toonMat, wagOutlineMaterial, wagUniforms } from "../src/pip3d/toon.js";
@@ -137,15 +139,16 @@ describe("the draw budget with a full outfit", () => {
     const ctx = { add, toon, toonV, skinToon, lighten, darken, M, R, state: look, body, head, skinShade: skinToon("#E3AE8A"), hairHex: "#3B3150", skinHex: "#F3CDB4", hairOutline: "#20182A", withOutline, decalPatch: null };
     const arms = buildClothes(ctx);
     buildEars(ctx); buildHat(ctx); buildAccessories(ctx, arms);
+    buildHair({ head, style: CAT.hairStyles.find((h) => h.id === look.hairStyle), opts: R.hair, hairHex: "#3B3150", toon, toonMat, toonRamp, darken, lighten, withOutline, hairOutline: "#20182A", ahoge: look.ahoge });
     const tail = new THREE.Group(); tail.userData.anim = true; body.add(tail);
     const u = wagUniforms(), reach = buildTail(ctx, tail);
     if (R.tail) mergeWag(tail, toonMat({ vertexColors: true, gradientMap: toonRamp }, { wag: u }), wagOutlineMaterial(u), Math.max(.2, reach * .45));
     const byRamp = new Map();
     mergeRigid(root, { outline: mergedOutlineMaterial(), keep: new Set(), byRamp, toon: (r: THREE.Texture) => { if (!byRamp.has(r)) byRamp.set(r, toonMat({ vertexColors: true, gradientMap: r }, { pattern: true })); return byRamp.get(r); } });
     let n = 0; root.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.visible) n++; });
-    // the hair (about 6: the head's locks merge with it; the front, back and two tails sway), the
+    // the
     // face decal, the floor shadow and a hoodie's sticker patch are drawn on top of these
-    return n + 6 + 2 + (R.clothes.top.id === "hoodie" ? 1 : 0);
+    return n + 2 + (R.clothes.top.id === "hoodie" ? 1 : 0);
   }
   const FULL: Look = normaliseLook({ ...NEW_CHARACTER, hairStyle: "twin", mood: "happy",
     clothes: { top: { id: "steampunk", p: "plaid" }, bottom: { id: "cargo", p: "checks" }, outer: { id: "pirate", p: "stripes" }, shoes: { id: "boots" }, socks: { id: "stripy" } },
@@ -158,6 +161,20 @@ describe("the draw budget with a full outfit", () => {
   it("nine tails cost the same as one (one wagging mesh and its outline)", () => {
     const one = draws({ ...FULL, tail: { id: "kitsune", n: 1 } }), nine = draws(FULL);
     expect(nine).toBe(one);
+  });
+  it("every hairstyle, with the fullest outfit, nine tails, a highlight and the biggest size, stays at or under 45", () => {
+    let most = 0, which = "";
+    for (const h of CAT.hairStyles) {
+      const n = draws(normaliseLook({ ...FULL, hairStyle: h.id, ahoge: true, hairOpts: { hl: "#F2A2C4", hlMode: "tips" }, tune: { head: 1, eyes: 1, eyeShape: 0, hair: 1.25, ears: 1, height: 1.2, round: 1.3 } }));
+      if (n > most) { most = n; which = h.id; }
+      expect(n, h.id).toBeLessThanOrEqual(45);
+    }
+    expect(which).toBeTruthy();
+  });
+  it("height and build are scaling only: the same draws at every size", () => {
+    const at = (height: number, round: number) => draws(normaliseLook({ ...FULL, tune: { head: 1, eyes: 1, eyeShape: 0, hair: 1, ears: 1, height, round } }));
+    expect(at(0.85, 0.85)).toBe(at(1, 1));
+    expect(at(1.2, 1.3)).toBe(at(1, 1));
   });
   it("a plain version 1 chibi stays small", () => {
     expect(draws(normaliseLook(OLD[0]))).toBeLessThanOrEqual(40);

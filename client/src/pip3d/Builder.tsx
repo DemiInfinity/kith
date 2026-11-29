@@ -7,7 +7,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CAT, HELD, type Part, SLOTS, type Slot } from "./catalogue";
 import {
-  applyBuild, applyPreset, HAIR, HAIR_STYLES, IRIS, type Look, MOOD_NAMES, MOODS, normaliseLook, OUTFIT, RANDOM_GROUPS, type RandomGroup, randomise, resolveLook,
+  applyBuild, applyPreset, HAIR, IRIS, type Look, MOOD_NAMES, MOODS, normaliseLook, OUTFIT, RANDOM_GROUPS, type RandomGroup, randomise, resolveLook,
   SKIN, syncLegacy, toBuilder, TUNE, tuneOf, type Activity, type Mood3D,
 } from "./look";
 import { partThumb, thumbNow, type ThumbKind } from "./partThumbs";
@@ -27,7 +27,6 @@ const SLOT_NAMES: Record<Slot, string> = { top: "Top or dress", bottom: "Bottom"
 const GROUP_NAMES: Record<RandomGroup, string> = { style: "Style", face: "Face", hair: "Hair", clothes: "Clothes", accessories: "Extras", ears: "Ears and tail", colours: "Colours", mood: "Mood" };
 const ACC_SLOTS: [string, string][] = [["hair", "In the hair"], ["face", "On the face"], ["head", "On the head"], ["neck", "Round the neck"], ["back", "On the back"], ["held", "To hold (two at most)"]];
 const SWATCHES = ["#FFF6EE", "#F4E9D8", "#F2A2C4", "#E25C6E", "#C2473F", "#F7A055", "#F4C542", "#8FD8CC", "#4FB27A", "#6C8FE6", "#3E4A7A", "#8E6CC9", "#CDA4E8", "#B07A4F", "#8A8FA0", "#3A3340", "#2A1C27"];
-const HAIR_NAMES: Record<string, string> = { short: "Short", long: "Long", twin: "Twin tails", bob: "Bob", ponytail: "Ponytail", buns: "Buns", curly: "Curly puff", braids: "Braids" };
 const ACTIVITY_NAMES: Record<Activity, string> = { none: "Nothing", study: "Studying", art: "Drawing", writing: "Writing", cocoa: "Cocoa break", sleepy: "Bedtime" };
 
 /** Undo and redo for the look (up to 60 steps), and the look from before this visit. */
@@ -92,6 +91,14 @@ function Colour({ label, value, pick, swatches: list = SWATCHES }: { label: stri
 function Slider({ label, value, range, step = .01, set }: { label: string; value: number; range: [number, number]; step?: number; set: (v: number) => void }) {
   return <label className="small bd-slider">{label}<input type="range" min={range[0]} max={range[1]} step={step} value={value} onChange={(e) => set(Number(e.target.value))} /></label>;
 }
+/** A size slider with kind words at its ends (and the middle), e.g. "Build: slim · medium · round". */
+function SizeSlider({ label, ends, value, range, set }: { label: string; ends: string[]; value: number; range: [number, number]; set: (v: number) => void }) {
+  return (
+    <label className="small bd-size"><span><b>{label}</b> <span className="bd-ends">{ends.join(" · ")}</span></span>
+      <input type="range" min={range[0]} max={range[1]} step={0.01} value={value} aria-valuetext={`${label}: ${value < 0.95 ? ends[0] : value > 1.05 ? ends[ends.length - 1] : ends.length > 2 ? ends[1] : "middle"}`} onChange={(e) => set(Number(e.target.value))} />
+    </label>
+  );
+}
 const match = (p: Part, q: string, tag: string) => (!tag || (p.tags ?? []).includes(tag) || p.group === tag) && (!q || `${p.name} ${(p.words ?? []).join(" ")} ${(p.tags ?? []).join(" ")}`.toLowerCase().includes(q));
 
 export interface BuilderProps {
@@ -121,6 +128,7 @@ export function Builder(props: BuilderProps) {
   const [locks, setLocks] = useState<Set<RandomGroup>>(new Set());
   const [showLocks, setShowLocks] = useState(false);
   const [matchTail, setMatchTail] = useState(true);
+  const [hairTag, setHairTag] = useState<string>("");
   const hist = useHistory(look, setLook);
   const chibi = look.kind === "chibi";
   const R = useMemo(() => resolveLook(look), [look]);
@@ -230,6 +238,10 @@ export function Builder(props: BuilderProps) {
         <h3 className="bd-h">Style</h3>
         <p className="mk-sub">A starting point for the face, hair and clothes. It’s a preset, not a lock: every part goes with every style, and proportions stay chibi for all of them.{forWhat === "pip" ? ` Pronouns are separate (${props.pronouns ?? "it/its"}, in Personality).` : " Pronouns are separate, on the character’s sheet."}</p>
         <Cards kind="build" items={CAT.builds} on={(id) => look.build === id} pick={(id) => hist.change(applyBuild(look, id))} label="Style" />
+        <h3 className="bd-h">Size</h3>
+        <p className="mk-sub">Overall size only: every build stays a cartoon chibi.</p>
+        <SizeSlider label="Build" ends={["slim", "medium", "round"]} value={tuneOf(look).round} range={[TUNE.round.min, TUNE.round.max]} set={(v) => set({ tune: { ...tuneOf(look), round: v } })} />
+        <SizeSlider label="Height" ends={["short", "tall"]} value={tuneOf(look).height} range={[TUNE.height.min, TUNE.height.max]} set={(v) => set({ tune: { ...tuneOf(look), height: v } })} />
         <h3 className="bd-h">Presets</h3>
         <Cards kind="preset" items={CAT.presets} on={() => false} pick={(id) => hist.change(applyPreset(look, id))} label="Presets" />
       </>) : <LookPanel forWhat={forWhat} look={look} setLook={hist.change} companion={companion} name={name} />}
@@ -260,13 +272,27 @@ export function Builder(props: BuilderProps) {
       </div>
     </>);
   }
-  if (cat === "hair" && chibi) body = (<>
-    <h3 className="bd-h">Hairstyle</h3>
-    <Cards kind="hairStyle" items={HAIR_STYLES.map((h) => ({ id: h, name: HAIR_NAMES[h] }))} on={(id) => look.hairStyle === id} pick={(id) => set({ hairStyle: id as Look["hairStyle"] })} label="Hairstyle" />
-    <Colour label="Hair colour" value={look.hairHex ?? HAIR[look.hair]} pick={(c) => set({ hairHex: c })} swatches={Object.values(HAIR)} />
-    <label className="mk-toggle"><input type="checkbox" checked={look.ahoge} onChange={(e) => set({ ahoge: e.target.checked })} /> Ahoge (one cheeky strand on top)</label>
-    <Slider label={TUNE.hair.label} value={tuneOf(look).hair} range={[TUNE.hair.min, TUNE.hair.max]} set={(v) => set({ tune: { ...tuneOf(look), hair: v } })} />
-  </>);
+  if (cat === "hair" && chibi) {
+    const groups = [["", "All"], ["boy", "Boy and short"], ["girl", "Girl"], ["any", "Any"], ["fantasy", "Fantasy"]] as const;
+    const ho = look.hairOpts ?? {};
+    const setHo = (p: Partial<NonNullable<Look["hairOpts"]>>) => set((b) => ({ hairOpts: { ...b.hairOpts, ...p } }));
+    const styleP = CAT.hairStyles.find((h) => h.id === look.hairStyle);
+    const fringeDefault = (styleP?.draw?.fringe ?? "full") !== "none";
+    body = (<>
+      <div className="chips bd-tags" role="group" aria-label="Hair styles">
+        {groups.map(([g, n]) => <button key={g} className={`chip ${hairTag === g ? "on" : ""}`} aria-pressed={hairTag === g} onClick={() => setHairTag(g)}>{n}</button>)}
+      </div>
+      <Cards kind="hairStyle" items={CAT.hairStyles.filter((h) => !hairTag || (h.tags ?? []).includes(hairTag))} on={(id) => look.hairStyle === id} pick={(id) => set({ hairStyle: id })} label="Hairstyle" />
+      <Colour label="Hair colour" value={look.hairHex ?? HAIR[look.hair]} pick={(c) => set({ hairHex: c })} swatches={Object.values(HAIR)} />
+      <label className="mk-toggle"><input type="checkbox" checked={ho.fringe ?? fringeDefault} onChange={(e) => setHo({ fringe: e.target.checked })} /> Fringe</label>
+      <Chips label="Parting" items={CAT.hairOptions.part.map((x) => ({ id: x, name: x[0].toUpperCase() + x.slice(1) }))} on={(v) => (ho.part ?? "right") === v} pick={(v) => setHo({ part: v })} />
+      <label className="mk-toggle"><input type="checkbox" checked={!!ho.hl} onChange={(e) => setHo({ hl: e.target.checked ? "#F2A2C4" : undefined })} /> A second colour</label>
+      {ho.hl && <><Chips label="As" items={[{ id: "streak", name: "Streaks" }, { id: "tips", name: "Tips" }, { id: "ombre", name: "Ombre" }]} on={(v) => (ho.hlMode ?? "streak") === v} pick={(v) => setHo({ hlMode: v })} />
+        <Colour label="Second colour" value={ho.hl} pick={(c) => setHo({ hl: c })} /></>}
+      <label className="mk-toggle"><input type="checkbox" checked={look.ahoge} onChange={(e) => set({ ahoge: e.target.checked })} /> Ahoge (one cheeky strand on top)</label>
+      <Slider label={TUNE.hair.label} value={tuneOf(look).hair} range={[TUNE.hair.min, TUNE.hair.max]} set={(v) => set({ tune: { ...tuneOf(look), hair: v } })} />
+    </>);
+  }
   if (cat === "clothes" && chibi) {
     const p = R.clothes[slot], item = CAT.clothes[slot].find((x) => x.id === p.id);
     body = (<>

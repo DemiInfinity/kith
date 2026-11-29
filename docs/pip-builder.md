@@ -177,6 +177,43 @@ the tail root's y axis by `amp · along · sin(t·rate + phase − along·1.6)` 
 `lift · along²`. Rate and amplitude follow the mood (a fast wag when excited or cheering, slow and low
 when sleepy or worried); springs add the lag behind head turns.
 
+### Hair (`hairStyles`, `hairOptions`)
+
+83 styles tagged `boy`, `girl`, `any` and `fantasy` (several tags each). The first eight are version
+1's (`short long twin bob ponytail buns curly braids`) with `draw.legacy`: they keep their exact old
+shapes, so an old look keeps its exact hair. Every other style is built from parts (`client/src/pip3d/hair.js`):
+
+- `crown`: `locks`, `fluffy`, `slick`, `undercut`, `spiky`, `quiff`, `afro`, `twistout`, `coils`,
+  `twists`, `cornrows`, `buzz` (the scalp shell alone).
+- `fringe`: `full`, `short`, `blunt`, `side`, `emo` (a modest side sweep), `curtain`, `spiky`,
+  `curly`, `none`. The look's `hairOpts.fringe` turns it off or on; `hairOpts.part` (`left`, `middle`,
+  `right`) mirrors side sweeps and side ponytails.
+- `sides`: how far the face-framing locks fall (θ/π).
+- `back`: `short`, `nape`, `bob`, `lob`, `shoulder`, `long`, `verylong`, `straight`, `waves`,
+  `mediumwaves`, `layers`, `curls`, `ringlets`, `wolf`, `wolflong`, `mullet`, `shag`, `locs`,
+  `boxbraids` (with `beads`), `hime`; `backLen` scales it.
+- `tails`: `{ kind, at, style, n }` with kinds `pony` (`at`: high, low, side, top; `style`: bubble,
+  scrunchie, small), `twin` (`style`: ribbon, drill, star), `bun` (`at`: top, low, back, space;
+  `style`: messy, small), `bantu`, `puffs`, `braid` (`at`: twin, side, back; `style`: fishtail,
+  flowers), `dutch`, `halfup`.
+- `wraps`: `crownbraid`, `halo`, `flowers`, `elfbraids`, `tufts`. `tips`: `stars`, `crystal`,
+  `feathers`, `flowers`. `gradient`: two colours (root to tip) for fantasy styles. `float`: the back
+  lifts and drifts (magic hair). `stiff`: nothing sways (spikes). `ahoge`: always has one.
+
+A second colour (`hairOpts.hl` with `hlMode` `streak`, `tips` or `ombre`) and the fantasy gradients
+are baked into the hair locks' vertex colours over a white material, so they cost no draws. Locks
+sway in groups (front, back, each tail, `float`) on the springs; stiff parts merge with the head.
+
+### Overall size (`tune.height`, `tune.round`)
+
+Two optional sliders, clamped to `ranges.body` (height 0.85–1.2, build 0.85–1.3), left out at 1 so
+old looks are unchanged. Height scales the body group's y (the legs and torso; the feet stay on the
+floor: `body.y = 0.04 + 0.648·(h − 1)`), and the head rides up with the neck (`+0.78·(h − 1)`) but
+keeps its size. Build scales the body's x and z (torso, arms and legs evenly). It is overall size only:
+no chest, hip or waist shaping exists, and the UI says "Build: slim · medium · round" and "Height: short
+· tall". Describe maps kind words (chubby, round, cuddly, stocky; slim, slender; tall; tiny or little
+with a noun) to the sliders. The draw count doesn't change (it's scaling).
+
 ### Eyes, brows, face
 
 `eyes.shapes`: `w`, `h` (scale the eye), `tilt` (outer corner up), `lid` (a resting lid), `sparkle`,

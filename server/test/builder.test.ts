@@ -166,3 +166,54 @@ describe("describe words for every part", () => {
     expect(r.look.acc ?? []).toEqual([]);
   });
 });
+
+describe("hairstyles and overall size", () => {
+  const ok = (patch: object) => Look.safeParse({ ...NEW_CHARACTER, ...patch }).success;
+  it("keeps the version 1 hairstyles first, so old looks keep their exact hair", () => {
+    expect(CATALOGUE.hairStyles.slice(0, 8).map((h) => h.id)).toEqual(["short", "long", "twin", "bob", "ponytail", "buns", "curly", "braids"]);
+    for (const h of CATALOGUE.hairStyles.slice(0, 8)) expect((h.draw as { legacy?: string }).legacy).toBe(h.id);
+    for (const raw of OLD_LOOKS) expect(Look.parse(raw).hairStyle).toBe((raw as { hairStyle: string }).hairStyle);
+  });
+  it("has 50 or more styles across boy, girl, any and fantasy, each tagged and with describe words", () => {
+    expect(CATALOGUE.hairStyles.length).toBeGreaterThanOrEqual(50);
+    for (const g of ["boy", "girl", "any", "fantasy"]) expect(CATALOGUE.hairStyles.filter((h) => h.tags.includes(g)).length, g).toBeGreaterThanOrEqual(8);
+    for (const h of CATALOGUE.hairStyles) { expect(h.tags.length, h.id).toBeGreaterThan(0); expect(h.words.length, h.id).toBeGreaterThan(0); }
+  });
+  it("allow-lists hairstyles and hair options", () => {
+    expect(ok({ hairStyle: "spiky" })).toBe(true);
+    expect(ok({ hairStyle: "mohawk-of-doom" })).toBe(false);
+    expect(ok({ hairOpts: { fringe: false, part: "left", hl: "#f2a2c4", hlMode: "tips" } })).toBe(true);
+    expect(ok({ hairOpts: { part: "diagonal" } })).toBe(false);
+    expect(ok({ hairOpts: { hlMode: "neon" } })).toBe(false);
+  });
+  it("reads hairstyle words", () => {
+    const hs = (w: string) => matchLook(`a chibi with ${w}`, NEW_CHARACTER, "oc").look.hairStyle;
+    expect(hs("spiky hair")).toBe("spiky");
+    expect(hs("a man bun")).toBe("topknot");
+    expect(hs("cornrows")).toBe("cornrows");
+    expect(hs("box braids with beads")).toBe("boxbraids");
+    expect(hs("floating magic hair")).toBe("magic");
+    for (const h of CATALOGUE.hairStyles) for (const w of h.words) expect(hs(w), `"${w}"`).toBe(h.id);
+  });
+  it("height and build are clamped, optional (old looks sit in the middle), and only overall size", () => {
+    const tune = { head: 1, eyes: 1, eyeShape: 0, hair: 1, ears: 1 };
+    expect(ok({ tune })).toBe(true);
+    expect(ok({ tune: { ...tune, height: 1.2, round: 1.3 } })).toBe(true);
+    expect(ok({ tune: { ...tune, height: 2 } })).toBe(false);
+    expect(ok({ tune: { ...tune, round: 0.5 } })).toBe(false);
+    expect(ok({ tune: { ...tune, chest: 1 } })).toBe(false);
+    expect(Object.keys(CATALOGUE.ranges.body)).toEqual(["height", "round"]);
+    expect(Look.parse(OLD_LOOKS[2]).tune).not.toHaveProperty("height");
+  });
+  it("maps kind size words to the sliders", () => {
+    const t = (w: string) => matchLook(w, NEW_CHARACTER, "oc").look.tune ?? {};
+    expect(t("a chubby cat").round).toBeGreaterThan(1.1);
+    expect(t("a round little dragon").round).toBeGreaterThan(1.1);
+    expect(t("a tall elf").height).toBeGreaterThan(1.1);
+    expect(t("a tiny wizard").height).toBeLessThan(.9);
+    expect(t("a slim fox").round).toBeLessThan(.9);
+    expect(t("a fox with big eyes").round).toBeUndefined();
+    expect(matchLook("a chubby cat", NEW_CHARACTER, "oc").understood).toContain("round build");
+    expect(JSON.stringify(matchLook("a chubby cat", NEW_CHARACTER, "oc").understood)).not.toMatch(/fat|skinny/);
+  });
+});

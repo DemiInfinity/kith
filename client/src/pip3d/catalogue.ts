@@ -33,11 +33,13 @@ export interface Build extends Part { defaults: Record<string, unknown> }
 export interface Catalogue {
   version: number;
   limits: { acc: number; held: number; face: number; idles: number; tailCount: [number, number]; name: number };
-  ranges: { ear: Record<"size" | "angle" | "droop", [number, number]>; tail: Record<"len" | "thick" | "curl" | "fluff" | "angle", [number, number]> };
+  ranges: { body: Record<"height" | "round", [number, number]>; ear: Record<"size" | "angle" | "droop", [number, number]>; tail: Record<"len" | "thick" | "curl" | "fluff" | "angle", [number, number]> };
   patterns: (Part & { code: number })[];
   builds: Build[];
   pronouns: string[];
   eyes: { shapes: Part[]; pupils: Part[]; irises: Part[]; shines: Part[]; lashes: Part[]; glows: Part[] };
+  hairStyles: Part[];
+  hairOptions: { part: string[]; highlight: string[] };
   brows: Part[];
   faceMarks: Part[];
   clothes: Record<Slot, Part[]>;

@@ -20,14 +20,14 @@ describe("free colours, sliders, patterns and extras", () => {
     expect(Look.parse({ ...NEW_CHARACTER, hairHex: "#3fb8a6" }).hairHex).toBe("#3FB8A6");
     for (const bad of ["red", "#12345", "#1234567", "url(x)", "#GGGGGG", "javascript:"]) expect(Look.safeParse({ ...NEW_CHARACTER, outfitHex: bad }).success, bad).toBe(false);
   });
-  it("keeps every slider inside its range, and has no body-shape sliders", () => {
+  it("keeps every slider inside its range, and has no body-shape sliders (overall height and build only)", () => {
     expect(Look.safeParse({ ...NEW_CHARACTER, tune }).success).toBe(true);
     expect(Look.safeParse({ ...NEW_CHARACTER, tune: { ...tune, head: 1.13 } }).success).toBe(false);
     expect(Look.safeParse({ ...NEW_CHARACTER, tune: { ...tune, head: 0.89 } }).success).toBe(false);
     expect(Look.safeParse({ ...NEW_CHARACTER, tune: { ...tune, eyes: 1.21 } }).success).toBe(false);
     expect(Look.safeParse({ ...NEW_CHARACTER, tune: { ...tune, hair: 2 } }).success).toBe(false);
     expect(Look.safeParse({ ...NEW_CHARACTER, tune: { ...tune, ears: 0.5 } }).success).toBe(false);
-    for (const body of ["body", "hips", "chest", "waist", "height", "legs"]) expect(Look.safeParse({ ...NEW_CHARACTER, tune: { ...tune, [body]: 1 } }).success, body).toBe(false);
+    for (const body of ["body", "hips", "chest", "waist", "bust", "legs"]) expect(Look.safeParse({ ...NEW_CHARACTER, tune: { ...tune, [body]: 1 } }).success, body).toBe(false);
   });
   it("knows the extras and outfit patterns, on looks and on character sheets", () => {
     expect(WEAR).toEqual(expect.arrayContaining(["bow", "hairclip", "starclips", "horns", "wings", "backpack"]));

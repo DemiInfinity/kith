@@ -19,6 +19,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { DEFAULT_LOOK, PALETTES, SKIN, eyeColour, hairColour, musicWear, normaliseLook, outfitColour, resolveLook, tuneOf } from "./look";
 import { mergeRigid, mergedOutlineMaterial, mergeWag } from "./merge";
 import { buildAccessories, buildClothes, buildEars, buildHat, buildTail } from "./parts";
+import { buildHair, floatHair } from "./hair";
 import { faceStep, frameDelay, QUIET_MS, wakeAt } from "./frameBudget";
 import { drawDecal } from "./decal";
 import { makeRamp, SKIN_STEPS, TOON_STEPS, toonMat, wagOutlineMaterial, wagUniforms } from "./toon";
@@ -27,7 +28,7 @@ import { bakedHeadTexture, prepareExport, writeModel } from "./export3d";
 import { SPRINGS, spring, squashStretch, stepSpring } from "./springs";
 import { isGesture } from "./reactions";
 import { CAT } from "./catalogue";
-import { hairLockGeo, lockGeo, shapeHead, shapePoint, sph, taperTube } from "./geo";
+import { hairLockGeo, lockGeo, shapeHead, taperTube } from "./geo";
 
 const toState = (look) => { const l = normaliseLook(look); return { ...l, wear: new Set(l.wear) }; };
 
@@ -733,7 +734,10 @@ function buildChibi() {
 
   // body: a slim chibi torso (narrower than the head) with sloped shoulders, dressed from the
   // builder's five clothing slots (parts.js); bedtime means pyjamas
-  const body = new THREE.Group(); body.scale.setScalar(1.2); body.position.y = .04; chibiRoot.add(body);
+  // overall size (tune.height, tune.round): height stretches the body and legs (the head stays the chibi head, riding
+  // up with the neck; the feet stay on the floor), build widens the torso, arms and legs evenly. Never shape, only size.
+  const bodyH = tune.height ?? 1, bodyR = tune.round ?? 1;
+  const body = new THREE.Group(); body.scale.set(1.2 * bodyR, 1.2 * bodyH, 1.2 * bodyR); body.position.y = .04 + .648 * (bodyH - 1); chibiRoot.add(body);
   const skinShade = skinToon(darken(skinHex, .18));
   const toonV = (c) => toonMat({ color: c, gradientMap: toonRamp, vertexColors: true });
   const ctx = { add, toon, toonV, skinToon, lighten, darken, M, R, state, body, head: null, skinShade, hairHex, skinHex, hairOutline, withOutline,
@@ -747,99 +751,17 @@ function buildChibi() {
     } : null };
   const arms = buildClothes(ctx);
   // head: a chibi head shape (wide soft cheeks, small chin, rounder back, flatter face), not a ball
-  const head = new THREE.Group(); head.position.y = C.headY + (tune.head - 1) * .3; head.scale.setScalar(C.headS * tune.head); chibiRoot.add(head);
+  const headY = C.headY + (tune.head - 1) * .3 + (bodyH - 1) * .78;
+  const head = new THREE.Group(); head.position.y = headY; head.scale.setScalar(C.headS * tune.head); chibiRoot.add(head);
   const headGeo = shapeHead(new THREE.SphereGeometry(1, 72, 54));
   add(head, headGeo, M.skin, [0, 0, 0], [0, 0, 0], [1, 1, 1], "mid").userData.headSkin = true;
   const faceGeo = shapeHead(new THREE.SphereGeometry(1.012, 48, 32, Math.PI / 2 - .9, 1.8, Math.PI * .25, Math.PI * .5), false);
   const face = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ map: faceTex, transparent: true, depthWrite: false })); face.renderOrder = 2; face.userData.faceDecal = true; head.add(face);
   faceKey = "";
 
-  // hair: layered, overlapping tapered locks with darker roots, an "angel ring" shine band, split tips, and sway
-  const hair = new THREE.Group(); head.add(hair);
-  const hsph = (theta, a, r = 1) => shapePoint(sph(theta, a, 1)).multiplyScalar(1 + (r - 1) * .5);
-  const O = new THREE.Vector3(0, .05, 0);
-  const style = state.hairStyle;
-  let hs = 11 + style.length; const rnd = () => (hs = (hs * 16807) % 2147483647) / 2147483647; const jit = (k) => (rnd() - .5) * k;
-  const hairToon = toonMat({ color: hairHex, gradientMap: toonRamp, vertexColors: true });
-  const innerToon = toonMat({ color: darken(hairHex, .3), gradientMap: toonRamp, vertexColors: true });
-  const locks = [];
-  // Locks sway in a few groups (fringe and sides, the back, each tail), so each group can be merged
-  // into one mesh; stiff locks (crown, buns, braids, coils) don't sway and merge with the head.
-  const groups = {};
-  const lockGroup = (name, at, amp) => { if (groups[name]) return groups[name].pivot;
-    const pivot = new THREE.Group(); pivot.position.copy(at); hair.add(pivot);
-    const g = { pivot, amp, phase: rnd() * 6.28, side: Math.sign(at.x) || 1, name };
-    if (name !== "still") { pivot.userData.anim = true; locks.push(g); }
-    groups[name] = g; return pivot; };
-  const GROUP_AT = { still: [new THREE.Vector3(), 0], front: [new THREE.Vector3(0, .85, .2), .55], back: [new THREE.Vector3(0, .6, -.35), 1] };
-  // one lock: geometry built around its root, placed in its sway group
-  const H = (pts, r, flat = .5, opts = {}) => {
-    const P = pts.map(p => p.isVector3 ? p.clone() : new THREE.Vector3(...p));
-    const rootP = P[0].clone();
-    const geo = hairLockGeo(P.map(p => p.clone().sub(rootP)), r, flat, O.clone().sub(rootP), rootP, opts.ring ?? true);
-    const gname = opts.group ?? (opts.stiff ? "still" : rootP.z < -.2 ? "back" : "front");
-    const [gat, gamp] = opts.at ? [opts.at, 1] : GROUP_AT[gname];
-    const gp = lockGroup(gname, gat, gamp);
-    const pivot = new THREE.Group(); pivot.position.copy(rootP).sub(gp.position); gp.add(pivot);
-    const m = new THREE.Mesh(geo, opts.inner ? innerToon : hairToon); withOutline(m, opts.thin ? "thin" : "mid", hairOutline); pivot.add(m);
-    const len = P[0].distanceTo(P[P.length - 1]);
-
-    // split tips: a couple of small strands peeling off near the end of longer locks
-    if (opts.split && len > .7) for (const s of [-1, 1]) {
-      const n = P.length, a = P[n - 2], b = P[n - 1], dir = b.clone().sub(a);
-      const side = new THREE.Vector3().crossVectors(dir, b.clone().sub(O)).normalize().multiplyScalar(s * r * .7);
-      const tip = [a.clone().lerp(b, .35).add(side.clone().multiplyScalar(.3)), b.clone().add(side).add(dir.clone().multiplyScalar(-.05 + rnd() * .2))];
-      const g2 = hairLockGeo([tip[0].clone().sub(rootP), a.clone().lerp(b, .7).add(side.clone().multiplyScalar(.8)).sub(rootP), tip[1].clone().sub(rootP)], r * .42, flat, O.clone().sub(rootP), rootP, false);
-      const m2 = new THREE.Mesh(g2, hairToon); withOutline(m2, "thin", hairOutline); pivot.add(m2);
-    }
-  };
-  // scalp shell under everything, so no skin shows between locks
-  const scalp = new THREE.Mesh(shapeHead(new THREE.SphereGeometry(1.03, 48, 24, 0, Math.PI * 2, 0, Math.PI * .36)), toon(darken(hairHex, .12))); scalp.position.y = .015; hair.add(scalp);
-  const back = new THREE.Mesh(shapeHead(new THREE.SphereGeometry(1.035, 48, 24, Math.PI / 2 + .8, Math.PI * 2 - 1.6, 0, Math.PI * .64)), toon(darken(hairHex, .2))); back.position.y = .005; withOutline(back, "mid", hairOutline); hair.add(back);
-  // crown: overlapping locks sweeping from the crown whorl, giving the top its volume and silhouette
-  for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2 + .2; if (Math.cos(a) > .55) continue;
-    H([hsph(.05, a, 1.0), hsph(Math.PI * .2, a + .1, 1.16 + jit(.04)), hsph(Math.PI * .36, a + .18, 1.12), hsph(Math.PI * .44, a + .22, 1.04)], .28 + jit(.04), .3, { stiff: true }); }
-  if (style !== "curly") {
-    // fringe: 7 main clumps (odd number), tips above the eye line at varied lengths, with thin wisps between
-    for (let i = -3; i <= 3; i++) { const a = i * .26 + jit(.04), tip = .42 + (i % 2 ? -.03 : .02) + jit(.025) - Math.abs(i) * .01;
-      const curl = i === 0 ? 0 : -Math.sign(i) * .08;
-      H([hsph(Math.PI * .08, a * .5, 1.0), hsph(Math.PI * .24, a * .95, 1.15), hsph(Math.PI * (tip - .07), a * 1.08 + curl * .5, 1.12), hsph(Math.PI * tip, a * 1.12 + curl, 1.06)], .25 - Math.abs(i) * .012 + jit(.02), .38); }
-    for (let i = -2; i <= 2; i++) { if (!i) continue; const a = i * .26 + .13 * Math.sign(i);
-      H([hsph(Math.PI * .15, a * .6, 1.05), hsph(Math.PI * .3, a, 1.14), hsph(Math.PI * (.45 + jit(.03)), a * 1.05, 1.07)], .1, .45, { thin: true, ring: false }); }
-  }
-  // side locks framing the face (two layers each side)
-  const sideLen = { short: .55, bob: .72, long: .8, twin: .62, ponytail: .64, buns: .6, curly: 0, braids: .6 }[style];
-  if (sideLen) for (const sx of [-1, 1]) {
-    for (const [da, dl, r] of [[0, 0, .15], [.24, -.06, .13], [-.16, -.1, .11]]) // two or three slim framing locks per side, varied lengths
-      H([hsph(Math.PI * .2, sx * (1.0 + da), 1.05), hsph(Math.PI * .42, sx * (1.14 + da), 1.1), hsph(Math.PI * (sideLen + dl), sx * (1.2 + da * .8), 1.07), hsph(Math.PI * (sideLen + dl + .06), sx * (1.12 + da * .6), 1.0)], r, .62);
-  }
-  // back of the head
-  const backLock = (a, end, r, out = .95, extra = 0) => { const wob = jit(.12);
-    H([hsph(Math.PI * .28, a, 1.05), hsph(Math.PI * .5, a + wob * .3, 1.17), new THREE.Vector3(Math.sin(a + wob) * out * .9, -.55 - extra * .3, Math.cos(a + wob) * out * .9 - .12),
-       new THREE.Vector3(Math.sin(a + wob * 1.5) * out * .78, -end * .72, Math.cos(a + wob) * out * .78 - .22), new THREE.Vector3(Math.sin(a - wob) * out * .66, -end, Math.cos(a) * out * .66 - .28)], r, .42, { split: true }); };
-  if (style === "long") { for (let k = -5; k <= 5; k++) backLock(Math.PI + k * .3, 1.75 + jit(.3) - Math.abs(k) * .04, .3 + jit(.05));
-    for (let k = -4; k <= 4; k++) H([hsph(Math.PI * .4, Math.PI + k * .34, 1.0), new THREE.Vector3(Math.sin(Math.PI + k * .34) * .9, -.6, Math.cos(Math.PI + k * .34) * .9 - .05), new THREE.Vector3(Math.sin(Math.PI + k * .34) * .75, -1.5, Math.cos(Math.PI + k * .34) * .75 - .15)], .3, .45, { inner: true, ring: false }); }
-  if (["short", "buns", "ponytail", "twin", "braids"].includes(style)) for (let k = -4; k <= 4; k++) { const a = Math.PI + k * .36 + jit(.06);
-    H([hsph(Math.PI * .3, a, 1.05), hsph(Math.PI * .55, a, 1.14), hsph(Math.PI * (.68 + jit(.04)), a + jit(.1), 1.0)], .27 + jit(.04), .45); }
-  if (style === "bob") for (let k = -6; k <= 6; k++) { const a = Math.PI + k * .38 + jit(.05); if (Math.cos(a) > .3) continue;
-    H([hsph(Math.PI * .3, a, 1.05), hsph(Math.PI * .56, a, 1.16), hsph(Math.PI * .73, a + jit(.08), 1.07), hsph(Math.PI * .76, a + jit(.1), .93)], .3, .42); }
-  const tie = (pos) => { const m = new THREE.Mesh(new THREE.TorusGeometry(.11, .045, 10, 20), toon("#F2A2C4")); m.position.copy(pos); withOutline(m, "thin"); hair.add(m); return m; };
-  if (style === "twin") for (const sx of [-1, 1]) { const base = new THREE.Vector3(sx * .98, .45, -.25); tie(base).rotation.set(0, Math.PI / 2, .3 * sx);
-    for (let k = -2; k <= 2; k++) H([base, new THREE.Vector3(sx * (1.5 + jit(.1)), .22 + k * .07, -.28 + k * .08), new THREE.Vector3(sx * (1.68 + jit(.1)), -.55, -.25 + k * .1), new THREE.Vector3(sx * (1.45 + jit(.1)), -1.15, -.12 + k * .06), new THREE.Vector3(sx * (1.25 + jit(.15)), -1.45 - jit(.2), 0)], .24 + jit(.04), .55, { split: true, group: `twin${sx}`, at: base }); }
-  if (style === "ponytail") { const base = new THREE.Vector3(0, .58, -1.04); tie(base).rotation.x = .9;
-    for (let k = -2; k <= 2; k++) H([base, new THREE.Vector3(k * .1, .35, -1.48), new THREE.Vector3(k * .16 + jit(.08), -.4, -1.55), new THREE.Vector3(k * .1 + jit(.1), -1.1, -1.3), new THREE.Vector3(k * .05, -1.4, -1.1)], .26 + jit(.04), .55, { split: true, group: "pony", at: base }); }
-  if (style === "buns") for (const sx of [-1, 1]) { const c = new THREE.Vector3(sx * .62, .9, -.12);
-    for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2; H([c.clone().add(new THREE.Vector3(Math.cos(a) * .05, -.15, Math.sin(a) * .05)), c.clone().add(new THREE.Vector3(Math.cos(a) * .3, .05, Math.sin(a) * .3)), c.clone().add(new THREE.Vector3(Math.cos(a + 1) * .22, .25, Math.sin(a + 1) * .22)), c.clone().add(new THREE.Vector3(Math.cos(a + 1.8) * .05, .3, Math.sin(a + 1.8) * .05))], .16, .55, { stiff: true, ring: false }); }
-    tie(c.clone().add(new THREE.Vector3(0, -.14, 0))).rotation.x = Math.PI / 2; }
-  if (style === "braids") for (const sx of [-1, 1]) { for (let k = 0; k < 7; k++) { const y = -.25 - k * .22, x = sx * (1.0 - k * .025), z = .42 - k * .02;
-      H([new THREE.Vector3(x - sx * .06, y + .12, z), new THREE.Vector3(x + sx * .05, y, z + .04), new THREE.Vector3(x - sx * .02, y - .12, z)], .14 - k * .008, .7, { thin: true, stiff: true, ring: false }); }
-    tie(new THREE.Vector3(sx * .83, -1.83, .28)).rotation.x = Math.PI / 2; H([new THREE.Vector3(sx * .83, -1.85, .28), new THREE.Vector3(sx * .85, -2.05, .3), new THREE.Vector3(sx * .82, -2.18, .32)], .1, .6, { thin: true, ring: false }); }
-  if (style === "curly") { // coils: small tight spirals all over, plus a curly fringe
-    const coil = (c, r, turns = 2.2) => { const pts = []; for (let k = 0; k <= 10; k++) { const a = k / 10 * turns * Math.PI * 2; pts.push(c.clone().add(new THREE.Vector3(Math.cos(a) * r, -k * .025, Math.sin(a) * r))); } H(pts, .11, .8, { thin: true, stiff: true, ring: false }); };
-    for (let k = 0; k < 64; k++) { const th = Math.acos(1 - rnd() * 1.6), a = rnd() * Math.PI * 2; if (Math.cos(a) > .5 && th > Math.PI * .28) continue; coil(hsph(th, a, 1.16 + rnd() * .2), .1 + rnd() * .05); }
-    for (let i = -3; i <= 3; i++) coil(hsph(Math.PI * .28, i * .24, 1.12), .08);
-  }
-  if (state.ahoge) H([new THREE.Vector3(0, 1.0, 0), new THREE.Vector3(.02, 1.35, .05), new THREE.Vector3(.16, 1.5, .3), new THREE.Vector3(.1, 1.36, .44)], .07, .5, { thin: true, ring: false });
+  // hair (hair.js): the catalogue's styles, with the version 1 ones exactly as they were
+  const hairPart = CAT.hairStyles.find((h) => h.id === state.hairStyle) ?? CAT.hairStyles[0];
+  const { hair, locks } = buildHair({ head, style: hairPart, opts: R.hair, hairHex, toon, toonMat, toonRamp, darken, lighten, withOutline, hairOutline, ahoge: state.ahoge });
   // animal and fantasy ears (parts.js): the version 1 ears keep their old shapes
   ctx.head = head;
   const ears = buildEars(ctx);
@@ -954,7 +876,7 @@ function buildChibi() {
   popped.forEach((g, i) => g.scale.copy(was[i]));
   // hair length: the hanging groups stretch from where they hang (the fringe only a little)
   for (const l of locks) l.pivot.scale.y = l.name === "front" ? 1 + (tune.hair - 1) * .35 : tune.hair;
-  CH = { actor, stage, t0: performance.now() / 1000, body, head, hair, locks, ears, tail, wagTail, arms, P, act, R, fang: e === "wolf" || e === "cat" || e === "fox" || ["kitsune", "catfluffy", "dogpointy", "husky", "tiger", "lion"].includes(R.ear?.id ?? ""), last: 0, hop: 0 };
+  CH = { actor, stage, t0: performance.now() / 1000, body, head, headY: C.headY + (bodyH - 1) * .78, bodyS: [1.2 * bodyR, 1.2 * bodyH], hair, locks, ears, tail, wagTail, arms, P, act, R, fang: e === "wolf" || e === "cat" || e === "fox" || ["kitsune", "catfluffy", "dogpointy", "husky", "tiger", "lion"].includes(R.ear?.id ?? ""), last: 0, hop: 0 };
 
   for (const a of arms) a.rest = a.hand.position.clone().normalize();
 }
@@ -1001,7 +923,7 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   CH.land = (CH.land ?? 0) * Math.exp(-dt * 10);
   const ss = still ? 1 : squashStretch(CH.vy, CH.land + (crouch ? .08 * Math.sin(Math.PI * ms / ANT) : 0));
   const squash = mood === "excited" && !still ? (1 - Math.abs(Math.sin(t * 5))) * .04 : 0;
-  CH.body.scale.set(1.2 * (1 + br * .012 + squash), 1.2 * (1 - br * .018 - squash), 1.2 * (1 + br * .012 + squash));
+  CH.body.scale.set(CH.bodyS[0] * (1 + br * .012 + squash), CH.bodyS[1] * (1 - br * .018 - squash), CH.bodyS[0] * (1 + br * .012 + squash));
   const feet = -.6; chibiRoot.scale.set(1 / Math.sqrt(ss), ss, 1 / Math.sqrt(ss));
   chibiRoot.position.y = CH.hop + feet * (1 - ss); chibiRoot.rotation.y = yaw + (still ? 0 : mood === "shy" ? -.25 + Math.sin(t * 1.2) * .08 : 0) + (pSpin >= 0 ? Math.PI * 2 * smooth(pSpin) : 0);
   // whole-body sway: content and gentle when happy or loving, a cheeky lean, a slump when sad, chest out when proud
@@ -1048,7 +970,7 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   if (act === "art") { hx += .1; hy += .12; } // eyes on the canvas
   if (sipping) hx -= .18;
   CH.head.rotation.x += (hx - CH.head.rotation.x) * kSlow; CH.head.rotation.y += (hy - CH.head.rotation.y) * kSlow; CH.head.rotation.z += (hz - CH.head.rotation.z) * kSlow;
-  CH.head.position.y = C.headY - br * .006;
+  CH.head.position.y = CH.headY - br * .006;
   // arms: aim at targets (body space)
   const [Lf, Rt] = CH.arms, T = (x, y, z) => new THREE.Vector3(x, y, z);
   const idle = (a) => T(a.sx * .26, -.26 + (still ? 0 : Math.sin(t * 1.6 + a.sx) * .01), .03);
@@ -1168,7 +1090,8 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     drawFace({ gx: 0, gy: 0, lid: 0, mood: "sleepy", mouth: since > 0.6 && since < 1.1 ? "O" : "O-small", iris: eyeColour(state), fang: CH.fang, skin: state.skin, hairHex: hairColour(state), eyeSize: tn.eyes, eyeShape: tn.eyeShape, E: CH.R.eyes, brows: CH.R.brows, marks: CH.R.face });
   }
   // hair: each lock sways and lags behind head turns
-  for (const l of CH.locks) { const sw = still ? 0 : l.amp, s = spr(l.name, l.name === "front" ? SPRINGS.front : l.name === "back" ? SPRINGS.back : SPRINGS.tail);
+  for (const l of CH.locks) { const sw = still ? 0 : l.amp, s = spr(l.name, l.name === "front" ? SPRINGS.front : l.name === "back" || l.name === "float" ? SPRINGS.back : SPRINGS.tail);
+    if (l.name === "float") { floatHair(l, t, still); l.pivot.rotation.z = s.z; continue; }
     l.pivot.rotation.z = sw * Math.sin(t * 1.7 + l.phase) * .035 + s.z * (l.name === "front" ? .6 : 1);
     l.pivot.rotation.x = sw * Math.sin(t * 1.3 + l.phase * 1.3) * .025 + s.x; }
 }

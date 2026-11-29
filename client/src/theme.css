@@ -1247,3 +1247,5 @@ dialog.sheet h3:focus { outline: none; }
 .sources .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; }
 /* A reply's emote reaction (its gesture), under the bubble */
 .emote { display: inline-block; margin: 2px 0 0 6px; padding: 3px 10px; border-radius: 999px; background: rgba(231,180,238,0.12); color: var(--lilac-soft); font-weight: 800; }
+.bd-size { display: grid; gap: 4px; }
+.bd-ends { color: var(--faint); font-weight: 800; }

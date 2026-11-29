@@ -17,7 +17,9 @@ describe("free colours, patterns, sliders and extras", () => {
     expect(normaliseLook({ ...NEW_CHARACTER, tune: DEFAULT_TUNE }).tune).toBeUndefined();
     expect(tuneOf({})).toEqual(DEFAULT_TUNE);
     // no body-shape sliders at all
-    expect(Object.keys(TUNE).sort()).toEqual(["ears", "eyeShape", "eyes", "hair", "head"]);
+    // overall size only (height, build): never chest, hip or waist shaping
+    expect(Object.keys(TUNE).sort()).toEqual(["ears", "eyeShape", "eyes", "hair", "head", "height", "round"]);
+    for (const k of Object.keys(TUNE)) expect(k).not.toMatch(/chest|bust|hip|waist|curv/);
     expect(TUNE.head.max - TUNE.head.min).toBeLessThan(0.25);
   });
   it("knows the new extras and outfit patterns", () => {
