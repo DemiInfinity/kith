@@ -20,6 +20,10 @@ use std::time::{Duration, Instant};
 /// Not used for this long: the model (a few hundred MB) is put away until it's next wanted.
 const IDLE: Duration = Duration::from_secs(15 * 60);
 
+/// The model and the six voices' style vectors, once loaded.
+#[cfg(target_arch = "aarch64")]
+type Loaded = (engine::Engine, std::collections::HashMap<String, Vec<f32>>);
+
 type Listener = Box<dyn Fn(VoiceStatus) + Send + Sync>;
 
 struct Live {
@@ -34,7 +38,7 @@ pub struct MacVoice {
     folder: PathBuf,
     listeners: Arc<Mutex<Vec<Listener>>>,
     #[cfg(target_arch = "aarch64")]
-    engine: Arc<Mutex<Option<(engine::Engine, std::collections::HashMap<String, Vec<f32>>)>>>,
+    engine: Arc<Mutex<Option<Loaded>>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

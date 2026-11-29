@@ -57,7 +57,8 @@ fn main() -> Result<(), slint::PlatformError> {
     features::shell::start(&ui, &ctx);
     #[cfg(debug_assertions)]
     devdrive::start(&ui);
-    ui.run()?;
+    // Shows the window, then keeps running in the menu bar when it's closed, until Quit.
+    features::mac::run(&ui)?;
     features::updates::install_on_quit(&ctx);
     Ok(())
 }
