@@ -15,6 +15,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
+mod print;
+
 #[derive(Default)]
 struct State {
     view: Option<StudyView>,
@@ -655,13 +657,24 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         }
     });
 
-    // Help log: there's no printing here, so it goes on the clipboard to paste into a document.
+    // Help log: the Mac's print panel (print it, or save it as a PDF), as the web's window.print().
     let c = ctx.clone();
     st.on_print_log(move || {
         let Some(ui) = c.ui.upgrade() else { return };
-        let text: Vec<String> = ui.global::<StudyStore>().get_log().iter().map(|l| format!("{} · {}\nAsked: {}\n{}\n", l.subject, l.when, l.asked, l.help)).collect();
-        c.services.desktop.copy_text(&text.join("\n"));
-        crate::features::shell::toast(&ui, "Copied your help log. Paste it into a document to print it.", false);
+        let st = ui.global::<StudyStore>();
+        let n = st.get_pip_name().to_string();
+        let entries: Vec<print::Entry> = st
+            .get_log()
+            .iter()
+            .map(|l| print::Entry { subject: l.subject.to_string(), when: l.when.to_string(), asked: l.asked.to_string(), help: l.help.to_string() })
+            .collect();
+        let intro = format!("Every time you asked {n} for help with coursework. Show this to your teacher if they ask how you used AI. {n} only explained, asked questions and gave feedback.");
+        if !print::print("Help log", &print::rtf(&intro, "Nothing yet.", &entries)) {
+            // No print panel on this computer: the clipboard, to paste into a document.
+            let text: Vec<String> = entries.iter().map(|l| format!("{} · {}\nAsked: {}\n{}\n", l.subject, l.when, l.asked, l.help)).collect();
+            c.services.desktop.copy_text(&text.join("\n"));
+            crate::features::shell::toast(&ui, "Copied your help log. Paste it into a document to print it.", false);
+        }
     });
 }
 

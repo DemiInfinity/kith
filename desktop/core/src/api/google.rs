@@ -78,6 +78,25 @@ pub fn files(c: &Client) -> Result<Vec<KnownFile>> {
     Ok(c.get::<R>("/api/google/files")?.files)
 }
 
+pub const DOC_MIME: &str = "application/vnd.google-apps.document";
+
+/// The Google Docs among the files Kith knows (it made them, or she picked them on the web):
+/// the ones drive.file lets Kith read without Google's Picker.
+pub fn known_docs(files: &[KnownFile]) -> Vec<&KnownFile> {
+    files.iter().filter(|f| f.mime == DOC_MIME).collect()
+}
+
+/// The text of one of those Docs (POST /api/google/read-picked, as the web's pickGoogleDoc
+/// does after the Picker).
+pub fn read_picked(c: &Client, file_id: &str, name: &str) -> Result<String> {
+    #[derive(Deserialize)]
+    struct R {
+        #[serde(default)]
+        text: String,
+    }
+    Ok(c.post::<R>("/api/google/read-picked", json!({ "fileId": file_id, "name": name }))?.text)
+}
+
 pub fn set_coursework(c: &Client, id: &str, on: bool) -> Result<Value> {
     c.post(&format!("/api/google/files/{}/coursework", super::enc(id)), json!({ "coursework": on }))
 }
@@ -122,6 +141,15 @@ pub fn kind_name(mime: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn known_docs_are_only_google_docs() {
+        let f: Vec<KnownFile> = serde_json::from_str(r#"[{"id":"a","name":"Ch 1","mime":"application/vnd.google-apps.document","source":"picked","coursework":0},
+          {"id":"b","name":"Sums","mime":"application/vnd.google-apps.spreadsheet","source":"created","coursework":0}]"#).unwrap();
+        let d = known_docs(&f);
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].name, "Ch 1");
+    }
 
     #[test]
     fn status_parses() {
