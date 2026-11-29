@@ -1,7 +1,7 @@
 import { Icon, IL } from "../components/Icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pip3D, prefersStill } from "../pip3d/Stage";
-import { api, OC_TRAITS, type Character, type Me, type Mood, type Sheet, type Turn, type WorldEntry } from "../api";
+import { api, OC_TRAITS, type Character, type Me, type Mood, type OcMap, type OcWorld, type Sheet, type Turn, type WorldEntry } from "../api";
 import { ItemViewer, MakeSheet, useDesk } from "./Desk";
 import { action } from "../lib/action";
 import type { PipStage } from "../pip3d/engine";
@@ -14,7 +14,11 @@ import { CreditTag, Interview, YouWrote } from "./oc/Interview";
 import { SheetView } from "./oc/SheetView";
 import { History } from "./oc/History";
 import { Moodboard, StorySeeds } from "./oc/Extras";
-import { RelationshipWeb, Timeline, WorldMap } from "./oc/World";
+import { RelationshipWeb, Timeline } from "./oc/World";
+import { MapEditor, PrintMap } from "./oc/MapEditor";
+import { CharacterWorlds, countsLine, DeleteWorld, WorldForm, WorldsHome } from "./oc/Worlds";
+import { openStory } from "./Stories";
+import { openSceneFor } from "./Scene";
 import type { CreditField } from "../lib/authorship";
 
 const EMPTY: Sheet = { name: "", icon: "⭐", look: "", personality: "", powers: "", backstory: "", likes: "", dislikes: "", palette: [], themeSong: "", relationships: [] };
@@ -49,8 +53,8 @@ export const kindLine = (c: Character) =>
   [c.sheet.species || speciesGuess(normaliseLook(c.sheet.model ?? NEW_CHARACTER)), c.sheet.pronouns].filter(Boolean).join(" · ");
 
 /** One character in the 3D maker: Story, Describe, Look and Mood, then Save character. */
-function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake, go }: {
-  me: Me; initial: Character | null; all: Character[]; onSaved: (c: Character) => void; onDeleted: () => void; onMake: (id: number) => void; go: (to: string) => void;
+function CharacterMaker({ me, initial, all, worlds, newIn, onSaved, onDeleted, onMake, go }: {
+  me: Me; initial: Character | null; all: Character[]; worlds: OcWorld[]; newIn: number | null; onSaved: (c: Character) => void; onDeleted: () => void; onMake: (id: number) => void; go: (to: string) => void;
 }) {
   const companion = me.profile.name;
   const [sheet, setSheet] = useState<Sheet>(() => ({ ...EMPTY, ...(initial?.sheet ?? {}) }));
@@ -93,7 +97,7 @@ function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake, go }: {
       const body = { ...sheet, model, ...(thumb ? { thumb } : {}) };
       const c = initial
         ? await api<Character>(`/api/oc/characters/${initial.id}`, { method: "PUT", body })
-        : await api<Character>("/api/oc/characters", { body });
+        : await api<Character>("/api/oc/characters", { body: { ...body, ...(newIn ? { worldId: newIn } : {}) } });
       setDirty(false);
       onSaved(c);
       setSay(`Saved ${c.sheet.name}!`);
@@ -138,7 +142,10 @@ function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake, go }: {
     </label>
   );
   const traits = sheet.traits ?? [];
-  const others = all.filter((c) => c.id !== initial?.id);
+  // Relationships with the others in their worlds come first (anyone can still be picked).
+  const myWorlds = initial?.worldIds ?? (newIn ? [newIn] : []);
+  const others = all.filter((c) => c.id !== initial?.id)
+    .sort((a, b) => Number((b.worldIds ?? []).some((w) => myWorlds.includes(w))) - Number((a.worldIds ?? []).some((w) => myWorlds.includes(w))));
 
   return (
     <div className="maker">
@@ -218,6 +225,7 @@ function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake, go }: {
                 <input className="input" aria-label="Icon" value={sheet.icon} onChange={(e) => set({ icon: e.target.value.slice(0, 4) })} style={{ width: 64, textAlign: "center", fontSize: "1.5rem" }} />
                 <span className="small">Their icon, for lists and the desk</span>
               </div>
+              {initial && <CharacterWorlds character={initial} worlds={worlds} onChanged={onSaved} />}
               {initial && (
                 <div className="row" style={{ flexWrap: "wrap" }}>
                   <button className="btn ghost small" onClick={() => onMake(initial.id)}>Make something with {initial.sheet.name}</button>
@@ -228,7 +236,8 @@ function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake, go }: {
           )}
           {tab === "interview" && <Interview sheet={sheet} setSheet={replaceSheet} companion={companion} onDone={() => setTab("sheet")} />}
           {tab === "sheet" && (
-            <SheetView me={me} sheet={sheet} character={initial} all={all}>
+            <SheetView me={me} sheet={sheet} character={initial} all={all}
+              printExtra={initial?.homeWorldId ? { label: `their world’s map (${worlds.find((w) => w.id === initial.homeWorldId)?.name ?? "home"})`, node: <PrintMap worldId={initial.homeWorldId} /> } : undefined}>
               {initial && <StorySeeds character={initial} sheet={sheet} companion={companion} keep={(hooks) => set({ hooks })} go={go} />}
               {initial && <Moodboard character={initial} dirty={dirty} />}
               {initial && <History character={initial} dirty={dirty} onRestored={restored} />}
@@ -251,22 +260,146 @@ function CharacterMaker({ me, initial, all, onSaved, onDeleted, onMake, go }: {
 }
 
 /**
- * OC workshop: her characters as cards; picking one (or building a new one with the companion)
- * opens the 3D maker with their whole story. Below: their world (who knows who, a map and a timeline).
+ * Her characters as cards: still pictures, with the one under the pointer (or pressed, or focused)
+ * coming alive. One shared 3D view moves between cards; the engine loads on the first hover.
+ * Reduced motion: always still.
+ */
+function CharGrid({ chars, thumbs, onPick, onNew, newHint }: { chars: Character[]; thumbs: Record<number, string>; onPick: (id: number) => void; onNew: () => void; newHint: string }) {
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const [live, setLive] = useState<{ look: Look; x: number; y: number } | null>(null);
+  const reduced = useMemo(prefersStill, []);
+  const wake = (c: Character, card: HTMLElement) => {
+    if (reduced || !gridRef.current) return;
+    const thumb = card.querySelector(".oc-thumb");
+    if (!thumb) return;
+    const g = gridRef.current.getBoundingClientRect(), t = thumb.getBoundingClientRect();
+    setLive({ look: normaliseLook(c.sheet.model ?? { ...NEW_CHARACTER, name: c.sheet.name.slice(0, 20) }), x: t.left - g.left, y: t.top - g.top });
+    setHover(c.id);
+  };
+  const sleep = (id: number) => setHover((h) => (h === id ? null : h));
+  return (
+    <div className="oc-grid" role="list" ref={gridRef}>
+      {chars.map((c) => (
+        <button key={c.id} role="listitem" className="oc-card" onClick={() => onPick(c.id)} aria-label={`Open ${c.sheet.name}`}
+          onPointerEnter={(e) => wake(c, e.currentTarget)} onPointerDown={(e) => wake(c, e.currentTarget)} onFocus={(e) => wake(c, e.currentTarget)}
+          onPointerLeave={() => sleep(c.id)} onBlur={() => sleep(c.id)}>
+          <CharacterThumb c={c} size={88} thumb={thumbs[c.id]} />
+          <b>{c.sheet.name}</b>
+          <span>{kindLine(c)}</span>
+        </button>
+      ))}
+      {live && (
+        <div className="oc-live" aria-hidden style={{ left: live.x, top: live.y, visibility: hover !== null ? "visible" : "hidden" }}>
+          <Pip3D look={live.look} still={false} active={hover !== null} framing="portrait" label="" fallback={null} />
+        </div>
+      )}
+      <button role="listitem" className="oc-card new" onClick={onNew}>
+        <span className="oc-thumb ph" style={{ width: 88, height: 88 }} aria-hidden><Icon name="plus" size={30} /></span>
+        <b>New character</b>
+        <span>{newHint}</span>
+      </button>
+    </div>
+  );
+}
+
+type WorldTab = "web" | "maps" | "timeline" | "gallery";
+interface WorldData { world: OcWorld; characters: Character[]; entries: WorldEntry[]; maps: OcMap[] }
+
+/** One world: its characters, who knows who, its maps, its timeline and groups, and what's been made with them. */
+function WorldView({ id, me, all, thumbs, worlds, onPick, onNew, onBack, onChanged, go, openItem }: {
+  id: number; me: Me; all: Character[]; thumbs: Record<number, string>; worlds: OcWorld[]; onPick: (id: number) => void; onNew: () => void; onBack: () => void;
+  onChanged: () => void; go: (to: string) => void; openItem: (id: string) => void;
+}) {
+  const [data, setData] = useState<WorldData | null>(null);
+  const [tab, setTab] = useState<WorldTab>("web");
+  const [form, setForm] = useState<"edit" | "delete" | null>(null);
+  const [adding, setAdding] = useState(false);
+  const { desk } = useDesk(15000);
+  const load = useCallback(() => api<WorldData>(`/api/oc/worlds/${id}`).then(setData).catch(() => onBack()), [id, onBack]);
+  useEffect(() => { void load(); }, [load, all]);
+  const changed = () => { void load(); onChanged(); };
+  if (!data) return <span className="small">…</span>;
+  const { world: w, characters, entries, maps } = data;
+  const name = me.profile.name;
+  const memberIds = new Set(characters.map((c) => c.id));
+  const gallery = (desk?.items ?? []).filter((i) => i.characterIds.some((c) => memberIds.has(c)));
+  const outside = all.filter((c) => !memberIds.has(c.id));
+  const archive = action(async () => { await api(`/api/oc/worlds/${w.id}`, { method: "PUT", body: { archived: !w.archived } }); changed(); }, "change that");
+  const story = action(async () => {
+    const s = await api<{ id: number }>(`/api/oc/worlds/${w.id}/story`, { body: {} });
+    openStory(s.id, go);
+  }, "start that story");
+  const bring = action(async (cid: number) => { await api(`/api/oc/characters/${cid}/worlds`, { body: { action: "add", worldId: w.id } }); setAdding(false); changed(); refreshCharacters(); }, "add them");
+  return (
+    <div className="stack ocw-view" style={{ ["--ocw" as string]: w.colour }}>
+      <div className="row" style={{ flexWrap: "wrap" }}>
+        <button className="btn ghost small" onClick={onBack}><Icon name="back" size={16} /> All worlds</button>
+      </div>
+      <header className="ocw-banner">
+        <img src={`/api/oc/worlds/${w.id}/cover.svg?v=${w.updated}`} alt="" width={400} height={240} />
+        <div className="ocw-banner-text">
+          <span className="mk-lbl">WORLD{w.archived ? " · ARCHIVED" : ""}</span>
+          <h3><span aria-hidden>{w.icon}</span> {w.name}</h3>
+          {w.premise && <span className="ocw-premise">{w.premise}</span>}
+          <span className="ocw-counts">{countsLine(w)} · edited {ago(w.updated)}</span>
+        </div>
+      </header>
+      <div className="row ocw-actions">
+        <button className="btn ghost small" onClick={() => setForm(form === "edit" ? null : "edit")}><IL i="pencil">Rename or change</IL></button>
+        <button className="btn ghost small" onClick={story}><IL i="stories">Write a story here</IL></button>
+        <button className="btn ghost small" onClick={() => openSceneFor(w.id, go)}><IL i="art">Make a scene</IL></button>
+        <button className="btn ghost small" onClick={archive}><IL i="archive">{w.archived ? "Bring back" : "Archive"}</IL></button>
+        <button className="btn ghost small" onClick={() => setForm(form === "delete" ? null : "delete")}><IL i="trash">Delete</IL></button>
+      </div>
+      {form === "edit" && <WorldForm world={w} onClose={() => setForm(null)} onSaved={() => { setForm(null); changed(); }} />}
+      {form === "delete" && <DeleteWorld world={w} characters={characters} onClose={() => setForm(null)} onDone={() => { onChanged(); refreshCharacters(); onBack(); }} />}
+
+      <span className="mk-lbl">CHARACTERS IN {w.name.toUpperCase()}</span>
+      <CharGrid chars={characters} thumbs={thumbs} onPick={onPick} onNew={onNew} newHint={`${name} helps you make them`} />
+      {outside.length > 0 && (adding
+        ? <div className="chips" role="group" aria-label={`Bring a character into ${w.name}`}>{outside.map((c) => <button key={c.id} className="chip" onClick={() => bring(c.id)}>{c.sheet.icon} {c.sheet.name}</button>)}<button className="chip" onClick={() => setAdding(false)}>Done</button></div>
+        : <button className="btn ghost small" style={{ alignSelf: "flex-start" }} onClick={() => setAdding(true)}><IL i="people">Bring in someone from another world</IL></button>)}
+
+      <section className="oc-world" aria-label={`${w.name}: who knows who, maps and timeline`}>
+        <div className="chips" role="tablist" aria-label={w.name}>
+          {([["web", "Who knows who"], ["maps", `Maps (${maps.length})`], ["timeline", "Timeline & groups"], ["gallery", `Gallery (${gallery.length})`]] as const).map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? "on" : ""}`} onClick={() => setTab(k)}>{l}</button>
+          ))}
+        </div>
+        {tab === "web" && <RelationshipWeb chars={characters} thumbs={thumbs} onOpen={onPick} />}
+        {tab === "maps" && <MapEditor worldId={w.id} maps={maps} places={entries.filter((e) => e.kind === "place")} events={entries.filter((e) => e.kind === "event")} characters={characters} onChanged={changed} openCharacter={onPick} />}
+        {tab === "timeline" && <Timeline world={entries} worldId={w.id} characters={characters} onChanged={changed} />}
+        {tab === "gallery" && (
+          gallery.length ? <div className="grid2">{gallery.map((it) => <button key={it.id} className="made" onClick={() => openItem(it.id)}><span className="ic">{it.icon}</span><b>{it.title}</b><span>{it.summary}</span></button>)}</div>
+            : <span className="small">Sketches, moodboards, comics and stories with {w.name}’s characters show up here (and on {name}’s desk). Story seeds and moodboards are on each character’s Sheet.</span>
+        )}
+      </section>
+      <span className="small">Worlds keep the workshop tidy. Stories (in Create) are where you write with a friend; “Write a story here” starts one with this world’s cast. {worlds.length > 1 ? "" : "Make another world from the home of the workshop."}</span>
+    </div>
+  );
+}
+
+/**
+ * OC workshop: her worlds as cards (each its own story or universe), and Unsorted. Opening one
+ * shows its characters, relationship web, maps, timeline and groups; picking a character opens
+ * the 3D maker with their whole story.
  */
 export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: Mood) => void; openHelp: () => void; go: (to: string) => void }) {
   const [chars, setChars] = useState<Character[] | null>(null);
+  const [worlds, setWorlds] = useState<OcWorld[]>([]);
   const [picked, setPicked] = useState<number | "new" | null>(() => takePending());
+  const [where, setWhere] = useState<number | "unsorted" | null>(() => Number(new URLSearchParams(location.search).get("w")) || null);
+  const [newIn, setNewIn] = useState<number | null>(null);
   const [making, setMaking] = useState<number[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [thumbs, setThumbs] = useState<Record<number, string>>({});
+  const [form, setForm] = useState(false);
   const { desk, reload } = useDesk(10000);
-  const [world, setWorld] = useState<WorldEntry[]>([]);
-  const [worldTab, setWorldTab] = useState<"web" | "map" | "timeline">("web");
-  const load = useCallback(() => api<{ characters: Character[]; world: WorldEntry[] }>("/api/oc").then((r) => { setChars(r.characters); setWorld(r.world ?? []); }).catch(() => { setChars((c) => c ?? []); }), []);
+  const load = useCallback(() => api<{ characters: Character[]; worlds: OcWorld[] }>("/api/oc").then((r) => { setChars(r.characters); setWorlds(r.worlds ?? []); }).catch(() => { setChars((c) => c ?? []); }), []);
   useEffect(() => { void load(); }, [load]);
   const name = me.profile.name;
-  const gallery = (desk?.items ?? []).filter((i) => i.characterIds.length > 0);
+  const home = useCallback(() => setWhere(null), []);
 
   // Characters made in chat have no picture yet: draw each one once, here.
   useEffect(() => {
@@ -281,40 +414,26 @@ export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: 
     return () => { gone = true; };
   }, [chars]);
 
-  // The grid's cards are still pictures; the one under the pointer (or pressed, or focused) comes
-  // alive. One shared 3D view moves between cards; the engine loads on the first hover. Reduced
-  // motion: always still.
-  const gridRef = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<number | null>(null);
-  const [live, setLive] = useState<{ look: Look; x: number; y: number } | null>(null);
-  const reduced = useMemo(prefersStill, []);
-  const wake = (c: Character, card: HTMLElement) => {
-    if (reduced || !gridRef.current) return;
-    const thumb = card.querySelector(".oc-thumb");
-    if (!thumb) return;
-    const g = gridRef.current.getBoundingClientRect(), t = thumb.getBoundingClientRect();
-    setLive({ look: normaliseLook(c.sheet.model ?? { ...NEW_CHARACTER, name: c.sheet.name.slice(0, 20) }), x: t.left - g.left, y: t.top - g.top });
-    setHover(c.id);
-  };
-  const sleep = (id: number) => setHover((h) => (h === id ? null : h));
-
   const current = useMemo(() => (typeof picked === "number" ? chars?.find((c) => c.id === picked) ?? null : null), [chars, picked]);
   const inMaker = picked === "new" || !!current;
+  const worldName = typeof where === "number" ? worlds.find((w) => w.id === where)?.name : where === "unsorted" ? "Unsorted" : null;
   const head = (
     <div className="mk-head">
       <h2 className="screen-title">OC workshop</h2>
-      <span className="hand">your characters in 3D, with their whole story. {name} isn’t one of them.</span>
+      <span className="hand">your characters in 3D, in worlds of their own. {name} isn’t one of them.</span>
     </div>
   );
+  const unsorted = (chars ?? []).filter((c) => !(c.worldIds ?? []).length);
+  const newCharacter = (worldId: number | null) => { setNewIn(worldId); setPicked("new"); };
 
   if (inMaker) {
     return (
       <div className="screen oc-screen">
         {head}
         <div className="row" style={{ flexWrap: "wrap" }}>
-          <button className="btn ghost small" onClick={() => setPicked(null)}><Icon name="back" size={16} /> My characters</button>
+          <button className="btn ghost small" onClick={() => setPicked(null)}><Icon name="back" size={16} /> {worldName ?? "My worlds"}</button>
         </div>
-        <CharacterMaker key={picked === "new" ? "new" : current!.id} me={me} initial={picked === "new" ? null : current} all={chars ?? []}
+        <CharacterMaker key={picked === "new" ? "new" : current!.id} me={me} initial={picked === "new" ? null : current} all={chars ?? []} worlds={worlds} newIn={newIn}
           onSaved={(c) => { void load(); setPicked(c.id); refreshCharacters(); }}
           onDeleted={() => { setPicked(null); void load(); refreshCharacters(); }}
           onMake={(id) => setMaking([id])} go={go} />
@@ -323,50 +442,32 @@ export function OC({ me, go }: { me: Me; onTurn: (t: Turn) => void; onMood: (m: 
     );
   }
 
+  const gallery = (desk?.items ?? []).filter((i) => i.characterIds.length > 0);
   return (
     <div className="screen oc-screen">
       {head}
-      <span className="mk-lbl">MY CHARACTERS</span>
-      <div className="oc-grid" role="list" ref={gridRef}>
-        {(chars ?? []).map((c) => (
-          <button key={c.id} role="listitem" className="oc-card" onClick={() => setPicked(c.id)} aria-label={`Open ${c.sheet.name}`}
-            onPointerEnter={(e) => wake(c, e.currentTarget)} onPointerDown={(e) => wake(c, e.currentTarget)} onFocus={(e) => wake(c, e.currentTarget)}
-            onPointerLeave={() => sleep(c.id)} onBlur={() => sleep(c.id)}>
-            <CharacterThumb c={c} size={88} thumb={thumbs[c.id]} />
-            <b>{c.sheet.name}</b>
-            <span>{kindLine(c)}</span>
-          </button>
-        ))}
-        {/* One live 3D view for the whole grid, laid over the card being hovered, pressed or focused. */}
-        {live && (
-          <div className="oc-live" aria-hidden style={{ left: live.x, top: live.y, visibility: hover !== null ? "visible" : "hidden" }}>
-            <Pip3D look={live.look} still={false} active={hover !== null} framing="portrait" label="" fallback={null} />
-          </div>
-        )}
-        <button role="listitem" className="oc-card new" onClick={() => setPicked("new")}>
-          <span className="oc-thumb ph" style={{ width: 88, height: 88 }} aria-hidden><Icon name="plus" size={30} /></span>
-          <b>New character</b>
-          <span>{name} helps you make them</span>
-        </button>
-      </div>
-      {chars !== null && chars.length === 0 && <span className="small">No characters yet. Tap New character: describe them, pick their look and write their story, with {name} helping.</span>}
-      <section className="oc-world" aria-label="Their world">
-        <span className="mk-lbl">THEIR WORLD</span>
-        <div className="chips" role="tablist" aria-label="Their world">
-          {([["web", "Who knows who"], ["map", "World map"], ["timeline", "Timeline"]] as const).map(([k, l]) => (
-            <button key={k} role="tab" aria-selected={worldTab === k} className={`chip ${worldTab === k ? "on" : ""}`} onClick={() => setWorldTab(k)}>{l}</button>
-          ))}
+      {typeof where === "number" ? (
+        <WorldView id={where} me={me} all={chars ?? []} thumbs={thumbs} worlds={worlds} onPick={setPicked} onNew={() => newCharacter(where)} onBack={home} onChanged={load} go={go} openItem={setOpen} />
+      ) : where === "unsorted" ? (
+        <div className="stack">
+          <div className="row"><button className="btn ghost small" onClick={home}><Icon name="back" size={16} /> All worlds</button></div>
+          <span className="mk-lbl">UNSORTED: IN NO WORLD YET</span>
+          <CharGrid chars={unsorted} thumbs={thumbs} onPick={setPicked} onNew={() => newCharacter(null)} newHint="in no world yet" />
+          <span className="small">Put a character in a world from their Story tab (Worlds), or make a world first.</span>
         </div>
-        {worldTab === "web" && <RelationshipWeb chars={chars ?? []} thumbs={thumbs} onOpen={setPicked} />}
-        {worldTab === "map" && <WorldMap world={world} onChanged={load} />}
-        {worldTab === "timeline" && <Timeline world={world} onChanged={load} />}
-      </section>
-      <b>Gallery</b>
-      {gallery.length === 0 && <span className="small">Sketches, palettes, comics and stories starring your OCs will show up here (and on {name}’s desk).</span>}
-      <div className="grid2">
-        {gallery.map((it) => <button key={it.id} className="made" onClick={() => setOpen(it.id)}><span className="ic">{it.icon}</span><b>{it.title}</b><span>{it.summary}</span></button>)}
-      </div>
-      <span className="small">Friendships, rivalries and adventures: yes. Romance: not here. Pictures you take download to this device; uploading your own drawings isn’t switched on yet, as it needs an extra safety check first.</span>
+      ) : (
+        <>
+          <WorldsHome worlds={worlds} unsorted={unsorted.length} onOpen={setWhere} onUnsorted={() => setWhere("unsorted")} onNew={() => setForm(true)} />
+          {form && <WorldForm world={null} onClose={() => setForm(false)} onSaved={(w) => { setForm(false); void load(); setWhere(w.id); }} />}
+          {chars !== null && chars.length === 0 && worlds.length === 0 && <span className="small">Start with a world (a story or universe for your characters), then make characters in it with {name} helping.</span>}
+          <b>Gallery</b>
+          {gallery.length === 0 && <span className="small">Sketches, palettes, comics and stories starring your OCs will show up here (and on {name}’s desk).</span>}
+          <div className="grid2">
+            {gallery.map((it) => <button key={it.id} className="made" onClick={() => setOpen(it.id)}><span className="ic">{it.icon}</span><b>{it.title}</b><span>{it.summary}</span></button>)}
+          </div>
+        </>
+      )}
+      <span className="small">Friendships, rivalries and adventures: yes. Romance: not here. Places stay made up. Pictures you take download to this device; uploading your own drawings isn’t switched on yet, as it needs an extra safety check first.</span>
       {open && <ItemViewer id={open} canEdit onClose={() => setOpen(null)} onChanged={reload} />}
     </div>
   );

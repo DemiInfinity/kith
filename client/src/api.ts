@@ -33,9 +33,10 @@ export function api<T>(path: string, opts: Omit<RequestOpts, "raw"> & { raw?: Bo
 
 export type {
   Look, Mood, Mode, ModeCtx, Profile, Helpline, Me, Energy, Job, AppState, Message, ReportInfo, Turn, PipChange,
-  GooglePending, Memory, DeskItem, DeskView, CloudLink, OcTrait, WorldEntry, Transparency,
+  GooglePending, Memory, DeskItem, DeskView, CloudLink, OcTrait, WorldEntry, Transparency, OcWorld, OcMap, MapDoc, MapStyle, MapRegion, MapPath, MapLabel,
+  MapPoint, PinIcon, TerrainLetter,
 } from "@kith/core";
-export { OC_TRAITS } from "@kith/core";
+export { OC_TRAITS, MAP_STYLES, PIN_ICONS, TERRAIN_KINDS, MAP_LIMITS } from "@kith/core";
 
 export interface Sheet {
   name: string; icon: string; look: string; personality: string; powers: string; backstory: string; likes: string; dislikes: string;
@@ -52,4 +53,5 @@ export interface Sheet {
 }
 /** What "Describe" gives back. */
 export interface Described { look: Look3D; understood: string[]; notYet: string[]; refused: boolean; source: "claude" | "words" }
-export interface Character { id: number; ts: number; updated: number; sheet: Sheet }
+/** `worldIds`: the OC worlds they're in (none: Unsorted); `homeWorldId`: the one they're from. */
+export interface Character { id: number; ts: number; updated: number; sheet: Sheet; worldIds?: number[]; homeWorldId?: number | null }

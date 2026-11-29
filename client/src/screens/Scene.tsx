@@ -5,7 +5,7 @@
 // procedural 3D, never photo-real.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Character, type Me } from "../api";
+import { api, type Character, type Me, type OcWorld } from "../api";
 import { loadEngine, prefersStill } from "../pip3d/Stage";
 import type { Actor, StageWithActors, ViewAngle } from "../pip3d/engine";
 import { DEFAULT_LOOK, MOOD_NAMES, normaliseLook, type Look } from "../pip3d/look";
@@ -18,6 +18,13 @@ import {
 import { refreshCharacters } from "../lib/characters";
 
 const W = 1200, H = 800;
+
+// "Make a scene" from a world in the OC workshop: the character picker starts on that world.
+let pendingWorld: number | null = null;
+export function openSceneFor(worldId: number, go: (to: string) => void) {
+  pendingWorld = worldId;
+  go("/scene");
+}
 const GESTURE_NAMES: Record<SceneGesture, string> = { none: "None", wave: "Wave", nod: "Nod", clap: "Clap", shrug: "Shrug", think: "Think" };
 
 interface Cast { key: string; name: string; look: Look; characterId: number | null; mood: SceneMood; gesture: SceneGesture; facing: Facing; say: string; thought: boolean }
@@ -31,6 +38,9 @@ export function Scene({ me }: { me: Me }) {
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [chars, setChars] = useState<Character[]>([]);
+  const [worlds, setWorlds] = useState<OcWorld[]>([]);
+  // Which world's characters to pick from: all, one world, or the unsorted ones (0).
+  const [worldFilter, setWorldFilter] = useState<number | null>(() => { const w = pendingWorld; pendingWorld = null; return w; });
   const [cast, setCast] = useState<Cast[]>([]);
   const [angle, setAngle] = useState<ViewAngle>("front");
   const [backdrop, setBackdrop] = useState<Backdrop>("park");
@@ -45,7 +55,7 @@ export function Scene({ me }: { me: Me }) {
       const look = { ...(r.look ? normaliseLook(r.look) : DEFAULT_LOOK), name: companion.slice(0, 20) };
       setCast((c) => c.length ? c : [{ key: "pip", name: companion, look, characterId: null, mood: "happy", gesture: "wave", facing: "front", say: "", thought: false }]);
     });
-    void api<{ characters: Character[] }>("/api/oc").then((r) => setChars(r.characters)).catch(() => undefined);
+    void api<{ characters: Character[]; worlds?: OcWorld[] }>("/api/oc").then((r) => { setChars(r.characters); setWorlds((r.worlds ?? []).filter((w) => !w.archived)); }).catch(() => undefined);
   }, [companion]);
 
   // The stage (three.js loads on demand, so it's never in the main bundle).
@@ -134,7 +144,8 @@ export function Scene({ me }: { me: Me }) {
     } finally { setBusy(""); }
   };
 
-  const free = chars.filter((ch) => !cast.some((c) => c.characterId === ch.id));
+  const inWorld = (ch: Character) => worldFilter === null || (worldFilter === 0 ? !(ch.worldIds ?? []).length : (ch.worldIds ?? []).includes(worldFilter));
+  const free = chars.filter((ch) => !cast.some((c) => c.characterId === ch.id) && inWorld(ch));
   return (
     <div className="screen">
       <div className="mk-head"><h2 className="screen-title">Make a scene</h2><span className="hand">{companion} and your characters in one comic panel</span></div>
@@ -194,9 +205,16 @@ export function Scene({ me }: { me: Me }) {
           {cast.length < MAX_ACTORS && (
             <div className="mk-row" role="group" aria-label="Add a character">
               <span className="mk-lbl">ADD A CHARACTER ({MAX_ACTORS - cast.length} MORE)</span>
+              {worlds.length > 0 && (
+                <div className="chips" role="radiogroup" aria-label="From which world">
+                  {[{ id: null as number | null, label: "All worlds" }, ...worlds.map((w) => ({ id: w.id as number | null, label: `${w.icon} ${w.name}` })), { id: 0, label: "Unsorted" }].map((o) => (
+                    <button key={String(o.id)} role="radio" aria-checked={worldFilter === o.id} className={`chip ${worldFilter === o.id ? "on" : ""}`} onClick={() => setWorldFilter(o.id)}>{o.label}</button>
+                  ))}
+                </div>
+              )}
               {free.length
                 ? <div className="chips">{free.map((ch) => <button key={ch.id} className="chip" disabled={busy === "look"} onClick={() => void addChar(ch)}>{ch.sheet.icon} {ch.sheet.name}</button>)}</div>
-                : <span className="small">{chars.length ? "Everyone’s in the scene." : "Make characters in the OC workshop to add them here."}</span>}
+                : <span className="small">{!chars.length ? "Make characters in the OC workshop to add them here." : chars.some(inWorld) ? "Everyone from here is in the scene." : "No characters in that world yet."}</span>}
             </div>
           )}
         </section>

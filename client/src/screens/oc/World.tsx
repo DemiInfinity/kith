@@ -1,8 +1,9 @@
-// Her characters' world: who knows whom (a relationship web, drawn from the links on each sheet),
-// a map with a pin for every place, and a timeline of events in order of when they happen. She
-// adds, changes and removes places and events here; the companion can add them from chat too.
+// One world's characters: who knows whom (a relationship web, drawn from the links on each sheet)
+// and a timeline of events in order of when they happen, with its groups. She adds, changes and
+// removes places and events here; the companion can add them from chat too. The maps are in
+// MapEditor.tsx.
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { api, type Character, type WorldEntry } from "../../api";
 import { Icon, IL } from "../../components/Icons";
 import { action } from "../../lib/action";
@@ -64,18 +65,29 @@ export function RelationshipWeb({ chars, thumbs, onOpen }: { chars: Character[];
   );
 }
 
-type Draft = { id?: number; kind: WorldEntry["kind"]; name: string; note: string; when: string; x?: number; y?: number };
+export type Draft = {
+  id?: number; kind: WorldEntry["kind"]; name: string; note: string; when: string; x?: number; y?: number;
+  mapId?: number; placeId?: number; characterIds?: number[]; pin?: WorldEntry["pin"];
+};
 
-/** Adding or changing one place, event or group. */
-function EntryEditor({ draft, onClose, onSaved }: { draft: Draft; onClose: () => void; onSaved: () => void }) {
+/** Adding or changing one place, event or group in a world: its words, where it happens and who's in it. */
+export function EntryEditor({ draft, worldId, places = [], characters = [], onClose, onSaved }: {
+  draft: Draft; worldId: number; places?: WorldEntry[]; characters?: Character[]; onClose: () => void; onSaved: () => void;
+}) {
   const [d, setD] = useState(draft);
   const [err, setErr] = useState("");
+  const who = d.characterIds ?? [];
   const save = async () => {
     setErr("");
     try {
-      const body = { kind: d.kind, name: d.name.trim(), note: d.note, when: d.when, ...(d.kind === "place" && d.x !== undefined ? { x: d.x, y: d.y } : {}) };
+      const body = {
+        kind: d.kind, name: d.name.trim(), note: d.note, when: d.when, characterIds: who,
+        ...(d.kind === "place" && d.x !== undefined ? { x: d.x, y: d.y } : {}),
+        ...(d.kind === "place" && !d.id && d.mapId ? { mapId: d.mapId } : {}),
+        ...(d.kind === "event" ? { placeId: d.placeId ?? null } : {}),
+      };
       if (d.id) await api(`/api/oc/world/${d.id}`, { method: "PUT", body });
-      else await api("/api/oc/world", { body });
+      else await api("/api/oc/world", { body: { ...body, worldId, placeId: d.placeId } });
       onSaved();
     } catch (e) { setErr((e as Error).message); }
   };
@@ -87,7 +99,27 @@ function EntryEditor({ draft, onClose, onSaved }: { draft: Draft; onClose: () =>
         <label className="field">WHEN<input className="input" value={d.when} maxLength={40} placeholder="Year 1, Day 3, the night of the storm" onChange={(e) => setD({ ...d, when: e.target.value })} /></label>
       )}
       <label className="field">NAME<input className="input" value={d.name} maxLength={60} placeholder={d.kind === "place" ? "Lantern Bay" : d.kind === "event" ? "The Great Kite Race" : "The Night Owls"} onChange={(e) => setD({ ...d, name: e.target.value })} /></label>
-      <label className="field">NOTE<textarea className="textarea" rows={2} value={d.note} maxLength={400} placeholder="What happens there, or why it matters" onChange={(e) => setD({ ...d, note: e.target.value })} /></label>
+      <label className="field">{d.kind === "place" ? "DESCRIPTION" : "NOTE"}<textarea className="textarea" rows={2} value={d.note} maxLength={400} placeholder="What happens there, or why it matters" onChange={(e) => setD({ ...d, note: e.target.value })} /></label>
+      {d.kind === "event" && places.length > 0 && (
+        <label className="field">WHERE
+          <select className="select" value={d.placeId ?? ""} onChange={(e) => setD({ ...d, placeId: e.target.value ? Number(e.target.value) : undefined })}>
+            <option value="">Nowhere in particular</option>
+            {places.filter((p) => p.kind === "place").map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+      )}
+      {characters.length > 0 && (
+        <div className="stack">
+          <span className="mk-lbl">WHO’S PART OF IT</span>
+          <div className="chips">
+            {characters.map((c) => {
+              const on = who.includes(c.id);
+              return <button key={c.id} className={`chip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => setD({ ...d, characterIds: on ? who.filter((x) => x !== c.id) : [...who, c.id].slice(0, 12) })}>{c.sheet.icon} {c.sheet.name}</button>;
+            })}
+          </div>
+        </div>
+      )}
+      <span className="small">Places stay made up: no real addresses or schools.</span>
       {err && <span className="small mk-err" role="alert">{err}</span>}
       <div className="row" style={{ flexWrap: "wrap" }}>
         <button className="btn primary small" disabled={!d.name.trim()} onClick={save}>Save</button>
@@ -97,53 +129,12 @@ function EntryEditor({ draft, onClose, onSaved }: { draft: Draft; onClose: () =>
   );
 }
 
-/** The world map: tap the map to add a place there; tap a pin to change it. */
-export function WorldMap({ world, onChanged }: { world: WorldEntry[]; onChanged: () => void }) {
-  const [edit, setEdit] = useState<Draft | null>(null);
-  const svg = useRef<SVGSVGElement>(null);
-  const places = world.filter((w) => w.kind === "place");
-  const tapMap = (e: React.MouseEvent<SVGSVGElement>) => {
-    const b = svg.current?.getBoundingClientRect();
-    if (!b) return;
-    const x = Math.round(((e.clientX - b.left) / b.width) * 1000) / 10, y = Math.round(((e.clientY - b.top) / b.height) * 1000) / 10;
-    setEdit({ kind: "place", name: "", note: "", when: "", x: Math.min(100, Math.max(0, x)), y: Math.min(100, Math.max(0, y)) });
-  };
-  return (
-    <div className="stack">
-      <div className="oc-map">
-        <svg ref={svg} viewBox="0 0 100 70" preserveAspectRatio="none" role="img" aria-label={`World map: ${places.map((p) => p.name).join(", ") || "no places yet"}`} onClick={tapMap}>
-          <rect x="0" y="0" width="100" height="70" className="sea" />
-          <path className="land" d="M8 20 C14 6 34 4 44 12 C54 3 74 6 82 16 C95 22 96 40 86 50 C80 63 60 66 48 60 C36 67 16 64 10 52 C2 44 3 30 8 20 Z" />
-          <path className="land2" d="M30 30 C36 24 48 26 50 33 C53 40 44 46 36 44 C29 42 26 36 30 30 Z" />
-          {places.map((p) => {
-            const x = p.x ?? 50, y = ((p.y ?? 50) / 100) * 70;
-            return (
-              <g key={p.id} className="oc-pin" onClick={(e) => { e.stopPropagation(); setEdit({ ...p }); }}>
-                <path d={`M${x} ${y} l-2.2 -4.4 a2.6 2.6 0 1 1 4.4 0 Z`} />
-                <circle cx={x} cy={y - 5.6} r="1" className="dot" />
-              </g>
-            );
-          })}
-        </svg>
-        {/* The names sit over the drawing as ordinary text, so they stay readable at any size. */}
-        {places.map((p) => (
-          <button key={p.id} className="oc-pinlabel" style={{ left: `${p.x ?? 50}%`, top: `${p.y ?? 50}%` }} onClick={() => setEdit({ ...p })}>{p.name}</button>
-        ))}
-      </div>
-      <div className="row" style={{ flexWrap: "wrap" }}>
-        <button className="btn ghost small" onClick={() => setEdit({ kind: "place", name: "", note: "", when: "" })}><IL i="pin">Add a place</IL></button>
-        <span className="small">Tap the map to put a place exactly there.</span>
-      </div>
-      {edit && <EntryEditor key={`${edit.id ?? "new"}-${edit.x}-${edit.y}`} draft={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); onChanged(); }} />}
-    </div>
-  );
-}
-
-/** The timeline: events in order of when they happen, and the groups in her world. */
-export function Timeline({ world, onChanged }: { world: WorldEntry[]; onChanged: () => void }) {
+/** The timeline: one world's events in order of when they happen, and its groups. */
+export function Timeline({ world, worldId, characters, onChanged }: { world: WorldEntry[]; worldId: number; characters: Character[]; onChanged: () => void }) {
   const [edit, setEdit] = useState<Draft | null>(null);
   const events = timelineOrder(world.filter((w) => w.kind === "event"));
   const groups = world.filter((w) => w.kind === "group");
+  const placeName = new Map(world.filter((w) => w.kind === "place").map((p) => [p.id, p.name]));
   return (
     <div className="stack">
       {events.length ? (
@@ -151,7 +142,7 @@ export function Timeline({ world, onChanged }: { world: WorldEntry[]; onChanged:
           {events.map((e) => (
             <li key={e.id}>
               <button className="oc-tl-item" onClick={() => setEdit({ ...e })}>
-                <span className="oc-tl-when">{e.when || "When?"}</span>
+                <span className="oc-tl-when">{e.when || "When?"}{e.placeId && placeName.get(e.placeId) ? ` · ${placeName.get(e.placeId)}` : ""}</span>
                 <b>{e.name}</b>
                 {e.note && <span className="small">{e.note}</span>}
               </button>
@@ -169,7 +160,7 @@ export function Timeline({ world, onChanged }: { world: WorldEntry[]; onChanged:
           <div className="chips">{groups.map((g) => <button key={g.id} className="chip" onClick={() => setEdit({ ...g })}>{g.name}</button>)}</div>
         </div>
       )}
-      {edit && <EntryEditor key={edit.id ?? `new-${edit.kind}`} draft={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); onChanged(); }} />}
+      {edit && <EntryEditor key={edit.id ?? `new-${edit.kind}`} draft={edit} worldId={worldId} places={world} characters={characters} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); onChanged(); }} />}
     </div>
   );
 }

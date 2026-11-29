@@ -105,11 +105,16 @@ function SheetDoc({ sheet, thumb, companion, all, clean, print }: {
 }
 
 /** The sheet on screen, its print copy, and room below for more (moodboard, seeds, history). */
-export function SheetView({ me, sheet, character, all, children }: { me: Me; sheet: Sheet; character: Character | null; all: Character[]; children?: ReactNode }) {
+export function SheetView({ me, sheet, character, all, children, printExtra }: {
+  me: Me; sheet: Sheet; character: Character | null; all: Character[]; children?: ReactNode;
+  /** Something that can be printed after the sheet (their world's map), if she ticks it. */
+  printExtra?: { label: string; node: ReactNode };
+}) {
   const companion = me.profile.name;
   const names = realNames(me.name);
   const clean = (s: string) => scrubNames(s, names);
   const [printing, setPrinting] = useState(false);
+  const [withExtra, setWithExtra] = useState(false);
   useEffect(() => {
     const after = () => { document.body.classList.remove("oc-printing"); setPrinting(false); };
     addEventListener("afterprint", after);
@@ -127,10 +132,11 @@ export function SheetView({ me, sheet, character, all, children }: { me: Me; she
       <div className="row oc-sh-actions">
         <button className="btn ghost small" onClick={print}><Icon name="scroll" size={16} /> Print or save as PDF</button>
         <span className="small">Your name isn’t on it, and nor is anyone else’s real name.</span>
+        {printExtra && <label className="mk-toggle"><input type="checkbox" checked={withExtra} onChange={(e) => setWithExtra(e.target.checked)} /> Print {printExtra.label} too</label>}
       </div>
       <SheetDoc sheet={sheet} thumb={thumb} companion={companion} all={all} clean={clean} />
       {children}
-      {printing && createPortal(<div className="oc-printroot"><SheetDoc sheet={sheet} thumb={thumb} companion={companion} all={all} clean={clean} print /></div>, document.body)}
+      {printing && createPortal(<div className="oc-printroot"><SheetDoc sheet={sheet} thumb={thumb} companion={companion} all={all} clean={clean} print />{withExtra && printExtra && <div className="oc-printmap">{printExtra.node}</div>}</div>, document.body)}
     </div>
   );
 }
