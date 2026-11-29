@@ -26,6 +26,7 @@ pub mod inbox;
 pub mod install;
 pub mod kana;
 pub mod mac;
+pub mod remarks;
 pub mod markdown;
 pub mod server;
 pub mod strings;

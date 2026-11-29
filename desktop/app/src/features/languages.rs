@@ -38,6 +38,8 @@ struct State {
     /// The language on the cards or settings screen.
     lang: String,
     due: Option<Vec<LangCard>>,
+    /// Cards graded this session (for the little comments).
+    reviewed: i64,
     flipped: bool,
     reverse: bool,
     romaji: bool,
@@ -629,6 +631,19 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         let g = g.to_string();
         c.api(move |cl| api::review(cl, id, &g), move |ui, _ctx, r| match r {
             Ok(_) => {
+                // A session finished: how many cards, for the little comments.
+                let finished = with(|s| {
+                    s.reviewed += 1;
+                    let last = s.due.as_ref().is_some_and(|d| d.len() == 1);
+                    let n = s.reviewed;
+                    if last {
+                        s.reviewed = 0;
+                    }
+                    last.then_some(n)
+                });
+                if let Some(n) = finished {
+                    crate::features::remarks::report("languages", kith_core::remarks::RemarkEvent { kind: "lang.flashcards".into(), n: Some(n), ..Default::default() });
+                }
                 with(|s| {
                     if let Some(d) = &mut s.due
                         && d.first().is_some_and(|c| c.id == id)

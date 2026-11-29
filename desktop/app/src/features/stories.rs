@@ -225,8 +225,12 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         let (Some(ui), Some(id)) = (c.ui.upgrade(), with(|s| s.open)) else { return };
         let st = ui.global::<StoriesStore>();
         let (author, text) = (st.get_author().to_string(), st.get_text().to_string());
-        c.api(move |cl| api::add_passage(cl, id, &author, &text), |ui, ctx, r| match r {
+        let hers = author == "child";
+        c.api(move |cl| api::add_passage(cl, id, &author, &text), move |ui, ctx, r| match r {
             Ok(_) => {
+                if hers {
+                    crate::features::remarks::report("stories", kith_core::remarks::RemarkEvent { kind: "story.chapter".into(), story_id: Some(id), ..Default::default() });
+                }
                 ui.global::<StoriesStore>().set_text("".into());
                 set_msg(ui, "");
                 load_story(ctx);

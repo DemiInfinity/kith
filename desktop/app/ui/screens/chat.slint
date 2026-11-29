@@ -117,6 +117,33 @@ component Bubble inherits VerticalLayout {
             XButton { glyph: "…"; glyph-size: 16px; size: 32px; label: @tr("More for this message"); ink: ChatStore.picked == root.m.id ? Theme.lilac-soft : Theme.faint; clicked => { ChatStore.picked = ChatStore.picked == root.m.id ? 0 : root.m.id; } }
         }
     }
+    if m.mine && m.photo-state != "": HorizontalLayout {
+        alignment: end;
+        padding-right: 4px;
+        Rectangle {
+            border-radius: self.height / 2;
+            background: Theme.card;
+            border-width: 1px; border-color: Theme.line;
+            accessible-role: text;
+            accessible-label: m.photo-words;
+            accessible-live-region: polite;
+            HorizontalLayout {
+                padding-left: 10px; padding-right: 10px; padding-top: 3px; padding-bottom: 3px; spacing: 6px;
+                if m.photo-state == "waiting": HorizontalLayout {
+                    spacing: 4px; alignment: center;
+                    for d[i] in [0, 1, 2]: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 5px; height: 5px; border-radius: 2.5px; background: Theme.lilac;
+                            opacity: Theme.reduce-motion ? 0.8 : 0.35 + 0.65 * abs(Math.sin(animation-tick() / 1.2s * 180deg - i * 40deg));
+                        }
+                    }
+                }
+                if m.photo-state != "waiting": Text { text: m.photo-state == "approved" ? "✓" : "📷"; font-size: 13px; vertical-alignment: center; color: Theme.text; accessible-role: none; }
+                Text { text: m.photo-words; font-size: 13px; font-weight: 800; color: m.photo-state == "approved" ? Theme.text : Theme.text-3; vertical-alignment: center; accessible-role: none; }
+            }
+        }
+    }
     if ChatStore.picked == m.id && m.id > 0: HorizontalLayout {
         alignment: m.mine ? end : start;
         padding-left: 4px; padding-right: 4px;
@@ -125,8 +152,8 @@ component Bubble inherits VerticalLayout {
     if m.report != "": HorizontalLayout { alignment: start; ReportCard { pip-name: ChatStore.pip-name; parent-label: ChatStore.parent-label; parent-text: root.m.report; } }
     for c in m.characters: HorizontalLayout { alignment: start; CharacterCardView { c: c; open(id) => { ChatStore.open-character(id); } } }
     for c in m.cards: HorizontalLayout { alignment: start; ChangeCardView { c: c; act(id, what) => { ChatStore.card-act(id, c.kind, what); } } }
-    if m.sources.length > 0: HorizontalLayout {
-        alignment: start; spacing: 6px;
+    if m.sources.length > 0: FlexboxLayout {
+        spacing: 6px;
         accessible-role: list;
         accessible-label: @tr("Where this came from");
         for s in m.sources: Chip {
@@ -264,6 +291,10 @@ component Composer inherits Rectangle {
                     }
                     if (e.text == Key.Escape && (ChatStore.card-cmd != "" || ChatStore.attach-open)) {
                         ChatStore.attach-open = false; ChatStore.close-card(); return accept;
+                    }
+                    // Pasting a file or a picture shares it (Chat.tsx onPaste); text pastes as usual.
+                    if (e.text == "v" && e.modifiers.control && !e.modifiers.shift && !e.modifiers.alt) {
+                        if (ChatStore.paste-file()) { return accept; }
                     }
                     // Return sends; Shift-Return makes a new line.
                     if (e.text == Key.Return && !e.modifiers.shift) {
@@ -439,7 +470,7 @@ component AttachMenu inherits Rectangle {
         }
         for o[i] in [
             { glyph: "📄", title: @tr("A document"), text: @tr("PDF, Word, OpenDocument, RTF, text, Markdown, CSV or a web page. {} reads the words.", ChatStore.pip-name), on: true },
-            { glyph: "📷", title: @tr("A photo"), text: ChatStore.images-on ? @tr("JPEG, PNG, WebP, GIF or an iPhone photo (HEIC). Each one is checked for safety first.") : ChatStore.images-reason, on: ChatStore.images-on },
+            { glyph: "📷", title: @tr("A photo"), text: !ChatStore.images-on ? ChatStore.images-reason : ChatStore.photo-approval ? @tr("JPEG, PNG, WebP, GIF or an iPhone photo (HEIC). Each one is checked for safety first, then {} OKs it.", ChatStore.parent-label) : @tr("JPEG, PNG, WebP, GIF or an iPhone photo (HEIC). Each one is checked for safety first."), on: ChatStore.images-on },
         ]: Rectangle {
             border-radius: 14px;
             border-width: ofs.has-focus ? Theme.focus-width : 1px;
@@ -472,24 +503,34 @@ component FileChip inherits Rectangle {
     border-width: 1px; border-color: Theme.line;
     accessible-role: text;
     accessible-live-region: polite;
-    accessible-label: ChatStore.uploading != "" ? ChatStore.uploading + @tr(", reading it…") : ChatStore.file-name;
+    property <string> photo-line: ChatStore.photo-approval ? @tr(" · checked; {} OKs it before {} sees it", ChatStore.parent-label, ChatStore.pip-name) : @tr(" · checked");
+    accessible-label: ChatStore.uploading != "" ? ChatStore.uploading + " · " + ChatStore.upload-words : (ChatStore.file-image ? "🖼️ " + ChatStore.file-name + root.photo-line : ChatStore.file-name);
     HorizontalLayout {
         padding: 8px; padding-left: 14px; padding-right: 10px; spacing: 8px;
-        Text { text: ChatStore.uploading != "" ? "⏳" : ChatStore.file-image ? "🖼" : "📄"; font-size: 15px; vertical-alignment: center; accessible-role: none; }
+        if ChatStore.uploading == "" && ChatStore.file-image && ChatStore.has-thumb: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 36px; height: 36px; border-radius: 8px; clip: true;
+                Image { width: 36px; height: 36px; source: ChatStore.file-thumb; image-fit: cover; accessible-role: none; }
+            }
+        }
+        if ChatStore.uploading != "" || !ChatStore.file-image || !ChatStore.has-thumb: Text { text: ChatStore.uploading != "" ? "⏳" : ChatStore.file-image ? "🖼" : "📄"; font-size: 15px; vertical-alignment: center; accessible-role: none; }
         VerticalLayout {
             alignment: center; horizontal-stretch: 1;
             HorizontalLayout {
                 Text { text: ChatStore.uploading != "" ? ChatStore.uploading : (ChatStore.file-image ? "🖼️ " : "📄 ") + ChatStore.file-name; font-size: 14px; font-weight: 800; color: Theme.text; overflow: elide; accessible-role: none; }
-                if ChatStore.uploading != "": Text { text: @tr(" · reading it…"); font-size: 12.5px; color: Theme.faint; accessible-role: none; }
+                if ChatStore.uploading != "": Text { text: " · " + ChatStore.upload-words; font-size: 12.5px; color: Theme.faint; accessible-role: none; }
                 if ChatStore.uploading == "" && ChatStore.file-truncated: Text { text: @tr(" · {} will read the first part", ChatStore.pip-name); font-size: 12.5px; color: Theme.faint; accessible-role: none; }
+                if ChatStore.uploading == "" && ChatStore.file-image: Text { text: root.photo-line; font-size: 12.5px; color: Theme.faint; overflow: elide; accessible-role: none; }
                 Rectangle { horizontal-stretch: 1; }
             }
+            // The web's .uploadbar: how far the bytes have gone.
             if ChatStore.uploading != "": Rectangle {
-                height: 4px; border-radius: 2px; background: Theme.line;
+                height: 4px; border-radius: 2px; background: Theme.line; clip: true;
                 Rectangle {
-                    height: 100%; border-radius: 2px; background: Theme.lilac;
-                    width: parent.width * 0.35;
-                    x: Theme.reduce-motion ? 0px : (parent.width - self.width) * (0.5 + 0.5 * Math.sin(animation-tick() / 1.6s * 360deg));
+                    x: 0; height: 100%; background: Theme.lilac;
+                    width: parent.width * clamp(ChatStore.upload-pct, 0, 1);
+                    animate width { duration: Theme.reduce-motion ? 0ms : 200ms; easing: ease; }
                 }
             }
         }

@@ -24,6 +24,7 @@ pub mod my_pip;
 pub mod oc;
 pub mod parent;
 pub mod profile;
+pub mod remarks;
 pub mod settings;
 pub mod stories;
 pub mod study;
@@ -57,6 +58,7 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
     help_centre::wire(ui, ctx);
     parent::wire(ui, ctx);
     mac::wire(ui, ctx);
+    remarks::wire(ui, ctx);
 }
 
 /// Someone signed in: the areas that load something when that happens. (The shell has already
@@ -76,4 +78,5 @@ pub fn wire_signed_in(ui: &AppWindow, ctx: &Ctx, me: &kith_core::types::Me) {
     help_centre::signed_in(ui, ctx, me);
     parent::signed_in(ui, ctx, me);
     mac::signed_in(ui, ctx, me);
+    remarks::signed_in(ui, ctx, me);
 }

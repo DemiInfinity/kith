@@ -1,0 +1,110 @@
+// The companion's little comment while she creates (client/src/components/RemarkBubble.tsx, the
+// .remark rules in theme.css): a speech bubble beside the header picture, its tail pointing left
+// at it. On My Pip (no picture up there) it sits in the bar's middle with a tiny picture of its own
+// and no tail. It never takes focus, has a Dismiss ×, and goes by itself after about 7 seconds
+// (3 seconds after the pointer or focus leaves it). Tapping it opens chat to answer.
+// Driven by app/src/features/remarks.rs.
+
+import { Theme } from "../theme.slint";
+import { PipOrb } from "../components/pip-orb.slint";
+
+export global RemarkStore {
+    in property <string> id;
+    in property <string> text;
+    in property <string> name: "Pip";
+    in property <string> look: "buddy";
+    /// "Pip says: … Tap to answer in chat."
+    in property <string> label;
+    /// No header picture on this page (My Pip): a tiny picture of its own, no tail.
+    in property <bool> nopic;
+    /// The header picture's little bounce when it speaks (a y offset, stepped by Rust).
+    in property <length> bounce: 0px;
+    callback answer();
+    callback dismiss();
+    /// The pointer or focus is on it (held), or left it.
+    callback hold(bool);
+}
+
+component Tail inherits Path {
+    width: 9px; height: 14px;
+    viewbox-width: 9; viewbox-height: 14;
+    fill: Theme.card;
+    stroke: Theme.line;
+    stroke-width: 1px;
+    commands: "M 9 0.5 L 1 7 L 9 13.5";
+}
+
+export component RemarkBubble inherits Rectangle {
+    property <bool> held: ta.has-hover || tfs.has-focus || xfs.has-focus;
+    changed held => { RemarkStore.hold(self.held); }
+    property <bool> popped: false;
+    init => { popped = true; }
+    // As wide as the words on one line, up to 300px (then they wrap).
+    width: min(300px, max(measure.preferred-width, 40px) + 13px + 6px + 6px + 28px + (RemarkStore.nopic ? 30px : 0px));
+    height: lay.preferred-height;
+    border-radius: 18px;
+    border-top-left-radius: RemarkStore.nopic ? 18px : 8px;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+    drop-shadow-blur: 28px;
+    drop-shadow-offset-y: 10px;
+    drop-shadow-color: #00000061;
+    transform-origin: { x: 0px, y: 20px };
+    transform-scale: popped || Theme.reduce-motion ? 1 : 0.6;
+    opacity: popped || Theme.reduce-motion ? 1 : 0;
+    animate transform-scale { duration: Theme.reduce-motion ? 0ms : 320ms; easing: cubic-bezier(0.22, 1.4, 0.36, 1); }
+    animate opacity { duration: Theme.reduce-motion ? 0ms : 200ms; }
+    accessible-role: groupbox;
+    accessible-label: RemarkStore.label;
+    measure := Text { text: RemarkStore.text; font-size: 15px; visible: false; accessible-role: none; }
+    if !RemarkStore.nopic: Tail { x: -8px; y: 6px; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { RemarkStore.answer(); }
+    }
+    lay := HorizontalLayout {
+        padding-top: 9px; padding-bottom: 9px; padding-left: 13px; padding-right: 6px;
+        spacing: 6px;
+        if RemarkStore.nopic: VerticalLayout {
+            alignment: start;
+            padding-left: -4px; padding-top: 1px;
+            PipOrb { size: 28px; variant: "side"; look: RemarkStore.look; mood: "happy"; accessible-role: none; }
+        }
+        // The words: a button that opens chat to answer.
+        t := VerticalLayout {
+            width: root.width - 13px - 6px - 6px - 28px - (RemarkStore.nopic ? 30px : 0px);
+            spacing: 1px;
+            accessible-role: button;
+            accessible-label: RemarkStore.label;
+            accessible-live-region: polite;
+            accessible-action-default => { RemarkStore.answer(); }
+            Text { text: RemarkStore.name; font-size: 12px; font-weight: 800; color: Theme.lilac-soft; accessible-role: none; }
+            Text { text: RemarkStore.text; font-size: 15px; color: Theme.text; wrap: word-wrap; accessible-role: none; }
+            tfs := FocusScope {
+                width: 0px; height: 0px;
+                // Reached with Tab, never focused by itself.
+                key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { RemarkStore.answer(); return accept; } if (e.text == Key.Escape) { RemarkStore.dismiss(); return accept; } reject }
+            }
+        }
+        // The Dismiss ×.
+        x := Rectangle {
+            width: 28px; height: 28px;
+            y: -3px;
+            border-radius: 14px;
+            background: xta.has-hover || xfs.has-focus ? Theme.card-hi : transparent;
+            accessible-role: button;
+            accessible-label: @tr("Dismiss");
+            accessible-action-default => { RemarkStore.dismiss(); }
+            Text { text: "×"; font-size: 17px; color: xta.has-hover || xfs.has-focus ? Theme.text : Theme.muted; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+            xta := TouchArea { mouse-cursor: pointer; clicked => { RemarkStore.dismiss(); } }
+            xfs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return || e.text == Key.Escape) { RemarkStore.dismiss(); return accept; } reject } }
+        }
+    }
+    // The words' focus ring.
+    Rectangle {
+        border-radius: 18px;
+        border-width: tfs.has-focus ? Theme.focus-width : 0px;
+        border-color: Theme.lilac;
+    }
+}

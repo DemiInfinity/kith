@@ -249,6 +249,15 @@ pub fn start(ui: &AppWindow) {
                 crate::features::chat::dev_share(&ui, &v);
                 true
             }
+            // remark=<words> shows a little comment as if the server said it; remark=tap answers it.
+            "remark" if phase == "app" => {
+                if v == "tap" {
+                    ui.global::<crate::RemarkStore>().invoke_answer();
+                } else {
+                    crate::features::remarks::dev_show(&ui, &v);
+                }
+                true
+            }
             "helpmsg" if phase == "app" => {
                 ui.global::<HelpStore>().set_open(true);
                 ui.global::<HelpStore>().set_stage("write".into());
