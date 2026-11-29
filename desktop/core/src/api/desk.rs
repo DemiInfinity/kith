@@ -19,6 +19,7 @@ pub const ROUTES: &[&str] = &[
     "DELETE /api/desk/items/:id",
     "GET /api/desk/items/:id/frame",
     "POST /api/desk/items/:id/change",
+    "POST /api/desk/items/:id/remake",
     "PUT /api/desk/items/:id/favourite",
     "PUT /api/desk/items/:id/title",
     "GET /api/desk/desktop",
