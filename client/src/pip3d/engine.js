@@ -16,11 +16,12 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { DEFAULT_LOOK, PALETTES, SKIN, eyeColour, hairColour, musicWear, normaliseLook, outfitColour, tuneOf } from "./look";
-import { mergeRigid, mergedOutlineMaterial } from "./merge";
+import { DEFAULT_LOOK, PALETTES, SKIN, eyeColour, hairColour, musicWear, normaliseLook, outfitColour, resolveLook, tuneOf } from "./look";
+import { mergeRigid, mergedOutlineMaterial, mergeWag } from "./merge";
+import { buildAccessories, buildClothes, buildEars, buildHat, buildTail } from "./parts";
 import { faceStep, frameDelay, wakeAt } from "./frameBudget";
 import { drawDecal } from "./decal";
-import { makeRamp, SKIN_STEPS, TOON_STEPS, toonMat } from "./toon";
+import { makeRamp, SKIN_STEPS, TOON_STEPS, toonMat, wagOutlineMaterial, wagUniforms } from "./toon";
 import { createRoom } from "./room";
 import { bakedHeadTexture, prepareExport, writeModel } from "./export3d";
 import { SPRINGS, spring, squashStretch, stepSpring } from "./springs";
@@ -506,17 +507,11 @@ function withOutline(mesh, kind = "mid", color) {
 }
 // Shared materials for merged parts (merge.js): one per toon ramp, and one outline.
 const merged = { outline: mergedOutlineMaterial(), byRamp: new Map(), keep: new Set() };
-merged.toon = (ramp, map = null) => { const k = map ? `${ramp.uuid}:${map.uuid}` : ramp; if (!merged.byRamp.has(k)) { const m = toonMat({ color: 0xffffff, vertexColors: true, gradientMap: ramp, map }); merged.byRamp.set(k, m); merged.keep.add(m); } return merged.byRamp.get(k); };
-// Patterns on an outfit: a light tile with white spots, stripes or stars (multiplied over its colour).
-const outfitTex = {};
-function outfitPatternTex(kind) {
-  return outfitTex[kind] ??= canvasTex(128, 128, (g, w, h) => {
-    g.fillStyle = "rgb(206,206,216)"; g.fillRect(0, 0, w, h); g.fillStyle = "#ffffff";
-    if (kind === "stripes") for (let y = 0; y < h; y += 32) g.fillRect(0, y, w, 13);
-    if (kind === "spots") for (const [x, y] of [[32, 32], [96, 96], [96, 32], [32, 96]]) { g.beginPath(); g.arc(x + (y === 96 ? 0 : 0), y, 12, 0, Math.PI * 2); g.fill(); }
-    if (kind === "stars") for (const [x, y] of [[32, 36], [96, 96]]) { g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 6 : 15, a = i * Math.PI / 5 - Math.PI / 2; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); g.fill(); }
-  }, true, true);
-}
+merged.toon = (ramp, map = null) => { const k = map ? `${ramp.uuid}:${map.uuid}` : ramp; if (!merged.byRamp.has(k)) { const m = toonMat({ color: 0xffffff, vertexColors: true, gradientMap: ramp, map }, { pattern: true }); merged.byRamp.set(k, m); merged.keep.add(m); } return merged.byRamp.get(k); };
+// Tails (any number of them) share one mesh that wags in the shader (toon.js, merge.js mergeWag).
+const wag = { u: wagUniforms() };
+wag.mat = toonMat({ color: 0xffffff, vertexColors: true, gradientMap: makeRamp(TOON_STEPS) }, { wag: wag.u }); wag.outline = wagOutlineMaterial(wag.u);
+merged.keep.add(wag.mat); merged.keep.add(wag.outline);
 merged.keep.add(merged.outline);
 
 // ── the face: one canvas decal wrapped on the front of the head ─────────────────
@@ -654,100 +649,27 @@ function buildChibi() {
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (!m || keep.has(m)) continue; if (m.map && m.map !== faceTex && m.map !== decalTex) m.map.dispose(); m.dispose(); } });
   chibiRoot.clear();
   const hairHex = hairColour(state), skinHex = SKIN[state.skin], outfitHex = outfitColour(state), tune = tuneOf(state);
-  const pattern = state.outfitPattern && state.outfitPattern !== "plain" ? outfitPatternTex(state.outfitPattern) : null;
-  const M = { skin: skinToon(skinHex), hair: toon(hairHex), hairDark: toon(darken(hairHex, .35)), outfit: pattern ? toonMat({ color: outfitHex, gradientMap: toonRamp, map: pattern }) : toon(outfitHex), cuff: toon(lighten(outfitHex, .35)), shoe: toon("#FBF4EA"), sole: toon("#B79CB0"), inner: toon("#F7C9DD"), white: toon("#FFF6EE"), shine: new THREE.MeshBasicMaterial({ color: lighten(hairHex, .55), transparent: true, opacity: .8 }) };
+  // every builder part, from the builder's fields or the version 1 ones (look.ts); music's headphones join the extras
+  const R = resolveLook({ ...state, wear: [...state.wear], ...(state.acc && state.wear.has("headphones") && !state.acc.some((a) => a.id === "headphones") ? { acc: [...state.acc, { id: "headphones" }] } : {}) });
+  const M = { skin: skinToon(skinHex), hair: toon(hairHex), hairDark: toon(darken(hairHex, .35)), outfit: toon(outfitHex), cuff: toon(lighten(outfitHex, .35)), shoe: toon("#FBF4EA"), sole: toon("#B79CB0"), inner: toon("#F7C9DD"), white: toon("#FFF6EE"), shine: new THREE.MeshBasicMaterial({ color: lighten(hairHex, .55), transparent: true, opacity: .8 }) };
   const hairOutline = darken(hairHex, .6).getStyle();
   const add = (parent, geo, mat, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1], ol = "mid", olColor) => { const m = new THREE.Mesh(geo, mat); m.position.set(...pos); m.rotation.set(...rot); m.scale.set(...scale); if (ol) withOutline(m, ol, olColor); parent.add(m); return m; };
 
-  // body: a slim chibi torso (narrower than the head) with sloped shoulders, dressed in one of a set of cosy outfits
+  // body: a slim chibi torso (narrower than the head) with sloped shoulders, dressed from the
+  // builder's five clothing slots (parts.js); bedtime means pyjamas
   const body = new THREE.Group(); body.scale.setScalar(1.2); body.position.y = .04; chibiRoot.add(body);
   const skinShade = skinToon(darken(skinHex, .18));
-  const ost = state.activity === "sleepy" ? "pyjamas" : (state.outfitStyle || "hoodie"); // bedtime means pyjamas
-  const lathe = (pts, mat, sc = [1, 1, .84], ol = "mid") => add(body, new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 56), mat, [0, 0, 0], [0, 0, 0], sc, ol);
-  const top = [[0, -.36], [.17, -.355], [.215, -.31], [.225, -.2], [.215, -.08], [.19, .01], [.15, .065], [.1, .095], [.06, .11], [0, .112]];
-  const shirtM = toon(state.outfit === "cream" ? "#CDA4E8" : "#FFF6EE"), front = (y, k = 1) => .185 * k - Math.max(0, -y - .2) * .02; // z of the torso front at height y
-  const sleeveM = ost === "dungarees" ? shirtM : M.outfit, longSleeves = ost !== "dress" && ost !== "dungarees", trousers = ost === "tracksuit" || ost === "pyjamas";
-  if (ost === "hoodie") { // an oversized hoodie: ribbed hem, kangaroo pocket, hood on the back, drawstrings
-    lathe(top, M.outfit);
-    if (state.decal) { // stickers and drawing on the chest: a patch that follows the hoodie's front
+  const toonV = (c) => toonMat({ color: c, gradientMap: toonRamp, vertexColors: true });
+  const ctx = { add, toon, toonV, skinToon, lighten, darken, M, R, state, body, head: null, skinShade, hairHex, skinHex, hairOutline, withOutline,
+    // stickers and drawing on the chest: a patch that follows the hoodie's front
+    decalPatch: state.decal ? (top) => {
       const g = new THREE.PlaneGeometry(.2, .2, 16, 16), p = g.attributes.position;
       const radius = (y) => { for (let i = 1; i < top.length; i++) if (y <= top[i][1]) { const [r0, y0] = top[i - 1], [r1, y1] = top[i]; return r0 + (r1 - r0) * (y - y0) / (y1 - y0); } return 0; };
       for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i) - .07; p.setXYZ(i, x, y, Math.sqrt(Math.max(0, radius(y) ** 2 - x * x)) * .84 + .004); }
       g.computeVertexNormals();
       const patch = new THREE.Mesh(g, decalMat(true)); patch.userData.noMerge = true; body.add(patch);
-    }
-    add(body, new THREE.TorusGeometry(.205, .03, 10, 40), M.cuff, [0, -.33, 0], [Math.PI / 2, 0, 0], [1, .84, 1], "thin");
-    add(body, new THREE.CylinderGeometry(.1, .12, .1, 24, 1, true, -Math.PI * .4, Math.PI * .8), M.cuff, [0, -.21, .02], [0, 0, 0], [1, 1, 1.7], null);
-    add(body, new THREE.SphereGeometry(.15, 24, 16, 0, Math.PI * 2, 0, Math.PI * .5), M.outfit, [0, .06, -.1], [-1.35, 0, 0], [1.1, .85, .7], "thin");
-    for (const sx of [-1, 1]) { add(body, new THREE.CapsuleGeometry(.008, .08, 4, 8), M.cuff, [sx * .035, .03, .165], [.12, 0, 0], [1, 1, 1], null); add(body, new THREE.SphereGeometry(.016, 8, 6), M.cuff, [sx * .035, -.02, .17], [0, 0, 0], [1, 1, 1], null); }
-  }
-  if (ost === "dress") { // a pinafore-style dress that flares out, with a round white collar and a little bow
-    lathe([[0, -.37], [.25, -.365], [.275, -.335], [.24, -.2], [.2, -.09], [.19, .01], [.15, .065], [.1, .095], [.06, .11], [0, .112]], M.outfit, [1, 1, .9]);
-    add(body, new THREE.TorusGeometry(.262, .018, 8, 48), M.cuff, [0, -.345, 0], [Math.PI / 2, 0, 0], [1, .9, 1], null); // hem trim
-    add(body, new THREE.TorusGeometry(.2, .014, 8, 48), M.cuff, [0, -.1, 0], [Math.PI / 2, 0, 0], [1, .9, 1], null); // waist seam
-    for (const sx of [-1, 1]) add(body, new THREE.SphereGeometry(.06, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.white, [sx * .045, .1, .085], [.95, 0, sx * -.5], [1, .35, .8], "thin"); // collar
-    const bow = new THREE.Group(); bow.position.set(0, .075, .16); body.add(bow);
-    for (const sx of [-1, 1]) add(bow, new THREE.ConeGeometry(.03, .055, 10), toon("#F2A2C4"), [sx * .028, 0, 0], [0, 0, sx * Math.PI / 2], [1, 1, .6], "thin");
-    add(bow, new THREE.SphereGeometry(.016, 10, 8), toon("#F2A2C4"), [0, 0, .006], [0, 0, 0], [1, 1, 1], null);
-  }
-  if (ost === "dungarees") { // a T-shirt under dungarees: bib, straps, buttons and a front pocket
-    lathe(top, shirtM);
-    lathe([[0, -.375], [.2, -.37], [.232, -.33], [.236, -.2], [.226, -.13], [.0, -.13]], M.outfit, [1, 1, .86]);
-    add(body, new THREE.BoxGeometry(.2, .16, .03), M.outfit, [0, -.06, .17], [-.12, 0, 0], [1, 1, 1], "thin"); // bib
-    add(body, new THREE.BoxGeometry(.09, .05, .012), M.cuff, [0, -.075, .186], [-.12, 0, 0], [1, 1, 1], null); // bib pocket
-    for (const sx of [-1, 1]) { add(body, new THREE.BoxGeometry(.035, .2, .02), M.outfit, [sx * .085, .04, .13], [-.55, 0, sx * .12], [1, 1, 1], "thin"); // straps
-      add(body, new THREE.CylinderGeometry(.016, .016, .012, 12), toon("#F4C542"), [sx * .08, .0, .18], [Math.PI / 2 - .12, 0, 0], [1, 1, 1], null); }
-  }
-  if (ost === "tracksuit") { // a zip-up track top with a high collar; matching joggers below
-    lathe(top, M.outfit);
-    add(body, new THREE.TorusGeometry(.205, .026, 10, 40), M.cuff, [0, -.335, 0], [Math.PI / 2, 0, 0], [1, .84, 1], "thin");
-    add(body, new THREE.CylinderGeometry(.085, .095, .06, 24, 1, true), M.outfit, [0, .12, 0], [0, 0, 0], [1, 1, .9], "thin"); // high collar
-    add(body, new THREE.BoxGeometry(.012, .42, .01), M.white, [0, -.12, .182], [-.03, 0, 0], [1, 1, 1], null); // zip
-    add(body, new THREE.BoxGeometry(.026, .04, .012), toon("#D9D6E6"), [0, .07, .186], [0, 0, 0], [1, 1, 1], null); // zip pull
-  }
-  if (ost === "pyjamas") { // soft pyjamas with a contrast collar, buttons and little stars
-    lathe(top, M.outfit);
-    add(body, new THREE.TorusGeometry(.205, .022, 10, 40), M.cuff, [0, -.335, 0], [Math.PI / 2, 0, 0], [1, .84, 1], null);
-    for (const sx of [-1, 1]) add(body, new THREE.SphereGeometry(.06, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.cuff, [sx * .045, .1, .085], [.95, 0, sx * -.5], [1, .35, .8], "thin");
-    for (let k = 0; k < 3; k++) add(body, new THREE.SphereGeometry(.013, 10, 8), M.white, [0, .02 - k * .1, front(.02 - k * .1) + .004], [0, 0, 0], [1, 1, .5], null);
-    for (const [x, y, a] of [[-.11, -.05, .35], [.12, -.18, -.3], [-.07, -.27, .1], [.1, .02, -.2]]) { const st = new THREE.Shape(); for (let i = 0; i < 10; i++) { const r = i % 2 ? .009 : .022, an = i * Math.PI / 5 + Math.PI / 2; st[i ? "lineTo" : "moveTo"](Math.cos(an) * r, Math.sin(an) * r); }
-      const m = add(body, new THREE.ShapeGeometry(st), toon("#F4C542"), [x, y, 0], [0, 0, 0], [1, 1, 1], null); const zf = Math.sqrt(Math.max(0, .215 * .215 - x * x)) * .84 + .003; m.position.z = zf; m.rotation.y = Math.atan2(x, zf) * .9; }
-  }
-  if (ost !== "hoodie" && ost !== "pyjamas" && ost !== "dress") add(body, new THREE.TorusGeometry(.075, .028, 10, 28), ost === "dungarees" ? toon(lighten(state.outfit === "cream" ? "#CDA4E8" : "#FFF6EE", .2)) : M.cuff, [0, .1, 0], [Math.PI / 2, 0, 0], [1, .9, 1], "thin");
-  // neck: slim and short, in shade under the chin the way anime draws it
-  add(body, new THREE.CylinderGeometry(.045, .055, .2, 20), skinShade, [0, .19, .0], [0, 0, 0], [1, 1, .9], "thin");
-  if (ost === "hoodie" || ost === "pyjamas") add(body, new THREE.TorusGeometry(.075, .03, 10, 28), M.cuff, [0, .1, 0], [Math.PI / 2, 0, 0], [1, .9, 1], "thin"); // neckline
-  // legs: bare legs with socks (hoodie, dress), shorts (dungarees) or full-length trousers (tracksuit, pyjamas); rounded two-tone shoes
-  for (const sx of [-1, 1]) {
-    if (trousers) { add(body, taperTube([new THREE.Vector3(sx * .085, -.3, 0), new THREE.Vector3(sx * .088, -.39, .005), new THREE.Vector3(sx * .086, -.47, .01)], .074, .066), M.outfit, [0, 0, 0], [0, 0, 0], [1, 1, 1], "thin");
-      add(body, new THREE.CylinderGeometry(.067, .067, .03, 20), M.cuff, [sx * .086, -.462, .01], [0, 0, 0], [1, 1, 1], "thin");
-      if (ost === "tracksuit") add(body, new THREE.BoxGeometry(.008, .16, .02), M.white, [sx * .158, -.38, .005], [0, 0, 0], [1, 1, 1], null); // side stripe
-    } else {
-    add(body, taperTube([new THREE.Vector3(sx * .085, -.3, 0), new THREE.Vector3(sx * .087, -.39, .005), new THREE.Vector3(sx * .085, -.45, .01)], .068, .058), M.skin, [0, 0, 0], [0, 0, 0], [1, 1, 1], "thin");
-    if (ost === "dungarees") add(body, taperTube([new THREE.Vector3(sx * .086, -.32, 0), new THREE.Vector3(sx * .088, -.39, .004)], .078, .076), M.outfit, [0, 0, 0], [0, 0, 0], [1, 1, 1], "thin"); // shorts
-    add(body, new THREE.CylinderGeometry(.062, .064, ost === "dress" ? .1 : .06, 20), M.white, [sx * .085, ost === "dress" ? -.43 : -.445, .01], [0, 0, 0], [1, 1, 1], "thin");   // sock cuff (knee-ish socks with a dress)
-    }
-    add(body, new THREE.SphereGeometry(.08, 24, 16), M.shoe, [sx * .085, -.5, .03], [0, 0, 0], [1.05, .62, 1.42], "mid");
-    add(body, new THREE.CylinderGeometry(.084, .084, .022, 24), M.sole, [sx * .085, -.535, .035], [0, 0, 0], [1.05, 1, 1.42], null);
-  }
-  // arms: tapered sleeves from the shoulder line, cuffs, and mitten hands (a palm and a thumb)
-  const arms = [];
-  for (const sx of [-1, 1]) {
-    const pivot = new THREE.Group(); pivot.position.set(sx * .165, .03, 0); pivot.userData.anim = true; body.add(pivot);
-    if (longSleeves) {
-      add(pivot, taperTube([new THREE.Vector3(0, 0, 0), new THREE.Vector3(sx * .045, -.1, .005), new THREE.Vector3(sx * .075, -.2, .012)], .078, .058), sleeveM, [0, 0, 0], [0, 0, 0], [1, 1, 1], "mid");
-      add(pivot, new THREE.TorusGeometry(.055, .02, 8, 20), M.cuff, [sx * .078, -.205, .012], [Math.PI / 2, 0, sx * .3], [1, 1, 1], null);
-      if (ost === "tracksuit") add(pivot, taperTube([new THREE.Vector3(sx * .07, -.01, 0), new THREE.Vector3(sx * .112, -.1, .004), new THREE.Vector3(sx * .14, -.18, .01)], .009, .008), M.white, [0, 0, 0], [0, 0, 0], [1, 1, 1], null); // sleeve stripe
-    } else { // short sleeves: a puffed sleeve at the shoulder, then a bare arm
-      add(pivot, taperTube([new THREE.Vector3(sx * .015, -.02, 0), new THREE.Vector3(sx * .045, -.1, .005), new THREE.Vector3(sx * .075, -.21, .012)], .052, .046), M.skin, [0, 0, 0], [0, 0, 0], [1, 1, 1], "thin");
-      add(pivot, new THREE.SphereGeometry(.082, 20, 14), sleeveM, [sx * .02, -.04, 0], [0, 0, sx * .3], [1, ost === "dress" ? 1.05 : .9, 1], "mid");
-      add(pivot, new THREE.TorusGeometry(.062, .014, 8, 20), ost === "dress" ? M.white : M.cuff, [sx * .036, -.1, .003], [Math.PI / 2, 0, sx * .3], [1, 1, 1], null);
-    }
-    const hand = new THREE.Group(); hand.position.set(sx * .085, -.262, .016); hand.userData.anim = true; pivot.add(hand);
-    add(hand, new THREE.SphereGeometry(.068, 22, 16), M.skin, [0, 0, 0], [0, 0, sx * .2], [.95, 1.12, .78], "thin");
-    add(hand, new THREE.SphereGeometry(.03, 12, 10), M.skin, [-sx * .05, .02, .032], [0, 0, -sx * .5], [1, 1.35, 1], "thin");
-    arms.push({ pivot, hand, sx });
-  }
+    } : null };
+  const arms = buildClothes(ctx);
   // head: a chibi head shape (wide soft cheeks, small chin, rounder back, flatter face), not a ball
   const head = new THREE.Group(); head.position.y = C.headY + (tune.head - 1) * .3; head.scale.setScalar(C.headS * tune.head); chibiRoot.add(head);
   const headGeo = shapeHead(new THREE.SphereGeometry(1, 72, 54));
@@ -842,83 +764,37 @@ function buildChibi() {
     for (let i = -3; i <= 3; i++) coil(hsph(Math.PI * .28, i * .24, 1.12), .08);
   }
   if (state.ahoge) H([new THREE.Vector3(0, 1.0, 0), new THREE.Vector3(.02, 1.35, .05), new THREE.Vector3(.16, 1.5, .3), new THREE.Vector3(.1, 1.36, .44)], .07, .5, { thin: true, ring: false });
-  // animal ears: soft anime silhouettes (curved sides, rounded or pointed tips), sitting high on the head at the crown's sides,
-  // tilted outward, with fluffy inner fur and fur tufts blending them into the hair
-  const ears = new THREE.Group(); head.add(ears);
+  // animal and fantasy ears (parts.js): the version 1 ears keep their old shapes
+  ctx.head = head;
+  const ears = buildEars(ctx);
   const e = state.ears;
-  const earShape = (w, h, tipX = 0, round = 0) => { const sh = new THREE.Shape(); sh.moveTo(-w, 0);
-    sh.bezierCurveTo(-w * 1.05, h * .45, tipX - w * .35 - round, h * .9, tipX - round * .5, h); if (round) sh.quadraticCurveTo(tipX, h + round * .6, tipX + round * .5, h);
-    sh.bezierCurveTo(tipX + w * .35 + round, h * .9, w * 1.05, h * .45, w, 0); sh.quadraticCurveTo(0, -w * .25, -w, 0); return sh; };
-  const earMesh = (shape, depth, mat, ol = "mid", olc) => { const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelSize: depth * .45, bevelThickness: depth * .45, bevelSegments: 4, curveSegments: 24 }); g.translate(0, 0, -depth / 2); const m = new THREE.Mesh(g, mat); if (ol) withOutline(m, ol, olc); return m; };
-  const furInner = toonMat({ color: e === "fox" ? "#FFF6EE" : lighten(hairHex, .55), gradientMap: toonRamp, vertexColors: true });
-  if (e !== "none") for (const sx of [-1, 1]) {
-    const ear = new THREE.Group(); ears.add(ear); ear.userData.sx = sx; ear.userData.anim = true;
-    const spec = { fox: [.33, .9, 0, 0, .14], wolf: [.33, .78, 0, .02, .14], cat: [.32, .58, 0, .07, .13], bunny: [.2, 1.3, sx * .05, .14, .12], bear: [.27, .38, 0, .22, .13] }[e];
-    const [w, h, tipX, round, d] = spec;
-    const outer = earMesh(earShape(w, h, tipX, round), d, M.hair, "mid", hairOutline); ear.add(outer);
-    const innerMat = e === "bunny" || e === "bear" ? M.inner : M.inner;
-    const inner = earMesh(earShape(w * .6, h * .72, tipX * .6, round * .6), d * .35, innerMat, null); inner.position.set(0, h * .07, d * .55); ear.add(inner);
-    if (e === "fox") { const tip = earMesh(earShape(w * .42, h * .32, 0, 0), d * 1.05, M.hairDark, null); tip.position.set(0, h * .68, 0); ear.add(tip); }
-    if (e === "fox" || e === "wolf" || e === "cat") for (const k of [-1, 0, 1]) { // fluffy inner fur
-      const f = new THREE.Mesh(hairLockGeo([new THREE.Vector3(k * w * .3, .02, d * .7), new THREE.Vector3(k * w * .35, h * .2, d * .8), new THREE.Vector3(k * w * .2 - k * .02, h * (.36 + .08 * (1 - Math.abs(k))), d * .7)], w * .22, .6, new THREE.Vector3(0, 0, -1), new THREE.Vector3(), false, 16, 8), furInner); withOutline(f, "thin", hairOutline); ear.add(f); }
-    for (const k of [-1, 1]) { // tufts where the ear meets the hair
-      const f = new THREE.Mesh(hairLockGeo([new THREE.Vector3(k * w * .6, .05, 0), new THREE.Vector3(k * w * .95, -.06, .05), new THREE.Vector3(k * w * 1.15, -.14, .08)], .09, .55, new THREE.Vector3(0, .5, -1), new THREE.Vector3(), false, 12, 8), M.hair); withOutline(f, "thin", hairOutline); ear.add(f); }
-    const pos = { fox: [Math.PI * .2, 1.25], wolf: [Math.PI * .2, 1.28], cat: [Math.PI * .21, 1.2], bunny: [Math.PI * .12, .75], bear: [Math.PI * .24, 1.2] }[e];
-    ear.position.copy(sph(pos[0], sx * pos[1], .97));
-    ear.rotation.set(-.12, sx * -.35, -sx * ({ fox: .42, wolf: .38, cat: .4, bunny: .12, bear: .45 }[e]));
-    ear.userData.baseRot = ear.rotation.clone();
-    ear.scale.setScalar(tune.ears);
-  }
   // tail: a fluffy bundle of fur locks from a tuft on the lower back (fox plume with a white tip, bushy wolf, slim cat, bunny puff)
-  let tail = null;
-  if (e !== "none") { tail = new THREE.Group(); tail.position.set(0, -.27, -.17); tail.userData.anim = true; body.add(tail);
+  let tail = null, wagTail = null;
+  if (R.tail && R.tail.custom) {
+    tail = new THREE.Group(); tail.position.set(0, -.27, -.17); tail.userData.anim = true; body.add(tail);
+    const reach = buildTail(ctx, tail);
+    if (!exportBuild) { mergeWag(tail, wag.mat, wag.outline, Math.max(.2, reach * .45)); wagTail = tail; }
+  } else if (R.tail) { const te = R.tail.id; tail = new THREE.Group(); tail.position.set(0, -.27, -.17); tail.userData.anim = true; body.add(tail);
     const furToon = toonMat({ color: hairHex, gradientMap: toonRamp, vertexColors: true });
     const tipToon = toonMat({ color: "#FFF6EE", gradientMap: toonRamp, vertexColors: true });
     const Z = new THREE.Vector3();
     const fur = (pts, r, mat = furToon, flat = .75) => { const m = new THREE.Mesh(hairLockGeo(pts.map(p => new THREE.Vector3(...p)), r, flat, new THREE.Vector3(0, .1, .1), Z, false, 26, 12), mat); withOutline(m, "thin", hairOutline); tail.add(m); return m; };
-    if (e === "fox" || e === "wolf") {
-      const big = e === "fox" ? 1 : .82, rise = e === "fox" ? .5 : .3;
+    if (te === "fox" || te === "wolf") {
+      const big = te === "fox" ? 1 : .82, rise = te === "fox" ? .5 : .3;
       const spine = [[0, 0, 0], [.05, -.06, -.16], [.16, .04 * big, -.33], [.24, rise * .55, -.42], [.27, rise, -.4]];
       for (const [dx, dy, dz, r] of [[0, 0, 0, .17], [.03, .03, .02, .14], [-.03, .02, -.02, .14], [.0, -.03, .03, .13]])
         fur(spine.map(([x, y, z], i) => [x + dx * i * .5, y + dy * i * .5, z + dz * i * .5]), r * big);
-      if (e === "fox") fur([[.24, rise * .62, -.42], [.27, rise * .86, -.41], [.28, rise * 1.12, -.38]], .13, tipToon, .8);
+      if (te === "fox") fur([[.24, rise * .62, -.42], [.27, rise * .86, -.41], [.28, rise * 1.12, -.38]], .13, tipToon, .8);
       else fur([[.25, rise * .75, -.41], [.27, rise * .95, -.4], [.27, rise * 1.1, -.38]], .1, toonMat({ color: darken(hairHex, .3), gradientMap: toonRamp, vertexColors: true }), .8);
       for (const s2 of [-1, 1]) fur([[0, .02, 0], [s2 * .05, .03, -.06], [s2 * .07, .0, -.1]], .06);  // base tuft
     }
-    if (e === "cat") { fur([[0, 0, 0], [.04, -.08, -.15], [.12, .05, -.28], [.06, .3, -.33], [.13, .45, -.3], [.2, .48, -.24]], .055, furToon, .9); }
-    if (e === "bunny") for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; fur([[0, 0, 0], [Math.cos(a) * .06, Math.sin(a) * .06, -.08], [Math.cos(a + .6) * .03, Math.sin(a + .6) * .03, -.13]], .07, tipToon, .9); }
-    if (e === "bear") { const m = new THREE.Mesh(new THREE.SphereGeometry(.07, 14, 10), M.hair); m.position.z = -.04; withOutline(m, "thin", hairOutline); tail.add(m); }
+    if (te === "cat") { fur([[0, 0, 0], [.04, -.08, -.15], [.12, .05, -.28], [.06, .3, -.33], [.13, .45, -.3], [.2, .48, -.24]], .055, furToon, .9); }
+    if (te === "bunny") for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; fur([[0, 0, 0], [Math.cos(a) * .06, Math.sin(a) * .06, -.08], [Math.cos(a + .6) * .03, Math.sin(a + .6) * .03, -.13]], .07, tipToon, .9); }
+    if (te === "bear") { const m = new THREE.Mesh(new THREE.SphereGeometry(.07, 14, 10), M.hair); m.position.z = -.04; withOutline(m, "thin", hairOutline); tail.add(m); }
   }
-  // wearables
-  if (state.wear.has("beanie")) { const bc = beanieMat.color.getStyle(), bn = new THREE.Group(); bn.position.set(0, .06, -.04); bn.rotation.x = -.22; head.add(bn);
-    const capR = 1.27, th = Math.PI * .41, edgeR = Math.sin(th) * capR, edgeY = Math.cos(th) * capR * 1.12;
-    add(bn, new THREE.SphereGeometry(capR, 48, 24, 0, Math.PI * 2, 0, th), toon(bc), [0, 0, 0], [0, 0, 0], [1.05, 1.12, 1.02], "mid");
-    add(bn, new THREE.CylinderGeometry(edgeR * 1.08, edgeR * 1.1, .26, 56, 1, true), toon(darken(bc, .1)), [0, edgeY + .02, 0], [0, 0, 0], [1.05, 1, 1.02], "mid"); // snug turn-up band
-    for (let k = 0; k < 36; k++) { const a = k / 36 * Math.PI * 2; add(bn, new THREE.BoxGeometry(.035, .24, .02), toon(darken(bc, .22)), [Math.sin(a) * edgeR * 1.095 * 1.05, edgeY + .02, Math.cos(a) * edgeR * 1.095 * 1.02], [0, a, 0], [1, 1, 1], null); } // ribs
-    add(bn, new THREE.SphereGeometry(.26, 18, 14), toon(bc), [0, capR * 1.12 + .14, 0], [0, 0, 0], [1, 1, 1], "thin"); }
-  if (state.wear.has("scarf")) add(body, new THREE.TorusGeometry(.17, .065, 12, 32), toon("#7FD0C9"), [0, .09, .01], [Math.PI / 2, 0, 0], [1, .9, 1], "thin");
-  if (state.wear.has("headphones")) { add(head, new THREE.TorusGeometry(1.3, .08, 10, 48, Math.PI), toon("#3A2434"), [0, .02, -.05], [-.12, 0, 0], [1.04, 1.02, 1], "thin");
-    for (const sx of [-1, 1]) { add(head, new THREE.CylinderGeometry(.3, .3, .2, 28), toon("#F7A055"), [sx * 1.3, .02, -.05], [0, 0, Math.PI / 2], [1, 1, 1], "thin");
-      add(head, new THREE.CylinderGeometry(.22, .22, .06, 24), toon("#3A2434"), [sx * 1.42, .02, -.05], [0, 0, Math.PI / 2], [1, 1, 1], null); } }
-  if (state.wear.has("glasses") || state.activity === "study") { const gl = new THREE.Group(); gl.position.set(0, -.01, 1.03); head.add(gl);
-    for (const x of [-.27, .27]) add(gl, new THREE.TorusGeometry(.2, .025, 10, 32), toon("#2A1C27"), [x, 0, 0], [0, 0, 0], [1, 1, 1], null);
-    add(gl, new THREE.TorusGeometry(.06, .02, 8, 12, Math.PI), toon("#2A1C27"), [0, .03, 0], [0, 0, 0], [1, 1, 1], null); }
-  // extras: small and cute, from a set list
-  const accent = state.hair === "pink" && !state.hairHex ? "#6C8FE6" : "#F2A2C4";
-  const starShape = (r) => { const st = new THREE.Shape(); for (let i = 0; i < 10; i++) { const rr = i % 2 ? r * .45 : r, an = i * Math.PI / 5 + Math.PI / 2; st[i ? "lineTo" : "moveTo"](Math.cos(an) * rr, Math.sin(an) * rr); } return new THREE.ExtrudeGeometry(st, { depth: r * .35, bevelEnabled: true, bevelSize: r * .12, bevelThickness: r * .12, bevelSegments: 2 }); };
-  if (state.wear.has("bow")) { const bw = new THREE.Group(); bw.position.copy(sph(Math.PI * .2, -.95, 1.12)); bw.rotation.set(-.2, -.6, .35); head.add(bw);
-    for (const sx of [-1, 1]) add(bw, new THREE.ConeGeometry(.17, .3, 16), toon(accent), [sx * .16, 0, 0], [0, 0, sx * Math.PI / 2], [1, 1, .5], "thin");
-    add(bw, new THREE.SphereGeometry(.08, 12, 10), toon(darken(accent, .15)), [0, 0, .02], [0, 0, 0], [1, 1, .8], "thin"); }
-  if (state.wear.has("hairclip")) add(head, new THREE.CapsuleGeometry(.035, .2, 4, 10), toon("#F4C542"), sph(Math.PI * .3, .62, 1.12).toArray(), [0, .62, .9], [1, 1, .7], "thin");
-  if (state.wear.has("starclips")) for (const [th, a] of [[.28, .72], [.36, .5]]) { const m = add(head, starShape(.09), toon("#F4C542"), sph(Math.PI * th, a, 1.13).toArray(), [0, 0, 0], [1, 1, 1], "thin"); m.lookAt(m.position.clone().multiplyScalar(2)); }
-  if (state.wear.has("horns")) for (const sx of [-1, 1]) add(head, taperTube([new THREE.Vector3(0, 0, 0), new THREE.Vector3(sx * .05, .16, 0), new THREE.Vector3(sx * .14, .27, -.02)], .09, .02, 12, 12), toon("#FFF1D6"), sph(Math.PI * .14, sx * .75, 1.1).toArray(), [0, 0, 0], [1, 1, 1], "thin");
-  if (state.wear.has("wings")) for (const sx of [-1, 1]) { const wg = new THREE.Shape(); wg.moveTo(0, 0); wg.bezierCurveTo(.12, .14, .28, .2, .32, .1); wg.bezierCurveTo(.3, .02, .22, -.02, .2, -.04); wg.bezierCurveTo(.2, -.12, .1, -.14, 0, -.04);
-    const geo = new THREE.ExtrudeGeometry(wg, { depth: .02, bevelEnabled: true, bevelSize: .012, bevelThickness: .012, bevelSegments: 2 });
-    add(body, geo, toon("#F3E8FF"), [sx * .06, .02, -.16], [0, sx > 0 ? -.5 : Math.PI + .5, 0], [1, 1, 1], "thin"); }
-  if (state.wear.has("backpack")) { const bpC = state.outfit === "peach" ? "#6C8FE6" : "#F7A055";
-    add(body, new THREE.SphereGeometry(.15, 20, 14), toon(bpC), [0, -.08, -.22], [0, 0, 0], [1.05, 1.15, .6], "mid");
-    add(body, new THREE.SphereGeometry(.07, 14, 10), toon(darken(bpC, .15)), [0, -.14, -.3], [0, 0, 0], [1.2, .8, .5], "thin");
-    for (const sx of [-1, 1]) add(body, taperTube([new THREE.Vector3(sx * .09, .06, -.15), new THREE.Vector3(sx * .1, .1, 0), new THREE.Vector3(sx * .1, .02, .16)], .014, .014, 10, 8), toon(darken(bpC, .2)), [0, 0, 0], [0, 0, 0], [1, 1, 1], null); }
+  // hats and accessories (parts.js); studying puts glasses on
+  buildHat(ctx);
+  buildAccessories(ctx.R.acc.some((a) => a.id === "glasses") || state.activity !== "study" ? ctx : { ...ctx, R: { ...R, acc: [...R.acc, { id: "glasses", c: null }] } }, arms);
 
   // props: built in the body's space where they're used, facing her; the arms then reach for them (see animateChibi)
   const act = state.activity;
@@ -1001,7 +877,7 @@ function buildChibi() {
   popped.forEach((g, i) => g.scale.copy(was[i]));
   // hair length: the hanging groups stretch from where they hang (the fringe only a little)
   for (const l of locks) l.pivot.scale.y = l.name === "front" ? 1 + (tune.hair - 1) * .35 : tune.hair;
-  CH = { actor, stage, t0: performance.now() / 1000, body, head, hair, locks, ears, tail, arms, P, act, fang: e === "wolf" || e === "cat" || e === "fox", last: 0, hop: 0 };
+  CH = { actor, stage, t0: performance.now() / 1000, body, head, hair, locks, ears, tail, wagTail, arms, P, act, R, fang: e === "wolf" || e === "cat" || e === "fox" || ["kitsune", "catfluffy", "dogpointy", "husky", "tiger", "lion"].includes(R.ear?.id ?? ""), last: 0, hop: 0 };
 
   for (const a of arms) a.rest = a.hand.position.clone().normalize();
 }
@@ -1132,13 +1008,20 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   for (const a of CH.arms) { const hold = act !== "none"; a.hand.rotation.y += ((hold ? -a.sx * .9 : 0) - a.hand.rotation.y) * k; }
   // ears: a quick twitch now and then, perk up when excited, droop when sleepy
   CH.ears.children.forEach(ear => { const b = ear.userData.baseRot; if (!b) return; const tw = still ? 0 : Math.max(0, Math.sin(t * 2.7 + ear.userData.sx * 2.1) - .93) * 4;
-    const droop = mood === "sleepy" || act === "sleepy" ? .35 : mood === "sad" ? .5 : mood === "shy" ? .3 : mood === "excited" || mood === "surprised" ? -.15 : mood === "proud" ? -.08 : 0;
-    const s = spr(`ear${ear.userData.sx}`, SPRINGS.ear);
+    const droop = mood === "sleepy" || act === "sleepy" ? .35 : mood === "sad" || mood === "worried" ? .5 : mood === "shy" ? .3 : mood === "excited" || mood === "surprised" || mood === "curious" ? -.15 : mood === "proud" || mood === "determined" ? -.08 : mood === "confused" ? ear.userData.sx * .2 : 0;
+    // floppy ears are softer springs, so they bounce with the hops and turns
+    const s = spr(`ear${ear.userData.sx}`, ear.userData.floppy ? SPRINGS.floppyEar : SPRINGS.ear);
     ear.rotation.x = b.x + tw * .3 + droop * .6 + s.x; ear.rotation.z = b.z - ear.userData.sx * droop * .5 + s.z; });
   // tail: wag speed and size follow the mood
-  if (CH.tail) { const wag = { excited: 8, happy: 3, loving: 3.5, cheeky: 4.5, proud: 2.5, surprised: 0, shy: 1.4, sad: .8 }[mood] ?? (mood === "sleepy" || act === "sleepy" ? 1.1 : 2.2), amp = { excited: .65, happy: .35, loving: .4, cheeky: .45, shy: .18, sad: .1, sleepy: .15 }[mood] ?? .38;
+  if (CH.tail) { const cheer = moveAt(t, "cheer") >= 0 || moveAt(t, "dance") >= 0;
+    const wagRate = cheer ? 8 : { excited: 8, happy: 3, loving: 3.5, cheeky: 4.5, proud: 2.5, surprised: 0, shy: 1.4, sad: .8, worried: .8, silly: 5, curious: 2.6, cosy: 1.4, determined: 2, focused: 1.2, confused: 1.6 }[mood] ?? (mood === "sleepy" || act === "sleepy" ? 1.1 : 2.2);
+    const amp = cheer ? .65 : { excited: .65, happy: .35, loving: .4, cheeky: .45, shy: .18, sad: .1, sleepy: .15, worried: .12, silly: .5, cosy: .2, focused: .12 }[mood] ?? .38;
     const s = spr("tail", SPRINGS.animalTail);
-    CH.tail.rotation.y = (still ? 0 : Math.sin(t * wag) * amp) - s.z; CH.tail.rotation.x = (still ? 0 : Math.sin(t * wag * 2) * .05) + (mood === "sleepy" || mood === "sad" ? .4 : mood === "surprised" ? -.3 : mood === "shy" ? .2 : 0) - s.x; }
+    if (CH.wagTail) { // the builder's tails: the wag runs along each tail in the shader (several kitsune tails, each a little behind the last)
+      wag.u.uWagT.value = still ? 0 : t; wag.u.uWagRate.value = wagRate; wag.u.uWagAmp.value = still ? 0 : amp * 1.3;
+      wag.u.uWagLift.value = mood === "sleepy" || mood === "sad" || mood === "worried" || act === "sleepy" ? -.08 : mood === "excited" || cheer ? .05 : 0;
+      CH.tail.rotation.y = -s.z;
+    } else CH.tail.rotation.y = (still ? 0 : Math.sin(t * wagRate) * amp) - s.z; CH.tail.rotation.x = (still ? 0 : Math.sin(t * wagRate * 2) * .05) + (mood === "sleepy" || mood === "sad" || mood === "worried" ? .4 : mood === "surprised" ? -.3 : mood === "shy" ? .2 : 0) - s.x; }
   // ── stage moments ──
   const since = t - CH.t0, S = CH.stage;
   for (const g of [S.easel, S.bed]) if (g && g.userData.pop) { const q = clamp01(since / .45); g.scale.setScalar(Math.max(.001, easeBack(q))); if (q >= 1) g.userData.pop = false; }
