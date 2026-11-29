@@ -24,7 +24,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7"
 mac-notification-sys = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility", "NSRunningApplication"] }
 # Chat: choosing a document or photo to share, and reading a PDF's words.
 rfd = { version = "0.17", default-features = false }
 objc2 = "0.6"
@@ -32,6 +32,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-pdf-kit = { version = "0.3", default-features = false, features = ["std", "PDFDocument"] }
 # Calls: the microphone and the speakers (cpal, Core Audio underneath).
 cpal = "0.15"
+png = "0.18"
 # Calendar & Reminders (services/calendar.rs), ported from mac/src-tauri/src/eventkit.rs, and the
 # Calendar & Reminders sharing bits of the Foundation it needs.
 block2 = "0.6"

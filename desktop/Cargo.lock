@@ -3010,6 +3010,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-pdf-kit",
  "ort",
+ "png 0.18.1",
  "rfd",
  "security-framework",
  "serde",
