@@ -1,0 +1,454 @@
+// Pieces the grown-up's view uses (client/src/theme.css: .psec, .psec-h, .pwarn, .pcheck, .bar,
+// .chip, .field, .toggle). Kept with the parent screens so the shared components stay as they are.
+
+import { Theme } from "../theme.slint";
+import { ComboBox } from "std-widgets.slint";
+
+/// A card section: .card.psec (padding 20/22, gap 12).
+export component PCard inherits Rectangle {
+    in property <length> pad: 20px;
+    in property <length> gap: 12px;
+    in property <bool> hero: false;
+    in property <color> edge: Theme.line;
+    background: hero ? @radial-gradient(circle, #d9a3e029 0%, Theme.card 60%) : Theme.card;
+    border-radius: 18px;
+    border-width: 1px;
+    border-color: edge;
+    VerticalLayout {
+        padding: root.pad; padding-left: root.pad + 2px; padding-right: root.pad + 2px;
+        spacing: root.gap;
+        @children
+    }
+}
+
+/// The little rounded square with an icon.
+export component PIc inherits Rectangle {
+    in property <string> glyph;
+    in property <length> size: 30px;
+    width: size; height: size;
+    border-radius: size / 3;
+    background: #d9a3e024;
+    Text { text: root.glyph; font-size: root.size * 0.5; color: Theme.lilac; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+}
+
+/// A section heading with its icon (.psec-h).
+export component PHead inherits HorizontalLayout {
+    in property <string> glyph;
+    in property <string> text;
+    spacing: 10px;
+    alignment: start;
+    vertical-stretch: 0;
+    PIc { glyph: root.glyph; y: (parent.height - self.height) / 2; }
+    Text { text: root.text; font-family: Theme.serif; font-size: 20px; font-weight: 600; color: Theme.text; vertical-alignment: center; wrap: word-wrap; accessible-role: AccessibleRole.text; }
+}
+
+/// A small tile heading (.ptile-h).
+export component PTileHead inherits HorizontalLayout {
+    in property <string> glyph;
+    in property <string> text;
+    spacing: 8px;
+    alignment: start;
+    vertical-stretch: 0;
+    PIc { glyph: root.glyph; size: 26px; }
+    Text { text: root.text; font-family: Theme.sans; font-size: 13px; font-weight: 900; color: Theme.lilac-soft; vertical-alignment: center; accessible-role: AccessibleRole.text; }
+}
+
+/// .small: the quiet line under things.
+export component PSmall inherits Text {
+    in property <bool> strong: false;
+    font-family: Theme.sans;
+    font-size: 12.5px;
+    font-weight: strong ? 800 : 400;
+    color: Theme.faint;
+    wrap: word-wrap;
+    horizontal-alignment: left;
+    accessible-role: AccessibleRole.text;
+}
+
+/// A bold sub-heading inside a section.
+export component PBold inherits Text {
+    font-family: Theme.sans;
+    font-size: 14px;
+    font-weight: 800;
+    color: Theme.text;
+    wrap: word-wrap;
+    accessible-role: AccessibleRole.text;
+}
+
+/// The ember warning strip (.pwarn), with room for buttons after the words.
+export component PWarn inherits Rectangle {
+    in property <string> text;
+    in property <string> glyph: "⚠";
+    background: #f5964620;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: #f5964659;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+    HorizontalLayout {
+        padding: 12px; padding-left: 16px; padding-right: 16px; spacing: 10px;
+        Text { text: root.glyph; color: #F7C79A; font-size: 16px; vertical-alignment: center; accessible-role: none; }
+        Text { text: root.text; color: #F7C79A; font-family: Theme.sans; font-size: 14px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; accessible-role: none; }
+        @children
+    }
+}
+
+/// An empty state (.pempty-state).
+export component PEmpty inherits Rectangle {
+    in property <string> glyph: "✓";
+    in property <string> text;
+    background: Theme.card-2;
+    border-radius: 12px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+    HorizontalLayout {
+        padding: 14px; spacing: 10px;
+        Text { text: root.glyph; color: Theme.muted; font-size: 18px; vertical-alignment: center; accessible-role: none; }
+        Text { text: root.text; color: Theme.muted; font-family: Theme.sans; font-size: 14px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; accessible-role: none; }
+    }
+}
+
+/// The round tick or warning beside a check (.pcheck-dot).
+export component PDot inherits Rectangle {
+    in property <bool> ok;
+    width: 24px; height: 24px; border-radius: 12px;
+    background: ok ? #7fd8a42e : #f596462e;
+    Text { text: root.ok ? "✓" : "⚠"; color: root.ok ? Theme.ok : #F7B57A; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+}
+
+/// One line of the set-up checklist (.pcheck).
+export component PCheckRow inherits HorizontalLayout {
+    in property <bool> ok;
+    in property <string> label;
+    in property <string> detail;
+    spacing: 10px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: label + (ok ? ": ok. " : ": needs attention. ") + detail;
+    VerticalLayout { alignment: start; PDot { ok: root.ok; } }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 2px;
+        Text { text: root.label; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; wrap: word-wrap; accessible-role: none; }
+        Text { text: root.detail; font-family: Theme.sans; font-size: 12.5px; color: Theme.faint; wrap: word-wrap; accessible-role: none; }
+    }
+}
+
+/// A progress bar (.bar).
+export component PBar inherits Rectangle {
+    in property <float> pct;
+    in property <brush> fill: Theme.lilac;
+    height: 6px;
+    border-radius: self.height / 2;
+    background: Theme.line-soft;
+    accessible-role: progress-indicator;
+    accessible-value: round(pct) + "%";
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.pct, 0, 100) / 100;
+        height: parent.height;
+        border-radius: parent.height / 2;
+        background: root.fill;
+    }
+}
+
+/// A pill (.chip), on or off.
+export component PChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on: false;
+    in property <bool> enabled: true;
+    in property <bool> radio: false;
+    in property <length> h: 40px;
+    callback clicked;
+    min-height: h;
+    min-width: t.preferred-width + 30px;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: on ? Theme.lilac : ta.has-hover ? Theme.card-hi : Theme.card;
+    border-width: on ? 0 : 1px;
+    border-color: Theme.line;
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-checkable: radio;
+    accessible-checked: on;
+    accessible-action-default => { if (enabled) { root.clicked(); } }
+    t := Text { text: root.text; font-family: Theme.sans; font-size: root.h < 36px ? 13px : 14px; font-weight: 800; color: root.on ? Theme.ink : Theme.text-2; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { enabled: root.enabled; key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px; border-radius: self.height / 2; border-width: fs.has-focus ? Theme.focus-width : 0; border-color: Theme.lilac; }
+}
+
+/// The web's toggle: the switch first, then its words.
+export component PToggle inherits Rectangle {
+    in property <string> label;
+    in property <string> sub;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    min-height: 44px;
+    accessible-role: switch;
+    accessible-label: sub == "" ? label : label + " · " + sub;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-action-default => { root.flip(); }
+    function flip() { if (enabled) { checked = !checked; toggled(checked); } }
+    HorizontalLayout {
+        spacing: 14px;
+        Rectangle {
+            width: 58px; height: 36px; y: (parent.height - self.height) / 2;
+            border-radius: 18px;
+            background: root.checked ? Theme.lilac : Theme.card-hi;
+            border-width: fs.has-focus ? Theme.focus-width : 0px;
+            border-color: Theme.lilac-soft;
+            animate background { duration: Theme.quick; }
+            Rectangle {
+                width: 28px; height: 28px; y: 4px; border-radius: 14px;
+                x: root.checked ? parent.width - self.width - 4px : 4px;
+                background: root.checked ? Theme.ink : Theme.faint;
+                animate x { duration: Theme.quick; }
+            }
+        }
+        if root.label != "" || root.sub != "": VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.label; color: Theme.text-2; font-family: Theme.sans; font-size: 15px; wrap: word-wrap; accessible-role: none; }
+            if root.sub != "": Text { text: root.sub; color: Theme.faint; font-family: Theme.sans; font-size: 12.5px; wrap: word-wrap; accessible-role: none; }
+        }
+    }
+    TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { fs.focus(); root.flip(); } }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.flip(); return accept; } reject }
+    }
+}
+
+/// A tick box with words beside it.
+export component PCheck inherits Rectangle {
+    in property <string> label;
+    in property <string> bold;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    min-height: 24px;
+    accessible-role: checkbox;
+    accessible-label: bold + " " + label;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-enabled: enabled;
+    accessible-action-default => { root.flip(); }
+    function flip() { if (enabled) { checked = !checked; toggled(checked); } }
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 2px;
+            Rectangle {
+                width: 18px; height: 18px; border-radius: 4px;
+                background: root.checked ? Theme.lilac : Theme.card-2;
+                border-width: fs.has-focus ? 2px : 1px;
+                border-color: fs.has-focus ? Theme.lilac-soft : Theme.field-line;
+                opacity: root.enabled ? 1 : 0.45;
+                if root.checked: Text { text: "✓"; color: Theme.ink; font-size: 12px; font-weight: 900; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            @children
+            if root.bold != "": Text { text: root.bold; color: Theme.text; font-family: Theme.sans; font-size: 12.5px; font-weight: 800; wrap: word-wrap; accessible-role: none; }
+            if root.label != "": Text { text: root.label; color: Theme.faint; font-family: Theme.sans; font-size: 12.5px; wrap: word-wrap; accessible-role: none; }
+        }
+    }
+    TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { fs.focus(); root.flip(); } }
+    fs := FocusScope { enabled: root.enabled; key-pressed(e) => { if (e.text == " ") { root.flip(); return accept; } reject } }
+}
+
+/// The label above a form control (label.field).
+export component PLabel inherits Text {
+    font-family: Theme.sans; font-size: 14px; font-weight: 800;
+    color: Theme.text-3;
+    wrap: word-wrap;
+    accessible-role: none;
+}
+
+/// A one-line text box (.input), with an optional label above and an error below.
+export component PInput inherits VerticalLayout {
+    accessible-role: none;
+    in property <string> label;
+    in property <string> placeholder;
+    in property <string> error;
+    in property <bool> password: false;
+    in property <bool> enabled: true;
+    in-out property <string> text;
+    callback edited(string);
+    callback accepted();
+    forward-focus: input;
+    spacing: 6px;
+    if label != "": PLabel { text: root.label; }
+    Rectangle {
+        min-height: 46px;
+        background: Theme.card-2;
+        border-radius: 12px;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: root.error != "" ? Theme.ember : input.has-focus ? Theme.lilac : Theme.field-line;
+        opacity: root.enabled ? 1 : 0.6;
+        input := TextInput {
+            x: 14px; width: parent.width - 28px;
+            text <=> root.text;
+            enabled: root.enabled;
+            input-type: root.password ? InputType.password : InputType.text;
+            font-family: Theme.sans; font-size: 15px;
+            color: Theme.text;
+            selection-background-color: Theme.plum;
+            vertical-alignment: center;
+            single-line: true;
+            accessible-label: root.accessible-label != "" ? root.accessible-label : root.label != "" ? root.label : root.placeholder;
+            accessible-placeholder-text: root.placeholder;
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(); }
+        }
+        if root.text == "" && !input.has-focus: Text {
+            x: 14px; width: parent.width - 28px; height: parent.height;
+            text: root.placeholder; color: Theme.faint;
+            font-family: Theme.sans; font-size: 15px;
+            vertical-alignment: center; overflow: elide;
+            accessible-role: none;
+        }
+    }
+    if error != "": Text { text: root.error; color: Theme.ember; font-family: Theme.sans; font-size: 12.5px; font-weight: 700; wrap: word-wrap; accessible-role: AccessibleRole.text; accessible-live-region: polite; }
+}
+
+/// A text box over several lines (.textarea).
+export component PArea inherits VerticalLayout {
+    accessible-role: none;
+    in property <string> label;
+    in property <string> placeholder;
+    in property <length> min-h: 90px;
+    in property <bool> mono: false;
+    in-out property <string> text;
+    callback edited(string);
+    forward-focus: input;
+    spacing: 6px;
+    @children
+    if label != "": PLabel { text: root.label; }
+    Rectangle {
+        min-height: max(root.min-h, input.preferred-height + 24px);
+        background: Theme.card-2;
+        border-radius: 12px;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? Theme.lilac : Theme.field-line;
+        input := TextInput {
+            x: 14px; y: 12px; width: parent.width - 28px; height: parent.height - 24px;
+            text <=> root.text;
+            single-line: false;
+            wrap: word-wrap;
+            font-family: root.mono ? "Menlo" : Theme.sans; font-size: 15px;
+            color: Theme.text;
+            selection-background-color: Theme.plum;
+            accessible-label: root.accessible-label != "" ? root.accessible-label : root.label != "" ? root.label : root.placeholder;
+            accessible-placeholder-text: root.placeholder;
+            edited => { root.edited(self.text); }
+        }
+        if root.text == "" && !input.has-focus: Text {
+            x: 14px; y: 12px; width: parent.width - 28px;
+            text: root.placeholder; color: Theme.faint;
+            font-family: Theme.sans; font-size: 15px; wrap: word-wrap;
+            accessible-role: none;
+        }
+    }
+}
+
+/// A choice from a list (.select): `values` are what's saved, `labels` what's shown.
+export component PSelect inherits VerticalLayout {
+    accessible-role: none;
+    in property <string> label;
+    in property <[string]> labels;
+    in property <[string]> values;
+    in-out property <string> value;
+    callback picked(string);
+    spacing: 6px;
+    if label != "": PLabel { text: root.label; }
+    ComboBox {
+        model: root.labels;
+        current-index: root.index-of(root.value);
+        accessible-label: root.accessible-label != "" ? root.accessible-label : root.label;
+        selected(t) => {
+            root.value = root.values[self.current-index];
+            root.picked(root.value);
+        }
+    }
+    pure function index-of(v: string) -> int {
+        // Up to 12 choices (every select in the parent view has fewer).
+        if (values.length > 0 && values[0] == v) { return 0; }
+        if (values.length > 1 && values[1] == v) { return 1; }
+        if (values.length > 2 && values[2] == v) { return 2; }
+        if (values.length > 3 && values[3] == v) { return 3; }
+        if (values.length > 4 && values[4] == v) { return 4; }
+        if (values.length > 5 && values[5] == v) { return 5; }
+        if (values.length > 6 && values[6] == v) { return 6; }
+        if (values.length > 7 && values[7] == v) { return 7; }
+        if (values.length > 8 && values[8] == v) { return 8; }
+        if (values.length > 9 && values[9] == v) { return 9; }
+        if (values.length > 10 && values[10] == v) { return 10; }
+        if (values.length > 11 && values[11] == v) { return 11; }
+        return -1;
+    }
+}
+
+/// A row in a list of things (.memrow).
+export component PRow inherits Rectangle {
+    background: Theme.card;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.line;
+    min-height: 48px;
+    HorizontalLayout {
+        padding: 10px; padding-left: 12px; spacing: 10px;
+        @children
+    }
+}
+
+/// A rule across a card, like .preport / .psummary's border-top.
+export component PRule inherits Rectangle {
+    height: 1px;
+    background: Theme.line-soft;
+}
+
+/// Monospace text (pre, code).
+export component PMono inherits Text {
+    font-family: "Menlo";
+    font-size: 12.5px;
+    color: Theme.faint;
+    wrap: word-wrap;
+    accessible-role: AccessibleRole.text;
+}
+
+/// A "details" disclosure's summary line; put what it opens after it, under `if open`.
+export component PDetails inherits VerticalLayout {
+    in property <string> summary;
+    in-out property <bool> open;
+    in property <bool> small: true;
+    callback toggled(bool);
+    spacing: 10px;
+    Rectangle {
+        height: t.preferred-height + 6px;
+        accessible-role: button;
+        accessible-label: summary;
+        accessible-expandable: true;
+        accessible-expanded: root.open;
+        accessible-action-default => { root.open = !root.open; root.toggled(root.open); }
+        t := Text {
+            x: 0;
+            text: (root.open ? "▾ " : "▸ ") + root.summary;
+            font-family: Theme.sans; font-size: root.small ? 13px : 15px; font-weight: 800;
+            color: Theme.lilac-soft;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            width: parent.width;
+            accessible-role: none;
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.open = !root.open; root.toggled(root.open); } }
+        fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.open = !root.open; root.toggled(root.open); return accept; } reject } }
+        Rectangle { border-radius: 6px; border-width: fs.has-focus ? Theme.focus-width : 0; border-color: Theme.lilac; }
+    }
+}

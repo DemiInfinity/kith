@@ -1,0 +1,60 @@
+// Create (the CreateMenu in client/src/App.tsx): the menu of making things. Driven by
+// app/src/features/create.rs through CreateStore.
+
+import { Theme } from "../theme.slint";
+import { Page, Hand, ScreenTitle, Pair, Half, CardButton } from "../components/learning.slint";
+
+export struct CreateEntry { to: string, glyph: string, title: string, sub: string }
+
+/// This area's state and callbacks, set and answered by app/src/features/create.rs.
+export global CreateStore {
+    in property <bool> loaded;
+    in property <[CreateEntry]> entries;
+    callback go(string);
+}
+
+/// A row card: an icon, a bold line and a small line (button.card with flex-direction: row).
+export component MenuCard inherits CardButton {
+    in property <string> glyph;
+    in property <string> title;
+    in property <string> sub;
+    label: title + ". " + sub;
+    HorizontalLayout {
+        spacing: 14px;
+        Text { text: root.glyph; font-size: 22px; color: Theme.lilac; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.title; font-family: Theme.sans; font-size: 16px; font-weight: 800; color: Theme.text; wrap: word-wrap; accessible-role: none; }
+            Text { text: root.sub; font-family: Theme.sans; font-size: 13px; color: Theme.faint; wrap: word-wrap; accessible-role: none; }
+        }
+    }
+}
+
+export component CreateScreen inherits Rectangle {
+    background: Theme.hearth;
+    Page {
+        VerticalLayout {
+            spacing: 0px;
+            Hand { text: @tr("make something"); }
+            ScreenTitle { text: @tr("Create"); }
+        }
+        for i in ceil(CreateStore.entries.length / 2): Pair {
+            Half {
+                MenuCard {
+                    property <CreateEntry> e: CreateStore.entries[i * 2];
+                    glyph: e.glyph; title: e.title; sub: e.sub;
+                    clicked => { CreateStore.go(e.to); }
+                }
+            }
+            Half {
+                if i * 2 + 1 < CreateStore.entries.length: MenuCard {
+                    property <CreateEntry> e: CreateStore.entries[i * 2 + 1];
+                    glyph: e.glyph; title: e.title; sub: e.sub;
+                    clicked => { CreateStore.go(e.to); }
+                }
+            }
+        }
+    }
+}

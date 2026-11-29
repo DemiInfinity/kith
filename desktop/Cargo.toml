@@ -1,0 +1,42 @@
+# Kith for the desktop: native Rust and Slint, no web view (docs/desktop.md).
+#
+#   core/  kith-core: the server's shapes, the API client, sign-in, Markdown, chat state, the update
+#          check. Plain Rust, no UI, so it's tested on any machine.
+#   app/   kith-desktop: the Slint UI, the feature screens and the Mac services (Keychain,
+#          notifications, installing updates). Builds Kith.app.
+#
+# Not part of the npm workspaces or the Docker image (desktop/ is in .dockerignore).
+
+[workspace]
+resolver = "3"
+members = ["core", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+rust-version = "1.88"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3.5", features = ["json", "platform-verifier"] }
+url = "2"
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"
+pulldown-cmark = { version = "0.13", default-features = false }
+minisign-verify = "0.3"
+semver = "1"
+thiserror = "2"
+flate2 = "1"
+tar = "0.4"
+plist = "1"
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

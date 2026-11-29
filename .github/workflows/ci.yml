@@ -48,3 +48,28 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('mac/src-tauri/Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
       - run: cargo test --locked
+
+  desktop:
+    name: Desktop app (cargo test, clippy, parity)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/target
+          key: cargo-desktop-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
+          restore-keys: cargo-desktop-${{ runner.os }}-
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # The checklist must cover every web screen and API route (docs/desktop.md › Keeping parity).
+      - run: node tools/parity.mjs --check

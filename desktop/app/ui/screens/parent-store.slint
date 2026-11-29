@@ -1,0 +1,285 @@
+// The grown-up's view: its state, set and answered by app/src/features/parent.rs.
+
+import { MdRow } from "../components/markdown.slint";
+
+export struct PCheckItem { ok: bool, label: string, detail: string }
+export struct PTileItem { glyph: string, label: string, value: string, cap: string, pct: float, sub: string, sky: bool }
+export struct PReportItem { level: string, words: string, text: string, when: string }
+export struct PSummaryItem { week: string, text: string }
+export struct PSpendItem { kind: string, bucket: string, calls: string, cost: string }
+export struct PToolLogItem { when: string, connection: string, tool: string, level: string, ok: string, result: string }
+export struct PTestMsg { mine: bool, rows: [MdRow], plain: string, meta: string }
+export struct PLangAsk { code: string, title: string, rest: string, unlisted: bool, name: string }
+export struct PLangItem { code: string, name: string, native: string, sub: string, line: string, week: string, level: string, enabled: bool }
+export struct PDiskInfo { total: string, cap: string, total-pct: float, over-total: bool, has-desk: bool, desk: string, desk-pct: float, over-desk: bool, line: string, warn: string }
+export struct PBeat { when: string, outcome: string, note: string }
+export struct PBudgetBox { key: string, label: string, raw: string, error: string }
+export struct PVoiceRow { label: string, voice: string }
+export struct PHelpline { name: string, number: string, sub: string, kind: string, locked: bool, title: string }
+export struct PPerson { person: string, name: string, app: string, line: string }
+
+/// The settings form, edited in place (two-way) and read back by Rust.
+export struct PForm {
+    notify-now: bool, notify-today: bool, notify-fyi: bool, notify-weekly: bool, notify-budget: bool, show-summary: bool,
+    checklist: string,
+    desk-share: float, reset-day: string,
+    whisper: string, stt-host: string, stt-port: string, tts-host: string, tts-port: string,
+    total-gb: string, desk-gb: string, keep-days: string,
+    quiet-start: string, quiet-end: string, checkins: string, retention: string,
+    doc: string, family: string,
+    web-enabled: bool, web-mode: string,
+    cat-adult: bool, cat-gambling: bool, cat-dating: bool, cat-social: bool, cat-harm: bool, cat-proxies: bool,
+    blocked: string, block-lists: string, sites: string, asset-hosts: string, search: string,
+    chat-enabled: bool, chat-engine: string, chat-max: string,
+}
+
+export struct PToolItem { name: string, title: string, sub: string, status: string, status-kind: int, description: string, why: string, checked: bool, disabled: bool, forbidden: bool }
+
+export struct PConn {
+    idx: int, id: string, glyph: string, name: string, enabled: bool, level: string,
+    status: string, status-warn: bool, about: string,
+    kind: string, is-mcp: bool, url: string, token-env: string, auth-header: string, transport: string, allow-lan: bool,
+    entities: string, sites: string, account: string, f-edit: bool, f-calendar: bool, f-tasks: bool,
+    removable: bool, open: bool, advanced: bool, setup: string,
+    token-where: string, token-stored: bool, token-draft: string, token-msg: string, can-store: bool,
+    legacy: string, busy: bool, msg: string,
+    has-insp: bool, insp-error: string, insp-url-changed: bool, insp-missing: string, tools: [PToolItem], picked: int,
+}
+
+export struct PCatItem { preset: string, name: string, about: string }
+export struct PRegItem {
+    name: string, title: string, meta: string, description: string,
+    unsuitable: string, signin: bool, blocked: string, token: string, details: bool,
+    github: string, website: string, repository: string,
+}
+export struct PSkillItem { id: int, name: string, command: string, description: string, enabled: bool }
+export struct PUpVersion { app: string, name: string, version: string, current: bool, line: string, notes: string, roll-back: bool }
+export struct PUpApp { name: string, versions: [PUpVersion], reported: string }
+
+export global ParentStore {
+    // ── Shared ──
+    in property <bool> loaded;
+    in property <string> pip-name: "Pip";
+    in property <string> child-name: "your child";
+    in property <string> look: "buddy";
+    in property <string> mode: "full";
+    in property <string> power: "";
+    in property <int> now-reports;
+    /// Bumped to ask the settings list to scroll to `jump`.
+    in-out property <string> jump;
+    in property <int> jump-tick;
+
+    // The confirm sheet (the web's confirm()).
+    in property <string> confirm-text;
+    in property <bool> confirm-open;
+    callback confirm-yes();
+    callback confirm-no();
+
+    // ── Overview ──
+    in property <bool> api-ready: true;
+    in property <string> month;
+    in property <string> hard-stop;
+    in property <float> month-pct;
+    in property <float> proj-pct;
+    in property <string> projection;
+    in property <[PCheckItem]> checks;
+    in property <[PTileItem]> tiles;
+    in property <bool> has-disk;
+    in property <PDiskInfo> disk;
+    in property <bool> transparency-loaded;
+    in property <[PReportItem]> reports;
+    in property <[PSummaryItem]> summaries;
+    in property <[PSpendItem]> spend;
+    in property <[PToolLogItem]> tool-log;
+    in property <string> test-report-msg;
+    callback send-test-report();
+    callback add-key();
+
+    // Try a chat
+    in property <[PTestMsg]> test-msgs;
+    in property <bool> test-busy;
+    in property <string> test-error;
+    in-out property <string> test-draft;
+    in property <int> test-tick;
+    callback test-send(string);
+    callback test-clear();
+
+    // Languages
+    in property <bool> langs-loaded;
+    in property <[PLangAsk]> lang-asks;
+    in property <[PLangItem]> langs;
+    in property <[string]> lang-add-labels;
+    in property <[string]> lang-add-values;
+    in-out property <string> lang-add: "";
+    in-out property <string> lang-custom;
+    in property <string> lang-error;
+    callback lang-decide(string, bool);
+    callback lang-add-unlisted(string);
+    callback lang-dismiss(string);
+    callback lang-level(string, string);
+    callback lang-enable(string, bool);
+    callback lang-remove(string, string);
+    callback lang-add-it();
+
+    // ── Settings and connectors (one form, like the web's SettingsForm) ──
+    in-out property <PForm> form;
+    in property <[PBudgetBox]> budgets;
+    in property <[PVoiceRow]> voices;
+    in property <[PHelpline]> helplines;
+    in property <string> helpline-error;
+    in property <string> fixed-core;
+    in property <bool> doc-edited;
+    in property <string> split-line;
+    in property <bool> dirty;
+    in property <string> blocked;
+    in property <string> save-msg;
+    in property <bool> saving;
+    callback touched();
+    callback save();
+    callback budget-edit(int, string);
+    callback voice-edit(int, string, string);
+    callback helpline-edit(int, string, string);
+    callback helpline-remove(int);
+    callback helpline-add();
+    callback reset-doc();
+    callback clear-browser();
+
+    // The API key
+    in property <bool> key-loaded;
+    in property <bool> key-set;
+    in property <string> key-hint;
+    in property <bool> key-from-here;
+    in property <bool> key-can-store: true;
+    in property <bool> key-busy;
+    in property <string> key-msg;
+    in-out property <string> key-draft;
+    callback key-save();
+    callback key-remove();
+
+    // Notifications to you
+    in property <string> push-msg;
+    callback push-test();
+
+    // Heartbeat
+    in property <[PBeat]> beats;
+    in-out property <bool> beats-open;
+
+    // Voice check
+    in property <bool> voice-busy;
+    in property <bool> voice-has;
+    in property <bool> stt-ok;
+    in property <string> stt-title;
+    in property <string> stt-line;
+    in property <bool> tts-ok;
+    in property <string> tts-title;
+    in property <string> tts-line;
+    in property <string> voice-mismatch;
+    callback voice-check();
+
+    // Storage
+    in property <bool> settings-disk;
+
+    // Who's signed in
+    in property <bool> sessions-gone;
+    in property <bool> sessions-loaded;
+    in property <[PPerson]> people;
+    in property <string> sessions-msg;
+    callback sign-out-person(string, string, string);
+    callback sign-out-everyone();
+
+    // App updates
+    in property <bool> updates-gone;
+    in property <bool> updates-loaded;
+    in property <bool> key-usable;
+    in property <string> key-line;
+    in property <[PUpApp]> up-apps;
+    in property <string> up-msg;
+    in-out property <string> up-app: "child";
+    in-out property <string> up-target: "darwin";
+    in-out property <string> up-arch: "universal";
+    in-out property <string> up-version;
+    in-out property <string> up-notes;
+    in property <string> up-file;
+    in property <string> up-sig;
+    in property <bool> up-is-tar;
+    in property <bool> up-busy;
+    in property <string> up-form-msg;
+    in property <[string]> up-app-labels;
+    in property <[string]> up-app-values;
+    callback up-pick-file();
+    callback up-pick-sig();
+    callback up-send();
+    callback up-make-current(string, string, string, bool);
+    callback up-delete(string, string, string);
+
+    // Connectors
+    /// The connector cards in three columns (.pconns), each knowing its place in the list.
+    in property <[[PConn]]> conn-cols;
+    in property <[PCatItem]> catalogue;
+    in property <bool> conns-full;
+    callback conn-add-mcp();
+    callback conn-add-preset(string);
+    callback conn-add-kind(string, string);
+    callback conn-text(int, string, string);
+    callback conn-bool(int, string, bool);
+    callback conn-check(int);
+    callback conn-approve(int);
+    callback conn-tool(int, string, bool);
+    callback conn-token-save(int);
+    callback conn-token-remove(int);
+    callback conn-remove(int);
+    in-out property <bool> specific-open;
+    // The briefing card
+    in-out property <bool> briefing-open;
+    in property <string> briefing-sub;
+    in property <string> briefing-text;
+    callback briefing-toggled(bool);
+    // Google set-up guide (in the Google Drive card)
+    in property <bool> google-loaded;
+    in property <string> google-connect;
+    in property <bool> google-https;
+    in property <string> google-origin;
+    in property <string> google-redirect;
+    in property <string> google-apis;
+    in property <[string]> google-scopes;
+    in property <bool> google-sensitive;
+    in property <[PCheckItem]> google-ticks;
+    in-out property <bool> google-open;
+    in property <string> copied;
+    callback copy(string);
+    callback open-link(string);
+
+    // Registry search
+    in-out property <string> reg-q;
+    in property <bool> reg-busy;
+    in property <string> reg-msg;
+    in property <[PRegItem]> reg-results;
+    in property <string> reg-left;
+    in property <bool> reg-more;
+    callback reg-search();
+    callback reg-next();
+    callback reg-use(string);
+
+    // ── Skills ──
+    in property <bool> skills-loaded;
+    in property <int> skill-count;
+    /// The skill cards in three columns.
+    in property <[[PSkillItem]]> skill-cols;
+    in property <[string]> examples;
+    /// -1 not editing, 0 a new one, otherwise the skill's id.
+    in property <int> editing: -1;
+    in-out property <string> d-name;
+    in-out property <string> d-command;
+    in-out property <string> d-description;
+    in-out property <string> d-body;
+    in-out property <bool> d-enabled: true;
+    in property <string> d-error;
+    callback skill-new();
+    callback skill-example(string);
+    callback skill-edit(int);
+    callback skill-save();
+    callback skill-cancel();
+    callback skill-toggle(int, bool);
+    callback skill-delete(int, string);
+    callback command-typed(string);
+}

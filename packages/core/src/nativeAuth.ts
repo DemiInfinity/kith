@@ -1,5 +1,6 @@
 // Signing in from a native app (desktop or phone). The server side is server/src/auth-native.ts;
-// docs/react-native.md ("Signing in") has the whole picture. In short:
+// docs/desktop.md ("Signing in") has the whole picture; the desktop app (desktop/, Rust) has its own
+// port of this in desktop/core/src/auth.rs. In short:
 //
 //   1. The app makes a random verifier and sends only its SHA-256 (the challenge):
 //      POST /auth/native/start {app, device, challenge} → {id, code, loginPath, callbackScheme}.

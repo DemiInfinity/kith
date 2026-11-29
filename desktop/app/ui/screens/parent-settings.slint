@@ -1,0 +1,516 @@
+// Kith Parent › Settings (client/src/screens/Parent.tsx SettingsForm, ApiKeyCard, SessionsCard,
+// components/AppUpdates.tsx AppUpdatesCard): the section list on the left, every section as a
+// card, and the save bar. Only what changed here is saved.
+
+import { Theme } from "../theme.slint";
+import { ScrollView, Slider } from "std-widgets.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { ParentStore } from "parent-store.slint";
+import { PCard, PHead, PSmall, PBold, PWarn, PCheckRow, PDot, PToggle, PInput, PArea, PSelect, PRow, PMono, PLabel, PDetails } from "parent-bits.slint";
+import { StorageBars } from "parent-overview.slint";
+
+/// The bar at the bottom (.psave).
+export component SaveBar inherits Rectangle {
+    in property <string> button;
+    background: #241820eb;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: Theme.line;
+    drop-shadow-blur: 30px;
+    drop-shadow-color: #00000059;
+    HorizontalLayout {
+        padding: 12px; padding-left: 16px; spacing: 14px;
+        alignment: end;
+        Rectangle { horizontal-stretch: 1; }
+        if ParentStore.dirty: Text { text: @tr("Unsaved changes."); font-family: Theme.sans; font-size: 13px; font-weight: 800; color: Theme.text; vertical-alignment: center; accessible-role: none; }
+        Text {
+            text: ParentStore.dirty
+                ? (ParentStore.blocked != "" ? ParentStore.blocked : (ParentStore.save-msg != "" && ParentStore.save-msg != @tr("Saved.") ? ParentStore.save-msg : @tr("Press Save to keep them.")))
+                : (ParentStore.save-msg != "" ? ParentStore.save-msg : @tr("Changes are saved when you press Save."));
+            font-family: Theme.sans; font-size: 13px; color: Theme.faint; wrap: word-wrap;
+            horizontal-alignment: left; vertical-alignment: center; horizontal-stretch: 0;
+            accessible-role: AccessibleRole.text;
+            accessible-label: (ParentStore.dirty ? @tr("Unsaved changes. ") : "") + self.text;
+            accessible-live-region: polite;
+        }
+        KButton {
+            text: ParentStore.saving ? @tr("Saving…") : root.button;
+            enabled: !ParentStore.saving && ParentStore.dirty && ParentStore.blocked == "";
+            clicked => { ParentStore.save(); }
+        }
+    }
+}
+
+component NavLink inherits Rectangle {
+    in property <string> glyph;
+    in property <string> text;
+    callback clicked;
+    height: 40px;
+    border-radius: 10px;
+    background: ta.has-hover ? Theme.card : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 12px; spacing: 10px;
+        Text { text: root.glyph; font-size: 14px; color: Theme.muted; vertical-alignment: center; width: 18px; accessible-role: none; }
+        Text { text: root.text; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: ta.has-hover ? Theme.text : Theme.muted; vertical-alignment: center; accessible-role: none; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: 10px; border-width: fs.has-focus ? Theme.focus-width : 0; border-color: Theme.lilac; }
+}
+
+component ApiKeyCard inherits PCard {
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: @tr("Claude (Anthropic API key)");
+    PHead { glyph: "✨"; text: @tr("Claude (Anthropic API key)"); }
+    PSmall { text: @tr("Make the key on an API organisation in the Anthropic Console (Settings › API keys), and set a monthly limit there too. The key is checked with Anthropic, stored encrypted on your home server, and never shown again, only its last four characters."); }
+    Rectangle {
+        background: Theme.card-2; border-radius: 12px;
+        HorizontalLayout {
+            padding: 12px; padding-left: 14px; spacing: 10px;
+            VerticalLayout { alignment: center; PDot { ok: ParentStore.key-set; } }
+            Text {
+                text: !ParentStore.key-loaded ? "…" : ParentStore.key-set ? ParentStore.key-hint : @tr("No key yet, so {} can’t think.", ParentStore.pip-name);
+                font-family: Theme.sans; font-size: 15px; color: Theme.text; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1;
+                accessible-role: AccessibleRole.text;
+            }
+            if ParentStore.key-from-here: KButton { text: @tr("Remove"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.key-remove(); } }
+        }
+    }
+    if ParentStore.key-loaded && !ParentStore.key-can-store: PWarn {
+        text: @tr("To save a key here, the server needs KITH_SECRET_KEY first (64 hex characters: openssl rand -hex 32). See docs/setup.md.");
+    }
+    if !ParentStore.key-loaded || ParentStore.key-can-store: HorizontalLayout {
+        spacing: 10px;
+        PInput {
+            horizontal-stretch: 1;
+            password: true;
+            text <=> ParentStore.key-draft;
+            label: "";
+            placeholder: ParentStore.key-set ? @tr("Paste a new key to replace it") : "sk-ant-…";
+            accessible-label: @tr("Anthropic API key");
+            accepted => { if (ParentStore.key-draft != "") { ParentStore.key-save(); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            KButton {
+                text: ParentStore.key-busy ? @tr("Checking…") : ParentStore.key-set ? @tr("Replace key") : @tr("Save key");
+                small: true; enabled: !ParentStore.key-busy && ParentStore.key-draft != "";
+                clicked => { ParentStore.key-save(); }
+            }
+        }
+    }
+    if ParentStore.key-msg != "": PSmall { text: ParentStore.key-msg; accessible-live-region: polite; }
+}
+
+component SessionsCard inherits PCard {
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: @tr("Who’s signed in");
+    PHead { glyph: "👥"; text: @tr("Who’s signed in"); }
+    PSmall { text: @tr("Everyone with Kith open on a phone, computer or Mac. If a device is lost or shared, sign that person out; they’ll need your family’s sign-in to get back in. Grown-up sessions last 7 days."); }
+    if !ParentStore.sessions-loaded: PSmall { text: @tr("Checking…"); }
+    if ParentStore.sessions-loaded && ParentStore.people.length == 0: PSmall { text: @tr("Nobody else is signed in."); }
+    for p in ParentStore.people: PRow {
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 2px; alignment: center;
+            HorizontalLayout {
+                spacing: 6px; alignment: start;
+                Text { text: p.name; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; accessible-role: AccessibleRole.text; }
+                PSmall { text: "· " + p.app; vertical-alignment: center; }
+            }
+            PSmall { text: p.line; }
+        }
+        VerticalLayout { alignment: center; KButton { text: @tr("Sign out"); label: @tr("Sign out {}", p.name); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.sign-out-person(p.person, p.name, p.app); } } }
+    }
+    HorizontalLayout {
+        spacing: 10px; alignment: start;
+        KButton { text: @tr("✕ Sign out everywhere"); label: @tr("Sign out everywhere"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.sign-out-everyone(); } }
+        if ParentStore.sessions-msg != "": PSmall { text: ParentStore.sessions-msg; vertical-alignment: center; accessible-live-region: polite; }
+    }
+}
+
+component FileBox inherits VerticalLayout {
+    in property <string> label;
+    in property <string> file;
+    callback pick();
+    spacing: 6px;
+    PLabel { text: root.label; }
+    HorizontalLayout {
+        spacing: 10px;
+        KButton { text: @tr("Choose file…"); label: root.label; kind: ButtonKind.secondary; small: true; clicked => { root.pick(); } }
+        PSmall { text: root.file == "" ? @tr("No file chosen") : root.file; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+    }
+}
+
+component UpdatesCard inherits PCard {
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: @tr("App updates");
+    PHead { glyph: "💻"; text: @tr("App updates"); }
+    PSmall { text: @tr("The Mac apps update from here, your own Kith server, not from the internet. Upload a new build and they’ll offer it within a day. Every build must be signed with your family’s update key; anything else is refused here, and again by the apps."); }
+    if !ParentStore.updates-loaded: PSmall { text: @tr("Checking…"); }
+    if ParentStore.updates-loaded && !ParentStore.key-usable: PWarn { text: ParentStore.key-line; }
+    if ParentStore.updates-loaded && ParentStore.key-usable: PSmall { text: ParentStore.key-line; }
+    if ParentStore.updates-loaded && ParentStore.key-usable: VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            PSelect { label: @tr("App"); horizontal-stretch: 1; labels: ParentStore.up-app-labels; values: ParentStore.up-app-values; value <=> ParentStore.up-app; }
+            PSelect {
+                label: @tr("Platform"); horizontal-stretch: 1;
+                labels: [@tr("Mac"), @tr("Windows"), @tr("Linux")]; values: ["darwin", "windows", "linux"];
+                value <=> ParentStore.up-target;
+                picked(t) => { ParentStore.up-arch = t == "darwin" ? "universal" : "x86_64"; }
+            }
+            if ParentStore.up-target == "darwin": PSelect {
+                label: @tr("Processor"); horizontal-stretch: 1;
+                labels: [@tr("Universal (both kinds of Mac)"), @tr("Apple silicon"), @tr("Intel")]; values: ["universal", "aarch64", "x86_64"];
+                value <=> ParentStore.up-arch;
+            }
+            if ParentStore.up-target != "darwin": PSelect {
+                label: @tr("Processor"); horizontal-stretch: 1;
+                labels: [@tr("ARM (aarch64)"), "x86_64"]; values: ["aarch64", "x86_64"];
+                value <=> ParentStore.up-arch;
+            }
+            PInput { label: @tr("Version"); horizontal-stretch: 1; placeholder: "0.5.0"; text <=> ParentStore.up-version; }
+        }
+        PInput { label: @tr("What’s new (shown when it asks to install)"); text <=> ParentStore.up-notes; }
+        HorizontalLayout {
+            spacing: 10px;
+            FileBox { horizontal-stretch: 1; label: @tr("The build (.app.tar.gz, or a .tar with its .sig)"); file: ParentStore.up-file; pick => { ParentStore.up-pick-file(); } }
+            if !ParentStore.up-is-tar: FileBox { horizontal-stretch: 1; label: @tr("Its signature (.sig)"); file: ParentStore.up-sig; pick => { ParentStore.up-pick-sig(); } }
+        }
+        HorizontalLayout {
+            spacing: 10px; alignment: start;
+            KButton { text: ParentStore.up-busy ? @tr("Uploading…") : @tr("☁ Upload"); label: @tr("Upload"); kind: ButtonKind.secondary; small: true; enabled: !ParentStore.up-busy; clicked => { ParentStore.up-send(); } }
+            if ParentStore.up-form-msg != "": PSmall { text: ParentStore.up-form-msg; vertical-alignment: center; accessible-live-region: polite; }
+        }
+    }
+    if ParentStore.updates-loaded && ParentStore.up-apps.length == 0: PSmall { text: @tr("Nothing uploaded yet."); }
+    for a in ParentStore.up-apps: VerticalLayout {
+        spacing: 6px;
+        PBold { text: a.name; }
+        for v in a.versions: PRow {
+            VerticalLayout {
+                horizontal-stretch: 1; spacing: 2px; alignment: center;
+                HorizontalLayout {
+                    spacing: 4px; alignment: start;
+                    Text { text: v.version; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; accessible-role: AccessibleRole.text; }
+                    if v.current: PSmall { text: @tr(" · handed out now"); vertical-alignment: center; }
+                }
+                PSmall { text: v.line; }
+                if v.notes != "": PSmall { text: v.notes; }
+            }
+            if !v.current: VerticalLayout { alignment: center; KButton { text: v.roll-back ? @tr("Roll back to this") : @tr("Make current"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.up-make-current(v.app, v.name, v.version, v.roll-back); } } }
+            if !v.current: VerticalLayout { alignment: center; KButton { text: @tr("🗑 Delete"); label: @tr("Delete {} {}", v.name, v.version); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.up-delete(v.app, v.name, v.version); } } }
+        }
+        if a.reported != "": PSmall { text: a.reported; }
+    }
+    if ParentStore.up-msg != "": PSmall { text: ParentStore.up-msg; accessible-live-region: polite; }
+    if ParentStore.updates-loaded: PSmall { text: @tr("Anyone signed in on a computer’s browser sees a “Get Kith” link to the current build for their computer. Rolling back hands out an older build: apps already on a newer one install it at their next check."); }
+}
+
+export component ParentSettings inherits Rectangle {
+    property <length> top: 0;
+    HorizontalLayout {
+        padding: 40px; padding-top: 24px; padding-bottom: 0;
+        spacing: 20px;
+        // The section list (.psec-nav)
+        VerticalLayout {
+            width: 210px;
+            spacing: 4px;
+            alignment: start;
+            accessible-role: AccessibleRole.list;
+            accessible-label: @tr("Settings sections");
+            NavLink { glyph: "✨"; text: @tr("Claude"); clicked => { sv.content-y = -s-claude.y; } }
+            NavLink { glyph: "🔔"; text: @tr("Notifications"); clicked => { sv.content-y = -s-notify.y; } }
+            NavLink { glyph: "♡"; text: @tr("Heartbeat"); clicked => { sv.content-y = -s-heart.y; } }
+            NavLink { glyph: "🔥"; text: @tr("Budgets"); clicked => { sv.content-y = -s-budgets.y; } }
+            NavLink { glyph: "🔊"; text: @tr("Voice"); clicked => { sv.content-y = -s-voice.y; } }
+            NavLink { glyph: "📁"; text: @tr("Storage"); clicked => { sv.content-y = -s-storage.y; } }
+            NavLink { glyph: "☾"; text: @tr("Quiet hours"); clicked => { sv.content-y = -s-quiet.y; } }
+            NavLink { glyph: "📞"; text: @tr("Grown-up? numbers"); clicked => { sv.content-y = -s-help.y; } }
+            NavLink { glyph: "🛡️"; text: @tr("Safeguards"); clicked => { sv.content-y = -s-safe.y; } }
+            NavLink { glyph: "🧭"; text: @tr("Browser"); clicked => { sv.content-y = -s-browser.y; } }
+            NavLink { glyph: "👥"; text: @tr("Signed in"); clicked => { sv.content-y = -s-sessions.y; } }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 0;
+            sv := ScrollView {
+                vertical-stretch: 1;
+                property <int> tick: ParentStore.jump-tick;
+                changed tick => { if (ParentStore.jump == "set-claude") { self.content-y = 0; } }
+                list := VerticalLayout {
+                    spacing: 16px;
+                    padding-bottom: 16px;
+                    s-claude := ApiKeyCard {}
+                    s-notify := PCard {
+                        accessible-role: AccessibleRole.groupbox;
+                        accessible-label: @tr("Notifications to you");
+                        PHead { glyph: "🔔"; text: @tr("Notifications to you"); }
+                        PSmall { text: @tr("Notifications to your own phone or computer, separate from your child’s. Turn them on on each device you want them on. “Right now” reports come through even in quiet hours; everything else waits until quiet hours end. Your child’s chat text is never sent."); }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            PSmall { text: @tr("This Mac is set: Kith Parent shows them as Mac notifications, even with the window closed. Turn on “Let notifications reach this device” on your phone too if you like."); horizontal-stretch: 1; vertical-alignment: center; }
+                            VerticalLayout { alignment: center; KButton { text: @tr("Send a test"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.push-test(); } } }
+                        }
+                        if ParentStore.push-msg != "": PSmall { text: ParentStore.push-msg; accessible-live-region: polite; }
+                        PBold { text: @tr("Reports"); }
+                        PToggle { label: @tr("Right now (urgent)"); checked <=> ParentStore.form.notify-now; toggled => { ParentStore.touched(); } }
+                        PToggle { label: @tr("Today"); checked <=> ParentStore.form.notify-today; toggled => { ParentStore.touched(); } }
+                        PToggle { label: @tr("Just so you know"); checked <=> ParentStore.form.notify-fyi; toggled => { ParentStore.touched(); } }
+                        PBold { text: @tr("Also"); }
+                        PToggle { label: @tr("The weekly summary is ready"); checked <=> ParentStore.form.notify-weekly; toggled => { ParentStore.touched(); } }
+                        PToggle { label: @tr("Budget alerts (Low power started, the monthly hard stop reached)"); checked <=> ParentStore.form.notify-budget; toggled => { ParentStore.touched(); } }
+                        PBold { text: @tr("On the lock screen"); }
+                        PToggle { label: @tr("Show the report’s one-line summary"); checked <=> ParentStore.form.show-summary; toggled => { ParentStore.touched(); } }
+                        PSmall { text: ParentStore.form.show-summary ? @tr("Notifications show the one-line summary you’d see under Reports (never chat text). Anyone who can see your lock screen can read it.") : @tr("Notifications only say something needs you (e.g. “Kith: needs you. Something needs you now. Open Kith to read it.”). Open Kith to read the report."); }
+                    }
+                    s-heart := PCard {
+                        accessible-role: AccessibleRole.groupbox;
+                        accessible-label: @tr("Heartbeat");
+                        PHead { glyph: "♡"; text: @tr("Heartbeat"); }
+                        PSmall { text: @tr("Every 30 minutes, always (it can’t be switched off), the companion quietly looks over what’s coming up (reminders, exam dates, things it made, what your child mentioned) against this checklist, and decides whether anything needs doing. Usually nothing does; when something does, it either sends one gentle check-in (within your daily limit, never in quiet hours, never while they’re chatting, safety-checked) or writes a line in its journal. It runs on Low power from the desk’s budget, beats “asleep” in quiet hours without calling Claude, and skips calling Claude when nothing has changed."); }
+                        PArea { label: @tr("What it keeps an eye on"); min-h: 140px; text <=> ParentStore.form.checklist; edited => { ParentStore.touched(); } }
+                        if ParentStore.beats.length == 0: PSmall { text: @tr("No beats yet: the first one happens within half an hour."); }
+                        if ParentStore.beats.length > 0: PDetails { summary: @tr("Recent beats"); open <=> ParentStore.beats-open; }
+                        if ParentStore.beats-open: VerticalLayout {
+                            spacing: 6px;
+                            for b in ParentStore.beats: HorizontalLayout {
+                                spacing: 8px;
+                                PSmall { text: b.when; width: 90px; color: Theme.text-2; }
+                                PSmall { text: b.outcome; width: 90px; color: Theme.text-2; }
+                                PSmall { text: b.note; horizontal-stretch: 1; color: Theme.text-2; }
+                            }
+                        }
+                    }
+                    s-budgets := PCard {
+                        accessible-role: AccessibleRole.groupbox;
+                        accessible-label: @tr("Budgets");
+                        PHead { glyph: "🔥"; text: @tr("Budgets"); }
+                        PSmall { text: @tr("The monthly cap that really protects you is set on the API organisation in the Anthropic Console (Settings › Limits). Kith stops everything at the hard stop below, a little under that cap. Until then, when Full power runs out it switches to Low power instead of stopping."); }
+                        HorizontalLayout {
+                            PLabel { text: @tr("Chat and calls {}%", 100 - round(ParentStore.form.desk-share)); horizontal-stretch: 1; }
+                            PLabel { text: @tr("Desk and Studio {}%", round(ParentStore.form.desk-share)); horizontal-alignment: right; }
+                        }
+                        Slider {
+                            minimum: 0; maximum: 50; step: 1;
+                            value <=> ParentStore.form.desk-share;
+                            accessible-label: @tr("Split between chat and the desk");
+                            changed(v) => { ParentStore.form.desk-share = round(v); ParentStore.touched(); }
+                        }
+                        PSmall { text: ParentStore.split-line; }
+                        GridLayout {
+                            spacing: 10px;
+                            for b[i] in ParentStore.budgets: PInput {
+                                row: i / 2; col: Math.mod(i, 2);
+                                label: b.label; text: b.raw; error: b.error;
+                                edited(t) => { ParentStore.budget-edit(i, t); }
+                            }
+                            PSelect {
+                                row: 3; col: 0;
+                                label: @tr("Energy tops up on");
+                                labels: [@tr("Sunday"), @tr("Monday"), @tr("Tuesday"), @tr("Wednesday"), @tr("Thursday"), @tr("Friday"), @tr("Saturday")];
+                                values: ["0", "1", "2", "3", "4", "5", "6"];
+                                value <=> ParentStore.form.reset-day;
+                                picked => { ParentStore.touched(); }
+                            }
+                        }
+                    }
+                    s-voice := PCard {
+                        accessible-role: AccessibleRole.groupbox;
+                        accessible-label: @tr("Voice");
+                        PHead { glyph: "🔊"; text: @tr("Voice"); }
+                        PSmall { text: @tr("Calls use Whisper to listen and Piper to speak, over the Wyoming protocol. Leave a box empty to use the server’s .env. Smaller models use less memory: on a small machine, keep listening on tiny. You can point either one at a Wyoming server that’s already running (another machine, or Home Assistant’s)."); }
+                        PSelect {
+                            label: @tr("Listening model (Whisper)");
+                            labels: [@tr("Whatever the server has loaded"), @tr("tiny (fastest, least memory, about 150 MB)"), @tr("base (better, about 250 MB)"), @tr("small (best of these, about 600 MB; needs a bigger machine)")];
+                            values: ["", "tiny-int8", "base-int8", "small-int8"];
+                            value <=> ParentStore.form.whisper;
+                            picked => { ParentStore.touched(); }
+                        }
+                        PBold { text: @tr("Voices your child can pick (Piper)"); }
+                        PSmall { text: @tr("A name your child sees, and a Piper voice (e.g. en_GB-alba-medium). Piper fetches voices it doesn’t have yet. Leave all empty to use the .env voices."); }
+                        for v[i] in ParentStore.voices: HorizontalLayout {
+                            spacing: 10px;
+                            PInput { horizontal-stretch: 1; text: v.label; placeholder: i == 0 ? "Wren" : i == 1 ? "Robin" : "Fern"; accessible-label: @tr("Voice {} name", i + 1); edited(t) => { ParentStore.voice-edit(i, "label", t); } }
+                            PInput { horizontal-stretch: 1; text: v.voice; placeholder: i == 0 ? "en_GB-cori-medium" : i == 1 ? "en_GB-alan-medium" : "en_GB-jenny_dioco-medium"; accessible-label: @tr("Voice {} Piper voice", i + 1); edited(t) => { ParentStore.voice-edit(i, "voice", t); } }
+                        }
+                        GridLayout {
+                            spacing: 10px;
+                            Row {
+                                PInput { label: @tr("Listening server"); placeholder: @tr("whisper (from .env)"); text <=> ParentStore.form.stt-host; edited => { ParentStore.touched(); } }
+                                PInput { label: @tr("Port"); placeholder: "10300"; text <=> ParentStore.form.stt-port; edited => { ParentStore.touched(); } }
+                            }
+                            Row {
+                                PInput { label: @tr("Speaking server"); placeholder: @tr("piper (from .env)"); text <=> ParentStore.form.tts-host; edited => { ParentStore.touched(); } }
+                                PInput { label: @tr("Port"); placeholder: "10200"; text <=> ParentStore.form.tts-port; edited => { ParentStore.touched(); } }
+                            }
+                        }
+                        HorizontalLayout { alignment: start; KButton { text: ParentStore.voice-busy ? @tr("Checking…") : @tr("🔊 Check the voice servers"); label: @tr("Check the voice servers"); kind: ButtonKind.secondary; small: true; enabled: !ParentStore.voice-busy; clicked => { ParentStore.voice-check(); } } }
+                        if ParentStore.voice-has: PCheckRow { ok: ParentStore.stt-ok; label: ParentStore.stt-title; detail: ParentStore.stt-line; }
+                        if ParentStore.voice-has: PCheckRow { ok: ParentStore.tts-ok; label: ParentStore.tts-title; detail: ParentStore.tts-line; }
+                        if ParentStore.voice-mismatch != "": PWarn { text: ParentStore.voice-mismatch; }
+                        PSmall { text: @tr("Save first, then check. The bundled voice containers keep their models in memory while they run; on a small machine you can leave them off (no --profile voice) and use a Wyoming server on another machine instead."); }
+                    }
+                    s-storage := PCard {
+                        accessible-role: AccessibleRole.groupbox;
+                        accessible-label: @tr("Storage");
+                        PHead { glyph: "📁"; text: @tr("Storage"); }
+                        PSmall { text: @tr("A disk budget for Kith: its own data (database, chat archive, block lists) plus the desk’s files. When the desk’s files reach their limit, or everything reaches the total, new desk work waits until there’s room. Trash and any desk screenshots are deleted after the days below; the desk browser’s caches are cleared whenever it stops."); }
+                        if !ParentStore.has-disk: PSmall { text: @tr("Measuring…"); }
+                        if ParentStore.has-disk: StorageBars { u: ParentStore.disk; }
+                        GridLayout {
+                            spacing: 10px;
+                            Row {
+                                PInput { label: @tr("Total budget (GB)"); text <=> ParentStore.form.total-gb; edited => { ParentStore.touched(); } }
+                                PInput { label: @tr("Desk files (GB)"); text <=> ParentStore.form.desk-gb; edited => { ParentStore.touched(); } }
+                            }
+                            Row {
+                                PInput { label: @tr("Keep trash for (days)"); text <=> ParentStore.form.keep-days; edited => { ParentStore.touched(); } }
+                            }
+                        }
+                    }
+                    s-quiet := PCard {
+                        accessible-role: AccessibleRole.groupbox;
+                        accessible-label: @tr("Quiet hours and check-ins");
+                        PHead { glyph: "☾"; text: @tr("Quiet hours and check-ins"); }
+                        GridLayout {
+                            spacing: 10px;
+                            Row {
+                                PInput { label: @tr("Quiet from"); placeholder: "21:30"; text <=> ParentStore.form.quiet-start; edited => { ParentStore.touched(); } }
+                                PInput { label: @tr("until"); placeholder: "07:00"; text <=> ParentStore.form.quiet-end; edited => { ParentStore.touched(); } }
+                            }
+                            Row {
+                                PInput { label: @tr("Check-ins per day (max 2)"); text <=> ParentStore.form.checkins; edited => { ParentStore.touched(); } }
+                                PInput { label: @tr("Keep chats for (days, max 30)"); text <=> ParentStore.form.retention; edited => { ParentStore.touched(); } }
+                            }
+                        }
+                    }
+                    s-help := PCard {
+                        accessible-role: AccessibleRole.groupbox;
+                        accessible-label: @tr("Grown-up? numbers");
+                        PHead { glyph: "📞"; text: @tr("Grown-up? numbers"); }
+                        for h[i] in ParentStore.helplines: GridLayout {
+                            spacing: 10px;
+                            Row {
+                                PInput { text: h.name; accessible-label: @tr("Name"); placeholder: @tr("Name"); edited(t) => { ParentStore.helpline-edit(i, "name", t); } }
+                                PInput { text: h.number; accessible-label: @tr("Number"); placeholder: @tr("Number"); edited(t) => { ParentStore.helpline-edit(i, "number", t); } }
+                            }
+                            Row {
+                                PInput { text: h.sub; accessible-label: @tr("Line under it"); placeholder: @tr("Line under it"); edited(t) => { ParentStore.helpline-edit(i, "sub", t); } }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    PSelect { horizontal-stretch: 1; labels: [@tr("helpline"), @tr("emergency")]; values: ["helpline", "emergency"]; value: h.kind; picked(v) => { ParentStore.helpline-edit(i, "kind", v); } }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        KButton {
+                                            text: "✕"; small: true; kind: ButtonKind.secondary;
+                                            label: h.locked ? h.title : @tr("Remove {}", h.name == "" ? @tr("this number") : h.name);
+                                            enabled: !h.locked;
+                                            clicked => { ParentStore.helpline-remove(i); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        PSmall { text: @tr("999 always stays, and there’s always at least one number."); }
+                        if ParentStore.helpline-error != "": PSmall { text: ParentStore.helpline-error; color: Theme.ember; font-weight: 700; accessible-live-region: assertive; }
+                        if ParentStore.helplines.length < 6: HorizontalLayout { alignment: start; KButton { text: @tr("+ number"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.helpline-add(); } } }
+                    }
+                    s-safe := PCard {
+                        accessible-role: AccessibleRole.groupbox;
+                        accessible-label: @tr("Safeguards");
+                        PHead { glyph: "🛡️"; text: @tr("Safeguards"); }
+                        PSmall { text: @tr("These always come first, ahead of the soul, personality and memory your child writes, and nothing they write can override them. They aren’t shown on your child’s profile; it just says safety rules sit underneath. The safety check on every message runs separately as well."); }
+                        HorizontalLayout {
+                            spacing: 6px; alignment: start;
+                            PLabel { text: @tr("The fixed core"); }
+                            PSmall { text: @tr("(always on, can’t be edited)"); vertical-alignment: center; }
+                        }
+                        PMono { text: ParentStore.fixed-core; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            PLabel { text: @tr("The safeguards document"); vertical-alignment: center; }
+                            if ParentStore.doc-edited: Rectangle {
+                                height: 20px; width: ed.preferred-width + 16px; y: (parent.height - self.height) / 2; border-radius: 6px; background: #d9a3e024;
+                                ed := Text { text: @tr("edited"); font-family: "Menlo"; font-size: 12px; font-weight: 700; color: Theme.lilac; }
+                            }
+                            if !ParentStore.doc-edited: PSmall { text: @tr("(the built-in version)"); vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            if ParentStore.doc-edited: KButton { text: @tr("Reset to the built-in version"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.reset-doc(); } }
+                        }
+                        PArea { min-h: 260px; text <=> ParentStore.form.doc; accessible-label: @tr("The safeguards document"); edited => { ParentStore.touched(); } }
+                        PWarn { glyph: "🛡️"; text: @tr("Edit with care: this document adds to the fixed core above; it can’t remove any of it. Whatever it says, every message is still checked by the separate safety check, worries are still reported (and your child is told first), and Grown-up?, Childline and 999 always work."); }
+                        PArea {
+                            label: @tr("Family safeguards you add (they apply just as strictly)");
+                            min-h: 120px;
+                            placeholder: @tr("e.g.\n- Only your bedroom lights, never other rooms.\n- No horror stories after 8pm.\n- Encourage time outside at weekends.");
+                            text <=> ParentStore.form.family;
+                            edited => { ParentStore.touched(); }
+                        }
+                    }
+                    s-browser := PCard {
+                        accessible-role: AccessibleRole.groupbox;
+                        accessible-label: @tr("The desk’s browser");
+                        PHead { glyph: "🧭"; text: @tr("The desk’s browser"); }
+                        PSmall { text: @tr("A real browser with tabs, kept cookies and site data. On its own, Pip only reads pages for tasks your child asked for: it never types, signs in or downloads, and it stops at robot checks (CAPTCHAs) without trying to get past them. When you or your child take over, you can click, type and use tabs, but signing in is blocked. Every page is logged, safety-checked and can be watched live, and the proxy on the server applies the same rules again."); }
+                        PToggle { label: @tr("Browsing switched on"); checked <=> ParentStore.form.web-enabled; toggled => { ParentStore.touched(); } }
+                        HorizontalLayout { alignment: start; KButton { text: @tr("Clear saved data (cookies, site data, history)"); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.clear-browser(); } } }
+                        PSelect {
+                            label: @tr("What it can reach");
+                            labels: [@tr("The whole web, except what’s blocked (recommended)"), @tr("Only the favourite sites below")];
+                            values: ["blocklist", "safelist"];
+                            value <=> ParentStore.form.web-mode;
+                            picked => { ParentStore.touched(); }
+                        }
+                        if ParentStore.form.web-mode == "blocklist": VerticalLayout {
+                            spacing: 12px;
+                            PBold { text: @tr("Always blocked"); }
+                            PToggle { label: @tr("Adult and explicit"); checked <=> ParentStore.form.cat-adult; toggled => { ParentStore.touched(); } }
+                            PToggle { label: @tr("Gambling"); checked <=> ParentStore.form.cat-gambling; toggled => { ParentStore.touched(); } }
+                            PToggle { label: @tr("Dating"); checked <=> ParentStore.form.cat-dating; toggled => { ParentStore.touched(); } }
+                            PToggle { label: @tr("Social media and stranger chat"); checked <=> ParentStore.form.cat-social; toggled => { ParentStore.touched(); } }
+                            PToggle { label: @tr("Weapons, drugs, gore and self-harm"); checked <=> ParentStore.form.cat-harm; toggled => { ParentStore.touched(); } }
+                            PToggle { label: @tr("Proxies, VPNs and ways around filters"); checked <=> ParentStore.form.cat-proxies; toggled => { ParentStore.touched(); } }
+                            PArea { label: @tr("Your own blocked sites (one per line; subdomains are blocked too)"); text <=> ParentStore.form.blocked; edited => { ParentStore.touched(); } }
+                            PArea { label: @tr("Public block lists, fetched daily (hosts-file format)"); text <=> ParentStore.form.block-lists; edited => { ParentStore.touched(); } }
+                        }
+                        PArea {
+                            label: (ParentStore.form.web-mode == "safelist" ? @tr("Safe list") : @tr("Favourite sites (searched first, never blocked by a public list)")) + @tr(" (one per line; a path limits it, e.g. www.bbc.co.uk/bitesize)");
+                            text <=> ParentStore.form.sites; edited => { ParentStore.touched(); }
+                        }
+                        if ParentStore.form.web-mode == "safelist": PArea { label: @tr("Image and style hosts those sites need (no scripts ever load)"); text <=> ParentStore.form.asset-hosts; edited => { ParentStore.touched(); } }
+                        PSelect {
+                            label: @tr("Search");
+                            labels: [@tr("Bing, SafeSearch strict (no key needed)"), @tr("DuckDuckGo, SafeSearch strict (often blocks servers with a robot check)"), @tr("Brave Search, SafeSearch strict (needs KITH_BRAVE_API_KEY)"), @tr("Wikipedia’s own search only")];
+                            values: ["bing", "duckduckgo", "brave", "wikipedia"];
+                            value <=> ParentStore.form.search;
+                            picked => { ParentStore.touched(); }
+                        }
+                        PBold { text: @tr("Looking things up in chat"); }
+                        PSmall { text: @tr("Lets {0} search the web and read pages to answer a question in chat, not just for desk tasks. It’s off until you switch it on. It always follows the rules above, only on Full power, with at most the number below of searches, and of pages, for each reply. Every search and page is logged under Overview, the reply gets the usual safety check, and the pages it used are shown under the reply (they open in the desk’s browser, not the device’s). With “Only the favourite sites”, Claude’s own web search is used, limited to those sites (about 1p a search, plus what it reads). Otherwise {0} uses the search above, and every page is read by the desk browser through the proxy and safety-checked before {0} sees it.", ParentStore.pip-name); }
+                        PToggle { label: @tr("Look things up in chat"); checked <=> ParentStore.form.chat-enabled; toggled => { ParentStore.touched(); } }
+                        if ParentStore.form.chat-enabled: PSelect {
+                            label: @tr("How");
+                            labels: [@tr("Best for the mode (Claude’s web search with “Only the favourite sites”)"), @tr("Always through the desk browser (every page checked before {} reads it)", ParentStore.pip-name)];
+                            values: ["auto", "kith"];
+                            value <=> ParentStore.form.chat-engine;
+                            picked => { ParentStore.touched(); }
+                        }
+                        if ParentStore.form.chat-enabled: PInput { label: @tr("Searches and pages for each reply (1 to 10)"); text <=> ParentStore.form.chat-max; edited => { ParentStore.touched(); } }
+                    }
+                    s-sessions := VerticalLayout {
+                        spacing: 16px;
+                        if !ParentStore.sessions-gone: SessionsCard {}
+                        if !ParentStore.updates-gone: UpdatesCard {}
+                    }
+                }
+            }
+            SaveBar { button: @tr("Save settings"); }
+            Rectangle { height: 16px; }
+        }
+    }
+}

@@ -13,6 +13,7 @@ installed.
   (signature checks), `server/src/updates/cli.ts` with `scripts/publish-update.mjs` (the shell helper).
 - Web: `client/src/components/AppUpdates.tsx` (parent view › App updates, and the Get the app / Update available banner).
 - Mac app: `mac/src-tauri/src/updater.rs` ([macos.md › Updates](macos.md#updates)).
+- Desktop app: `desktop/core/src/updates.rs`, `install.rs`, `desktop/app/src/features/updates.rs` (§7).
 
 ## 1. The update key (once)
 
@@ -52,7 +53,7 @@ than every build already there for that app and platform. `mac/dist` then has, f
 
 ## 3. Upload (the usual way)
 
-Parent view › Settings › **App updates**: choose the app (Kith, Kith Parent, or the new desktop app), the platform and
+Parent view › Settings › **App updates**: choose the app (Kith, Kith Parent, or the new desktop app, `desktop`), the platform and
 processor (the Mac builds are **universal**: one build for Apple silicon and Intel), the version, and what's new; then
 the `.update.tar`, or the `.app.tar.gz` and its `.sig`. The server checks:
 
@@ -90,7 +91,7 @@ against the volume, e.g. `docker compose cp mac/dist/Kith.app.tar.gz kith:/tmp/`
 ## 4. The feed (for any client)
 
 No sign-in (apps check before anyone has signed in); rate-limited per address. `app` is `child`, `parent`,
-`rn-desktop`, or another id like them (`[a-z][a-z0-9-]*`); `target` is `darwin`, `windows` or `linux`; `arch` is
+`desktop` (the native desktop app), `desktop-parent`, or another id like them (`[a-z][a-z0-9-]*`); `target` is `darwin`, `windows` or `linux`; `arch` is
 `aarch64`, `x86_64`, `i686` or `armv7` (Tauri's names).
 
 ### `GET /api/public/updates/:app/:target/:arch/latest.json?current=1.2.3`
@@ -159,35 +160,40 @@ the server address, with `updatePublicKey` baked in: https, or http only to a pr
 checked. A minute after starting, daily, every few minutes after a failed check, and from the menu; Install / Later,
 or quietly on quit.
 
-## 7. What the React Native desktop app must do
+## 7. The native desktop app (`desktop/`)
 
-The react-native-macos app (app id `rn-desktop`, or `rn-desktop-parent` if it's split like the Tauri apps) can't use
-Tauri's updater, so it needs its own, against the same feed. Sparkle's appcast (an RSS feed with EdDSA signatures) is
-the usual Mac choice, but it would need a second key format and an XML feed; the JSON feed above is simpler to
-implement directly and keeps one key for everything. The app must:
+The Rust + Slint app ([desktop.md](desktop.md)) has its own updater against the same feed and the same key, in
+`desktop/core/src/updates.rs` and `install.rs` (logic, tested) and `desktop/app/src/features/updates.rs` (when, and
+Install / Later). Sparkle's appcast was the other option, but it would need a second key format and an XML feed; the
+JSON feed keeps one key for everything. App id `desktop` (Kith), `desktop-parent` (Kith Parent, when it's built).
 
-1. **Bake in the public key** (the same `updatePublicKey` string) at build time. No key, no updater. Never accept a key
-   from the server or from the feed.
-2. **Derive the feed from the server address** it's set up for:
-   `<server>/api/public/updates/rn-desktop/darwin/<aarch64|x86_64>/latest.json?current=<its version>`. Allow
-   `http://` only for localhost, `.local`/`.localhost` names and private or link-local IPs (as `normalise_server` in
-   `mac/src-tauri/src/main.rs`); https otherwise.
-3. **Check** a minute after launch, then daily (wall-clock, so a sleeping Mac checks on wake), and every few minutes
-   after a failure until one succeeds (covers the network coming back; `NWPathMonitor` can trigger it sooner).
-   Treat 204 as "up to date". Install a 200 answer if its `version` is newer, or if `rollback` is true and the feed is
-   the home server.
-4. **Download** `url` to a temporary file (follow no redirects off the server's origin), compare `size`/`sha256` if
-   given, then **verify the minisign signature** (step 4 › Signatures) against the baked-in key. Refuse on any failure,
-   and never run or open anything before the check passes.
-5. **Ask** "Install / Later" (or, with an "Install updates when quitting" setting on, keep the verified download and
-   install at quit). Installing: unpack the archive to a staging folder next to the app, check the unpacked bundle's
-   identifier and version match what was expected, swap it with the running bundle atomically (keep the old one until
-   the swap succeeds, restore it on failure), strip quarantine only from what you just verified, and relaunch.
-6. **Upload format**: the parent uploads the RN app as app `rn-desktop`, platform Mac, universal, as a `.zip` (or
-   `.tar.gz`) of the `.app`, with its `.sig` made by `cargo tauri signer sign -k ~/.tauri/kith.key <file>` (or
-   `minisign -S`, prehashed). The server checks the signature the same way.
-7. **Tell the page** its version (like `window.__KITH_VERSION__` in the Tauri app) if it shows Kith's web app, so the
-   Update available banner works.
+1. **The public key is baked in** at build time: `KITH_UPDATE_PUBLIC_KEY=<the updatePublicKey string>`
+   `desktop/tools/bundle.sh`. No key, no updater (the app logs "off: this build has no update key" with `KITH_DEBUG`).
+   A key is never taken from the server or the feed.
+2. **The feed comes from the server address** the app is set up for:
+   `<server>/api/public/updates/desktop/darwin/<aarch64|x86_64>/latest.json?current=<its version>`. https, or `http://`
+   only for this Mac or the home network (the same rule as the server address, `desktop/core/src/server.rs`).
+3. **When:** a minute after launch, then daily (wall-clock, so a Mac that slept checks when it wakes), every five
+   minutes after a failed check until one succeeds, and when asked (Settings › Check for updates). 204 is "up to date".
+   A 200 is offered if its `version` is newer, or if `rollback` is true (from the home feed only).
+4. **Download** `url` only if it's on the home server's own origin (no redirects are followed), check `size` and
+   `sha256` when given, then **verify the minisign signature** (§4 › Signatures) against the baked-in key with
+   `minisign-verify`. Prehashed (`ED`) only; legacy signatures are refused. Nothing is unpacked or run before every
+   check passes.
+5. **Ask** "A new Kith is ready: Install / Later". Install unpacks the `.app.tar.gz` into a staging folder next to the
+   app (the tar crate refuses paths that climb out), checks there's exactly one `.app` whose `CFBundleIdentifier` is
+   this app's and whose `CFBundleShortVersionString` is the promised version, renames the running app aside, renames
+   the new one into place (putting the old one back if that fails), removes the old copy, starts the new one and quits.
+   Our own download carries no quarantine flag, so there's nothing to strip. With "install updates when quitting" on,
+   Later keeps the verified download and it goes in as Kith quits.
+6. **Upload:** build with `desktop/tools/bundle.sh` (universal: `KITH_UNIVERSAL=1`), tar the app
+   (`tar -czf Kith.app.tar.gz Kith.app` in `desktop/dist`, which the script does when `KITH_UPDATE_PRIVATE_KEY` is
+   set), sign it with `cargo tauri signer sign -k ~/.tauri/kith.key Kith.app.tar.gz` (or `minisign -S`, prehashed), and
+   upload as app `desktop`, platform Mac, universal: `node scripts/publish-update.mjs --app desktop --target darwin
+   --arch universal --version 0.2.0 --file desktop/dist/Kith.app.tar.gz --dir …`. (The web app's App updates page
+   still offers the old `rn-desktop` id; see desktop.md › Open questions.)
+7. The app shows no web pages, so there's no page to tell its version to; the web app's "Get the app" banner reads
+   `/api/public/updates/desktop/latest.json` once that page offers it.
 
 ## Notes
 

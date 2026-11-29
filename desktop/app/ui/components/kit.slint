@@ -1,0 +1,429 @@
+// The web app's page pieces, measured from client/src/theme.css at a computer's width: the page
+// frame (.screen.narrow), its title and hand-written subtitle, cards, setting rows, chips, the
+// memory row, the slider, usage bars, notices and the round icon button. Settings and its pages,
+// Edit Pip, Help and the profile panel are built from these.
+
+import { Theme } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Icon } from "icons.slint";
+
+/// .main > .screen.narrow on a computer: up to 820px wide (1120 for card grids), 36px 48px 56px
+/// around, 16px between things, scrolling as a whole.
+export component Page inherits Rectangle {
+    in property <length> widest: 820px;
+    // 36px in the web, less the taller line box Slint gives the 40px title.
+    in property <length> pad-top: 28px;
+    in property <length> gap: 16px;
+    out property <length> inner-width: min(root.widest, root.width) - 96px;
+    ScrollView {
+        VerticalLayout {
+            padding-top: root.pad-top;
+            padding-bottom: 56px;
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    width: root.inner-width;
+                    spacing: root.gap;
+                    alignment: start;
+                    @children
+                }
+            }
+        }
+    }
+}
+
+/// h2.screen-title (2.5rem Fraunces) and .hand.sub (Caveat, 1.625rem) just under it.
+export component PageHead inherits VerticalLayout {
+    in property <string> title;
+    in property <string> sub;
+    spacing: 0px;
+    padding-bottom: 4px;
+    Text {
+        text: root.title;
+        font-family: Theme.serif; font-size: 40px; font-weight: 600;
+        color: Theme.text;
+        wrap: word-wrap;
+        accessible-role: text;
+    }
+    if root.sub != "": Text {
+        text: root.sub;
+        font-family: Theme.hand; font-size: 26px;
+        color: Theme.lilac-soft;
+        accessible-role: none;
+    }
+}
+
+/// The hand-written words (.hand).
+export component Hand inherits Text {
+    font-family: Theme.hand;
+    font-size: 24px;
+    color: Theme.lilac-soft;
+}
+
+/// A <b> on its own line: a section's name.
+export component Label inherits Text {
+    font-family: Theme.sans;
+    font-size: 16px;
+    font-weight: 800;
+    color: Theme.text;
+    wrap: word-wrap;
+}
+
+/// .small: 0.78rem, --faint, line-height 1.5.
+export component Fine inherits Text {
+    font-family: Theme.sans;
+    font-size: 12.5px;
+    color: Theme.faint;
+    wrap: word-wrap;
+}
+
+/// Ordinary words in a card (0.875rem, --text-3).
+export component Words inherits Text {
+    in property <length> size: 14px;
+    font-family: Theme.sans;
+    font-size: size;
+    color: Theme.text-3;
+    wrap: word-wrap;
+}
+
+/// .eyebrow
+export component Eyebrow inherits Text {
+    font-family: Theme.sans;
+    font-size: 12px;
+    font-weight: 900;
+    letter-spacing: 0.6px;
+    color: Theme.lilac-soft;
+}
+
+/// .card on a computer's page: 18px corners, 1px --line, 18px 20px inside, 6px between.
+export component WCard inherits Rectangle {
+    in property <bool> glow: false;
+    in property <length> pad-x: 20px;
+    in property <length> pad-y: 18px;
+    in property <length> gap: 6px;
+    background: Theme.card;
+    border-radius: 18px;
+    // A glowing card's gradient sits over the card colour.
+    Rectangle {
+        border-radius: 18px;
+        background: root.glow ? @linear-gradient(135deg, #d9a3e033 0%, #d9a3e00a 100%) : transparent;
+        border-width: root.glow ? 1.5px : 1px;
+        border-color: root.glow ? #6a4466 : Theme.line;
+    }
+    VerticalLayout {
+        padding-left: root.pad-x; padding-right: root.pad-x;
+        padding-top: root.pad-y; padding-bottom: root.pad-y;
+        spacing: root.gap;
+        @children
+    }
+}
+
+/// .card.setrow: an icon, a title with a line under it, an arrow; the whole card is a button.
+export component SetRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> sub;
+    callback clicked;
+    min-height: 56px;
+    background: ta.has-hover ? Theme.card-hi : Theme.card;
+    border-radius: 18px;
+    border-width: 1px;
+    border-color: Theme.line;
+    accessible-role: button;
+    accessible-label: title + ". " + sub;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 20px; padding-right: 20px; padding-top: 18px; padding-bottom: 18px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Icon { name: root.icon; size: 26px; tint: Theme.lilac; } }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.title; font-family: Theme.sans; font-size: 16px; font-weight: 800; color: Theme.text; wrap: word-wrap; accessible-role: none; }
+            Text { text: root.sub; font-family: Theme.sans; font-size: 12.5px; color: Theme.faint; wrap: word-wrap; accessible-role: none; }
+        }
+        VerticalLayout { alignment: center; Icon { name: "arrow"; size: 18px; tint: Theme.faint; } }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: 18px; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+}
+
+/// .chip (a toggle-able pill), with an optional icon (.il).
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> on: false;
+    // The web's .chip ends up 24px tall (a later rule lowers its min-height), 14px either side.
+    in property <length> height-min: 24px;
+    in property <length> font: 14px;
+    callback clicked;
+    min-width: row.preferred-width + 30px;
+    height: max(height-min, row.preferred-height + 2px);
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: on ? Theme.lilac : ta.has-hover ? Theme.card-hi : Theme.card;
+    border-width: on ? 0px : 1px;
+    border-color: Theme.line;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => { root.clicked(); }
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 5px;
+        if root.icon != "": VerticalLayout { alignment: center; Icon { name: root.icon; size: 15px; tint: root.on ? Theme.ink : Theme.text-2; } }
+        Text { text: root.text; font-family: Theme.sans; font-size: root.font; font-weight: 800; color: root.on ? Theme.ink : Theme.text-2; vertical-alignment: center; accessible-role: none; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px; border-radius: self.height / 2; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+}
+
+/// .x: a quiet close/forget button with an icon.
+export component XButton inherits Rectangle {
+    in property <string> label;
+    in property <string> icon: "close";
+    in property <length> icon-size: 16px;
+    in property <length> size: 40px;
+    callback clicked;
+    width: size; height: size;
+    border-radius: 10px;
+    background: ta.has-hover ? Theme.card-hi : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Icon { name: root.icon; size: root.icon-size; tint: Theme.faint; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: 10px; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+}
+
+/// .memrow: an emoji, the words, and a forget button.
+export component MemRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> note;
+    in property <bool> can-forget: true;
+    callback forget;
+    min-height: 48px;
+    border-radius: 14px;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 6px;
+        spacing: 10px;
+        if root.icon != "": Text { text: root.icon; font-size: 18px; vertical-alignment: center; accessible-role: none; }
+        Text { text: root.note == "" ? root.text : root.text + " · " + root.note; font-family: Theme.sans; font-size: 14px; color: Theme.text; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+        if root.can-forget: VerticalLayout { alignment: center; XButton { label: "Forget “" + root.text + "”"; clicked => { root.forget(); } } }
+    }
+}
+
+/// .notice: a dashed, quiet message.
+export component Notice inherits Rectangle {
+    in property <string> text;
+    border-radius: 14px;
+    background: #d9a3e014;
+    border-width: 1px;
+    border-color: Theme.line;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+    accessible-live-region: polite;
+    VerticalLayout {
+        padding-left: 14px; padding-right: 14px; padding-top: 10px; padding-bottom: 10px;
+        Text { text: root.text; font-family: Theme.sans; font-size: 13px; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
+    }
+}
+
+/// The web's range slider with its two ends' words (Edit Pip's dials).
+export component Dial inherits VerticalLayout {
+    in property <string> low;
+    in property <string> high;
+    in-out property <float> value: 50;
+    callback changed(float);
+    spacing: 4px;
+    accessible-role: slider;
+    accessible-label: low + " to " + high;
+    accessible-value: round(value);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value-step: 5;
+    accessible-action-increment => { root.set(value + 5); }
+    accessible-action-decrement => { root.set(value - 5); }
+    function set(v: float) { value = clamp(round(v), 0, 100); changed(value); }
+    HorizontalLayout {
+        Text { text: root.low; font-family: Theme.sans; font-size: 13px; font-weight: 800; color: Theme.text-3; accessible-role: none; }
+        Text { text: root.high; font-family: Theme.sans; font-size: 13px; font-weight: 800; color: Theme.text-3; horizontal-alignment: right; accessible-role: none; }
+    }
+    track := Rectangle {
+        height: 26px;
+        Rectangle {
+            y: 8px; height: 10px; border-radius: 5px; background: Theme.line-soft;
+            Rectangle { x: 0; width: parent.width * root.value / 100; border-radius: 5px; background: @linear-gradient(90deg, Theme.plum 0%, Theme.lilac 100%); }
+        }
+        Rectangle {
+            width: 22px; height: 22px; y: 2px; border-radius: 11px;
+            x: (parent.width - self.width) * root.value / 100;
+            background: Theme.text;
+            drop-shadow-blur: 6px; drop-shadow-offset-y: 2px; drop-shadow-color: #00000066;
+            border-width: fs.has-focus ? Theme.focus-width : 0px;
+            border-color: Theme.lilac;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down) { fs.focus(); root.set(self.mouse-x / self.width * 100); } }
+            moved => { if (self.pressed) { root.set(self.mouse-x / self.width * 100); } }
+        }
+        fs := FocusScope {
+            key-pressed(e) => {
+                if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { root.set(root.value - 5); return accept; }
+                if (e.text == Key.RightArrow || e.text == Key.UpArrow) { root.set(root.value + 5); return accept; }
+                reject
+            }
+        }
+    }
+}
+
+/// One usage limit (.energy with a bar): its icon, name, how much is left, and when it frees up.
+export component LimitBar inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <float> percent;
+    in property <string> sub;
+    /// full, low or resting
+    in property <string> tone: "full";
+    border-radius: 18px;
+    background: Theme.card;
+    accessible-role: progress-indicator;
+    accessible-label: title;
+    accessible-value: round(percent) + "% left";
+    Rectangle {
+        border-radius: 18px;
+        background: root.tone == "full" ? @linear-gradient(135deg, #f596462e 0%, #f596460a 100%) : root.tone == "low" ? @linear-gradient(135deg, #9cc2e829 0%, #9cc2e808 100%) : transparent;
+        border-width: 1.5px;
+        border-color: root.tone == "full" ? #f5964680 : root.tone == "low" ? #9cc2e873 : Theme.line;
+    }
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; padding-top: 14px; padding-bottom: 14px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Icon { name: root.icon; size: 26px; tint: Theme.text; } }
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                Text { text: root.title; font-family: Theme.sans; font-size: 16px; font-weight: 800; color: Theme.text; accessible-role: none; }
+                Text { text: round(root.percent) + "% left"; font-family: Theme.sans; font-size: 12px; font-weight: 800; color: Theme.lilac-soft; horizontal-alignment: right; vertical-alignment: center; accessible-role: none; }
+            }
+            Rectangle {
+                height: 10px; border-radius: 5px; background: Theme.line-soft;
+                Rectangle {
+                    x: 0; border-radius: 5px;
+                    width: parent.width * max(root.percent, root.percent > 0 ? 3 : 0) / 100;
+                    background: root.tone == "low" ? @linear-gradient(90deg, Theme.cool-2 0%, Theme.cool 100%) : @linear-gradient(90deg, Theme.ember 0%, Theme.ember-2 100%);
+                }
+            }
+            Text { text: root.sub; font-family: Theme.sans; font-size: 12.5px; color: Theme.text-3; wrap: word-wrap; accessible-role: none; }
+        }
+    }
+}
+
+/// .iconbtn: a 40px round button with an icon (the call button is lilac).
+export component RoundIcon inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> call: false;
+    in property <bool> on: false;
+    in property <length> icon-size: 22px;
+    callback clicked;
+    width: 40px; height: 40px;
+    border-radius: 20px;
+    background: call ? (ta.has-hover ? Theme.lilac-soft : Theme.lilac) : ta.has-hover ? Theme.card-hi : Theme.card;
+    border-width: 1px;
+    border-color: call ? Theme.lilac : Theme.line;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Icon { name: root.icon; on: root.on; size: root.icon-size; tint: root.call ? Theme.ink : Theme.text-2; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; border-radius: self.height / 2; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+}
+
+/// .psec-ic: an icon in a soft lilac square.
+export component SecIcon inherits Rectangle {
+    in property <string> icon;
+    width: 30px; height: 30px;
+    border-radius: 10px;
+    background: #d9a3e024;
+    Icon { name: root.icon; size: 18px; tint: Theme.lilac; x: 6px; y: 6px; }
+}
+
+/// A multi-line text box (.textarea).
+export component TextBox inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <string> label;
+    in property <length> min-h: 90px;
+    min-height: min-h;
+    border-radius: 16px;
+    background: Theme.card;
+    border-width: 1.5px;
+    border-color: input.has-focus ? Theme.lilac : Theme.field-line;
+    forward-focus: input;
+    input := TextInput {
+        x: 16px; y: 10px; width: parent.width - 32px; height: parent.height - 20px;
+        text <=> root.text;
+        wrap: word-wrap;
+        single-line: false;
+        font-family: Theme.sans; font-size: 16px; color: Theme.text;
+        selection-background-color: Theme.plum;
+        accessible-label: root.label != "" ? root.label : root.placeholder;
+        accessible-placeholder-text: root.placeholder;
+    }
+    if root.text == "" && !input.has-focus: Text {
+        x: 16px; y: 10px; width: parent.width - 32px;
+        text: root.placeholder; color: Theme.faint; font-family: Theme.sans; font-size: 16px; wrap: word-wrap;
+        accessible-role: none;
+    }
+}
+
+/// A one-line field (.input): 48px tall, 16px corners, 1.5px border.
+export component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <string> label;
+    in property <bool> centred: false;
+    in property <string> family: Theme.sans;
+    in property <length> font: 16px;
+    in property <int> weight: 400;
+    callback accepted;
+    callback edited;
+    min-height: 48px;
+    border-radius: 16px;
+    background: Theme.card;
+    border-width: 1.5px;
+    border-color: input.has-focus ? Theme.lilac : Theme.field-line;
+    forward-focus: input;
+    input := TextInput {
+        x: 16px; width: parent.width - 32px; height: parent.height;
+        text <=> root.text;
+        single-line: true;
+        vertical-alignment: center;
+        horizontal-alignment: root.centred ? center : left;
+        font-family: root.family; font-size: root.font; font-weight: root.weight; color: Theme.text;
+        selection-background-color: Theme.plum;
+        accessible-label: root.label != "" ? root.label : root.placeholder;
+        accessible-placeholder-text: root.placeholder;
+        accepted => { root.accepted(); }
+        edited => { root.edited(); }
+    }
+    if root.text == "" && !input.has-focus: Text {
+        x: 16px; width: parent.width - 32px; height: parent.height;
+        text: root.placeholder; color: Theme.faint; font-family: Theme.sans; font-size: 16px; vertical-alignment: center;
+        horizontal-alignment: root.centred ? center : left;
+        accessible-role: none;
+    }
+}

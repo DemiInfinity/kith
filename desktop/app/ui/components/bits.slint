@@ -1,0 +1,241 @@
+// Small shared pieces: cards, headings, text fields, toggles, list rows, the energy bar, toasts and
+// the "coming soon" placeholder every unbuilt screen uses.
+
+import { Theme } from "../theme.slint";
+import { KButton, ButtonKind } from "button.slint";
+
+export component Card inherits Rectangle {
+    in property <bool> raised: false;
+    background: raised ? Theme.card-hi : Theme.card;
+    // The web's .card: 18px corners, a 1px --line border.
+    border-radius: 18px;
+    border-width: 1px;
+    border-color: Theme.line;
+}
+
+export component Heading inherits Text {
+    in property <int> level: 1;
+    font-family: Theme.serif;
+    font-weight: 600;
+    font-size: level == 1 ? Theme.h1 : level == 2 ? Theme.h2 : Theme.h3;
+    color: Theme.text;
+    wrap: word-wrap;
+    accessible-role: text;
+}
+
+export component Body inherits Text {
+    in property <bool> muted: false;
+    font-family: Theme.sans;
+    font-size: Theme.body;
+    color: muted ? Theme.muted : Theme.text-2;
+    wrap: word-wrap;
+}
+
+/// The hand-written subtitle under page titles.
+export component Small inherits Text {
+    font-family: Theme.sans;
+    font-size: Theme.small;
+    color: Theme.faint;
+    wrap: word-wrap;
+}
+
+/// A one-line text field with a visible label and a placeholder.
+export component KField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> text;
+    in property <bool> enabled: true;
+    in property <InputType> input-type: InputType.text;
+    out property <bool> has-focus: input.has-focus;
+    callback accepted;
+    callback edited;
+    forward-focus: input;
+    spacing: 6px;
+    if label != "": Text {
+        text: root.label;
+        font-family: Theme.sans; font-size: Theme.small; font-weight: 800;
+        color: Theme.text-3;
+        accessible-role: none;
+    }
+    Rectangle {
+        min-height: 42px;
+        background: Theme.card-2;
+        border-radius: 12px;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? Theme.lilac : Theme.field-line;
+        input := TextInput {
+            x: 14px; width: parent.width - 28px;
+            text <=> root.text;
+            enabled: root.enabled;
+            input-type: root.input-type;
+            font-family: Theme.sans; font-size: Theme.body;
+            color: Theme.text;
+            selection-background-color: Theme.plum;
+            vertical-alignment: center;
+            single-line: true;
+            accessible-label: root.label != "" ? root.label : root.placeholder;
+            accessible-placeholder-text: root.placeholder;
+            accepted => { root.accepted(); }
+            edited => { root.edited(); }
+        }
+        if root.text == "" && !input.has-focus: Text {
+            x: 14px;
+            text: root.placeholder;
+            color: Theme.faint;
+            font-family: Theme.sans; font-size: Theme.body;
+            vertical-alignment: center;
+            height: parent.height;
+            accessible-role: none;
+        }
+    }
+}
+
+/// The web's .toggle: the switch (42×26) first, then its words (14px, --text-3).
+export component KToggle inherits Rectangle {
+    in property <string> label;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    min-height: 40px;
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-action-default => { root.flip(); }
+    function flip() { if (enabled) { checked = !checked; toggled(checked); } }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            track := Rectangle {
+                width: 42px; height: 26px;
+                border-radius: 13px;
+                background: root.checked ? Theme.lilac : Theme.line-soft;
+                animate background { duration: Theme.quick; }
+                Rectangle {
+                    width: 20px; height: 20px; y: 3px; border-radius: 10px;
+                    x: root.checked ? 19px : 3px;
+                    background: root.checked ? Theme.ink : Theme.faint;
+                    animate x { duration: Theme.quick; }
+                }
+                Rectangle {
+                    x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px;
+                    border-radius: 17px;
+                    border-width: fs.has-focus ? Theme.focus-width : 0px;
+                    border-color: Theme.lilac;
+                }
+            }
+        }
+        Text { text: root.label; color: Theme.text-3; font-family: Theme.sans; font-size: 14px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; accessible-role: none; }
+    }
+    TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { fs.focus(); root.flip(); } }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.flip(); return accept; } reject }
+    }
+}
+
+/// A row in a list: a title, a line under it, and a press.
+export component ListRow inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> glyph;
+    in property <bool> selected: false;
+    callback clicked;
+    min-height: 46px;
+    border-radius: 12px;
+    background: selected ? Theme.card-hi : ta.has-hover ? Theme.card : transparent;
+    accessible-role: list-item;
+    accessible-label: subtitle == "" ? title : title + ", " + subtitle;
+    accessible-item-selectable: true;
+    accessible-item-selected: selected;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 12px; spacing: 10px;
+        if root.glyph != "": Text { text: root.glyph; font-size: 18px; width: 24px; vertical-alignment: center; color: Theme.text-2; accessible-role: none; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.title; color: Theme.text; font-family: Theme.sans; font-size: Theme.body; font-weight: 700; overflow: elide; horizontal-alignment: left; horizontal-stretch: 1; accessible-role: none; }
+            if root.subtitle != "": Text { text: root.subtitle; color: Theme.faint; font-family: Theme.sans; font-size: Theme.small; overflow: elide; horizontal-alignment: left; horizontal-stretch: 1; accessible-role: none; }
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle {
+        border-radius: 12px;
+        border-width: fs.has-focus ? Theme.focus-width : 0px;
+        border-color: Theme.lilac;
+    }
+}
+
+/// Pip's energy: a bar with its words ("Full power · 72%").
+export component EnergyBar inherits VerticalLayout {
+    in property <float> percent;
+    vertical-stretch: 0;
+    /// full, low, resting
+    in property <string> mode: "full";
+    spacing: 6px;
+    accessible-role: progress-indicator;
+    accessible-label: "Energy";
+    accessible-value: words.text;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    words := Text {
+        text: (mode == "resting" ? @tr("Resting") : mode == "low" ? @tr("Low power") : @tr("Full power")) + " · " + round(percent) + "%";
+        font-family: Theme.sans; font-size: Theme.small; font-weight: 800;
+        color: Theme.text-3;
+        accessible-role: none;
+    }
+    Rectangle {
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.card-hi;
+        Rectangle {
+            x: 0; height: parent.height;
+            width: parent.width * clamp(percent, 0, 100) / 100;
+            border-radius: 4px;
+            background: mode == "full" ? @linear-gradient(90deg, Theme.lilac 0%, Theme.ember-2 100%) : mode == "low" ? Theme.ember : Theme.plum;
+            animate width { duration: Theme.slow; }
+        }
+    }
+}
+
+/// A short message at the bottom of the window, read out by screen readers.
+export component Toast inherits Rectangle {
+    in property <string> message;
+    in property <bool> error: false;
+    callback dismissed;
+    visible: message != "";
+    height: self.visible ? lbl.preferred-height + 24px : 0;
+    width: min(560px, lbl.preferred-width + 80px);
+    border-radius: 14px;
+    background: error ? Theme.danger.darker(0.25) : Theme.card-hi;
+    border-width: 1px;
+    border-color: error ? Theme.danger : Theme.line;
+    accessible-role: text;
+    accessible-label: message;
+    accessible-live-region: assertive;
+    HorizontalLayout {
+        padding: 12px; padding-left: 16px; spacing: 10px;
+        lbl := Text { text: root.message; color: Theme.text; font-family: Theme.sans; font-size: Theme.body; wrap: word-wrap; vertical-alignment: center; accessible-role: none; }
+        KButton { text: "×"; label: @tr("Dismiss"); kind: ButtonKind.ghost; small: true; clicked => { root.dismissed(); } }
+    }
+}
+
+/// What every screen that isn't built yet shows: navigable, honest, and points to the web app.
+export component ComingSoon inherits Rectangle {
+    in property <string> title;
+    in property <string> about;
+    callback open-web;
+    VerticalLayout {
+        alignment: center;
+        padding: 40px;
+        spacing: 14px;
+        Heading { text: root.title; horizontal-alignment: center; }
+        Body { text: root.about; muted: true; horizontal-alignment: center; }
+        Body { text: @tr("Coming soon to the desktop app. It works in the web app for now."); horizontal-alignment: center; }
+        HorizontalLayout { alignment: center; KButton { text: @tr("Open in the web app"); kind: ButtonKind.secondary; clicked => { root.open-web(); } } }
+    }
+}
