@@ -218,6 +218,10 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
 .daymark { align-self: center; font-size: 0.75rem; font-weight: 800; color: var(--faint); }
 .notice { align-self: center; max-width: 520px; text-align: center; font-size: 0.8125rem; line-height: 1.5; color: var(--muted); padding: 10px 14px; border-radius: 14px; background: rgba(217,163,224,0.08); border: 1px dashed var(--line); }
 .reportcard { align-self: flex-start; max-width: min(520px, 90%); padding: 12px 14px; border-radius: 16px; background: rgba(245,150,70,0.12); border: 1.5px solid rgba(245,150,70,0.5); font-size: 0.875rem; display: flex; flex-direction: column; gap: 4px; }
+/* Under a photo she sent, while (or after) the grown-up OKs it. */
+.photostate { align-self: flex-end; display: inline-flex; align-items: center; gap: 6px; margin: -2px 4px 0; padding: 3px 10px; border-radius: 999px; font-size: 0.8125rem; font-weight: 800; color: var(--text-3); background: var(--card); border: 1px solid var(--line); }
+.photostate.waiting .typing i { width: 5px; height: 5px; }
+.photostate.approved { color: var(--text); }
 .filecard { align-self: flex-start; display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); text-align: left; }
 .typing { display: inline-flex; gap: 4px; }
 .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--lilac); animation: dot 1.2s infinite ease-in-out; }

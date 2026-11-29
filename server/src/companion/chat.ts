@@ -14,7 +14,7 @@ import { computeEnergy, recentRows, type Energy } from "../budget/budget.js";
 import { OfflineError, textOf, type LLM } from "../llm.js";
 import { loadParentSettings, loadProfile } from "../settings.js";
 import { redactPersonal } from "../safety/rules.js";
-import { CHECK_UNAVAILABLE, type SafetyChecker } from "../safety/check.js";
+import { CHECK_UNAVAILABLE, type ImageVerdict, type SafetyChecker } from "../safety/check.js";
 import { noteSafetyUnavailable } from "../safety/unavailable.js";
 import { maxLevel, type InputVerdict } from "../safety/types.js";
 import { createReport, deliverReport, markTold, type Reporter, type ReportLevel } from "../reporting/reporter.js";
@@ -113,7 +113,14 @@ export interface SharedDoc { name: string; text: string }
  * A photo she shared, already through the child-safety detector and cleaned (no metadata, at most
  * 1568px). Used for this one turn and never stored: the chat keeps "🖼️ name".
  */
-export interface SharedImage { name: string; jpeg: Buffer }
+export interface SharedImage {
+  name: string;
+  jpeg: Buffer;
+  /** Claude's read of it, when that already ran (before it waited for the parent's OK). */
+  verdict?: ImageVerdict;
+  /** A note for the companion about it (e.g. "the parent has OK'd it"). */
+  note?: string;
+}
 
 /** About the call this turn is part of (talk mode). */
 export interface CallInfo { helpOpened?: boolean }
@@ -135,7 +142,12 @@ export function musicNote(m: MusicInfo | undefined): string {
   return `They're listening to music right now${song ? `: ${song}` : ""}, and you're listening along with them. Mention it only if it fits naturally (don't make a big thing of it, and don't ask about it every time).`;
 }
 
-type TurnInput = { text: string; mode: Mode; ctx?: ModeCtx; thread?: number; file?: SharedDoc; image?: SharedImage; call?: CallInfo; music?: MusicInfo };
+/**
+ * `photoWaiting`: she shared a photo that's waiting for the parent's OK (uploads/approval.ts). Her
+ * words go now; the companion knows a photo is coming but can't see it. `text` may be empty only
+ * for the later turn that brings an approved photo.
+ */
+export type TurnInput = { text: string; mode: Mode; ctx?: ModeCtx; thread?: number; file?: SharedDoc; image?: SharedImage; photoWaiting?: { name: string }; call?: CallInfo; music?: MusicInfo };
 /** One turn at a time in each thread (see threadLock.ts). */
 export function takeTurn(deps: Deps, given: TurnInput): Promise<TurnResult> {
   return withThreadLock(given.thread && getThread(deps.db, given.thread) ? given.thread : MAIN_THREAD, () => takeTurnNow(deps, given));
@@ -159,13 +171,15 @@ async function takeTurnNow(deps: Deps, given: TurnInput): Promise<TurnResult> {
   const practiceLang = input.mode === "language" ? input.ctx?.lang : undefined;
   // At the hard stop (resting) only the fixed rules run, plus the English gloss where they need it.
   let energy = energyNow(db);
-  let verdict = await safety.checkInput(checked, history.map((m) => `${m.role === "child" ? "Them" : profile.name}: ${m.text}`), { lang: practiceLang, rulesOnly: energy.mode === "resting" });
+  // No words (an approved photo arriving later): only the photo's own check applies.
+  let verdict: InputVerdict = !checked ? { level: "none", categories: [], parentSummary: "", steer: "", source: "rules" }
+    : await safety.checkInput(checked, history.map((m) => `${m.role === "child" ? "Them" : profile.name}: ${m.text}`), { lang: practiceLang, rulesOnly: energy.mode === "resting" });
   // A photo: the safety model looks at the picture too (it has already passed the child-safety
   // detector). Only if it says so does the companion see it; a worry in it is reported like words.
   // Not while resting (no model), and not if her words were held anyway.
   let photo: { jpeg: Buffer | null; note: string } | undefined;
   if (input.image && energy.mode !== "resting" && !verdict.held) {
-    const iv = safety.checkImage ? await safety.checkImage(input.image.jpeg, raw) : null;
+    const iv = input.image.verdict ?? (safety.checkImage ? await safety.checkImage(input.image.jpeg, raw) : null);
     if (iv && !iv.held && iv.level !== "none") {
       const level = maxLevel(verdict.level, iv.level);
       verdict = {
@@ -179,13 +193,17 @@ async function takeTurnNow(deps: Deps, given: TurnInput): Promise<TurnResult> {
       ? { jpeg: null, note: "They shared a photo, but the safety check couldn't look at it just now, so you can't see it. Say so kindly, don't guess what's in it, and suggest they try again in a bit or tell you about it." }
       : !iv.show
         ? { jpeg: null, note: `They shared a photo that the safety check kept back, so you can't see it. Don't guess or ask what's in it. Kindly say you can't look at that one.${iv.steer ? ` ${iv.steer}` : ""}` }
-        : { jpeg: input.image.jpeg, note: "" };
+        : { jpeg: input.image.jpeg, note: input.image.note ?? "" };
+  }
+  if (input.photoWaiting && !photo) {
+    photo = { jpeg: null, note: `They shared a photo too, but ${parent} OKs photos before you can see them, so it's waiting for ${parent}. Don't guess what's in it. If it fits, say you'll have a look once ${parent} has OK'd it.` };
   }
   const { text: clean } = redactPersonal(raw);
   const doc = file ? { name: redactPersonal(file.name).text, text: redactPersonal(file.text).text } : undefined;
-  const photoName = input.image ? redactPersonal(input.image.name.trim().slice(0, 120) || "photo").text : "";
-  const marker = [doc ? `📄 ${doc.name}` : "", input.image ? `🖼️ ${photoName}` : ""].filter(Boolean).join("\n");
-  const child = store(db, "child", marker ? `${clean}\n\n${marker}` : clean, input.mode, undefined, thread);
+  const shownPhoto = input.image?.name ?? input.photoWaiting?.name;
+  const photoName = shownPhoto !== undefined ? redactPersonal(shownPhoto.trim().slice(0, 120) || "photo").text : "";
+  const marker = [doc ? `📄 ${doc.name}` : "", shownPhoto !== undefined ? `🖼️ ${photoName}` : ""].filter(Boolean).join("\n");
+  const child = store(db, "child", marker && clean ? `${clean}\n\n${marker}` : clean || marker, input.mode, undefined, thread);
   const reportCtx = { companionName: profile.name, childName: deps.childName };
 
   let report: TurnResult["report"] = null;
@@ -224,7 +242,7 @@ async function takeTurnNow(deps: Deps, given: TurnInput): Promise<TurnResult> {
       const switchedToLow = energy.mode === "low" && (!last || JSON.parse(last.json) === "full");
       run(db, "INSERT INTO settings(key, json) VALUES('last_power', ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json", JSON.stringify(energy.mode));
       if (switchedToLow) logActivity(db, "🔋", `Switched to Low power${energy.fullBackAt ? ` (Full power back ${whenText(energy.fullBackAt)})` : ""}`);
-      replyText = await generateReply(deps, { clean, doc, photo, thread, mode: input.mode, ctx: input.ctx ?? {}, verdict, report, energy, effects, profileName: profile.name, switchedToLow, call: input.call, music: input.music });
+      replyText = await generateReply(deps, { clean: clean || marker, doc, photo, thread, mode: input.mode, ctx: input.ctx ?? {}, verdict, report, energy, effects, profileName: profile.name, switchedToLow, call: input.call, music: input.music });
       if (report) mood = "concerned";
     } catch (err) {
       if (err instanceof OfflineError) {

@@ -139,8 +139,9 @@ export const config = {
   // Optional: Brave Search API key for the desk browser's search (always SafeSearch strict).
   braveApiKey: env.KITH_BRAVE_API_KEY ?? "",
 
-  // Photos in chat stay off until a child-safety image detector (e.g. an adapter for Thorn Safer or
-  // IWF hash matching) is set up here. See safety/imageDetector.ts and docs/safety.md.
+  // Photos in chat stay off until a photo checker is set up here: Kith's local one (imagecheck/,
+  // http://imagecheck:8080/check) or an adapter for a licensed service. See safety/imageDetector.ts
+  // and docs/safety.md.
   imageSafety: {
     /** "http" (the one kind Kith knows), or empty: photos are refused. */
     detector: (env.KITH_IMAGE_SAFETY_DETECTOR ?? "").trim().toLowerCase(),

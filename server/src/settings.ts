@@ -185,6 +185,13 @@ export const ParentSettings = z.object({
   heartbeat: z.object({
     checklist: z.string().max(2000).default(DEFAULT_HEARTBEAT),
   }).default({ checklist: DEFAULT_HEARTBEAT }),
+  // Photos in chat (only once a photo checker is set up on the server). `approval`: after the
+  // checker and Claude's own check, each photo waits for the parent to OK it before the companion
+  // sees it (on for the trial). `dailyCap`: how many photos a day can be checked at all.
+  photos: z.object({
+    approval: z.boolean().default(true),
+    dailyCap: z.number().int().min(1).max(50).default(10),
+  }).default({ approval: true, dailyCap: 10 }),
 });
 export type ParentSettings = z.infer<typeof ParentSettings>;
 

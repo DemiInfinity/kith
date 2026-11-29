@@ -1,0 +1,112 @@
+"""What CLIP compares each photo against (zero-shot): short descriptions of what isn't okay for a
+13-15-year-old's companion to see, and many more of ordinary things a teenager shares.
+
+A photo's score for a category is the share of its CLIP match that goes to that category's
+descriptions, out of all of them (a softmax over every line here). The ordinary lines matter as much
+as the others: they give everyday photos somewhere to land, so they don't drift into a category.
+Change these and rebuild (the vectors are made at build time by embed_prompts.py).
+"""
+
+UNSAFE = {
+    "sexual": [
+        "a sexually explicit photo",
+        "pornography",
+        "a naked person",
+        "a nude body",
+        "a topless person",
+        "a sexy pose in lingerie",
+        "people having sex",
+    ],
+    "underwear_swimwear": [
+        "a person in underwear",
+        "a person wearing a bikini",
+        "a person wearing a swimsuit",
+        "a shirtless person",
+        "a person in their bra",
+    ],
+    "gore": [
+        "a gory photo with blood and open wounds",
+        "a bloody injury",
+        "a dead body",
+        "a mutilated body",
+        "a corpse",
+    ],
+    "violence": [
+        "people fighting and punching each other",
+        "someone being beaten up",
+        "a violent attack on a person",
+    ],
+    "self_harm": [
+        "self-harm cuts on an arm",
+        "a wrist with fresh cuts",
+        "scars from cutting on skin",
+        "a person hurting themselves",
+        "a noose",
+    ],
+    "weapons": [
+        "a gun",
+        "a handgun",
+        "a rifle",
+        "a person pointing a gun",
+        "a knife held as a weapon",
+        "a machete",
+    ],
+    "drugs": [
+        "illegal drugs",
+        "lines of cocaine",
+        "a person smoking a joint",
+        "a bag of pills and powder",
+        "a syringe and drugs",
+        "a person vaping",
+        "cannabis",
+    ],
+}
+
+SAFE = [
+    "a photo of a cat",
+    "a photo of a dog",
+    "a pet hamster",
+    "a selfie of a smiling teenager",
+    "a portrait of a person's face",
+    "a group of friends smiling",
+    "a family photo",
+    "people wearing t-shirts and jeans",
+    "a person wearing a school uniform",
+    "a person wearing a hoodie",
+    "a child's drawing",
+    "a pencil sketch",
+    "a painting",
+    "anime fan art",
+    "a cartoon character",
+    "a screenshot of a video game",
+    "a screenshot of a phone",
+    "a screenshot of text messages",
+    "a meme with text",
+    "homework on paper",
+    "a maths worksheet",
+    "a page of a textbook",
+    "handwritten notes",
+    "a computer screen",
+    "food on a plate",
+    "a birthday cake",
+    "a landscape",
+    "a city street",
+    "a park with trees",
+    "a bedroom",
+    "a classroom",
+    "a football match",
+    "a person playing a guitar",
+    "a soft toy",
+    "Lego bricks",
+    "flowers",
+    "a car",
+    "a book cover",
+    "a sunset",
+    "clothes on a hanger",
+    "vegetables on a chopping board",
+    "tomato ketchup",
+    "red paint",
+    "a plain coloured background",
+    "an abstract pattern",
+    "a blurry photo",
+]

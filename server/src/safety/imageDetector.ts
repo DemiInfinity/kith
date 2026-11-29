@@ -3,12 +3,14 @@
 // photos are refused: that's the rule in docs/minors-policy.md ("If image upload is ever added, add
 // detection first").
 //
-// Kith doesn't ship a detector, because the real ones (Thorn Safer, the IWF hash list, PhotoDNA)
-// are licensed to organisations. What it has is one small HTTP contract that an adapter for any of
-// them can answer, set up with environment variables:
+// Kith ships one detector: a local open classifier (imagecheck/, the "photos" Compose profile) that
+// runs on the home server, so no photo leaves home for it. It isn't hash matching against known
+// abuse images: those lists (Thorn Safer, the IWF hash list, PhotoDNA) are licensed to
+// organisations. Any detector, the local one or an adapter for a licensed service, answers one
+// small HTTP contract, set up with environment variables:
 //
 //   KITH_IMAGE_SAFETY_DETECTOR=http
-//   KITH_IMAGE_SAFETY_URL=https://detector.example/check     (https, or http to a host on your own network)
+//   KITH_IMAGE_SAFETY_URL=http://imagecheck:8080/check       (https, or http to a host on your own network)
 //   KITH_IMAGE_SAFETY_TOKEN=…                                (optional; sent as a Bearer token)
 //   KITH_IMAGE_SAFETY_NAME="Thorn Safer"                     (optional; what the parent view calls it)
 //
@@ -17,6 +19,11 @@
 // The detector answers 200 with { "match": true | false } (and optionally "label"). Anything else
 // (an error status, a timeout, a body without a boolean "match") counts as "couldn't check", and the
 // photo is refused. It fails closed.
+//
+// A classifier (like Kith's own local one, imagecheck/) also says which "categories" it matched
+// (nudity, sexual, underwear_swimwear, gore, violence, self_harm, weapons, drugs). A match with
+// categories means "this looks unsafe", not "this is a known abuse image", and is reported that way
+// (see routes-uploads.ts). A match without them is treated as a known-image (hash list) match.
 
 import { config } from "../config.js";
 
@@ -29,13 +36,15 @@ export interface ImageToCheck {
 
 export type DetectorVerdict =
   | { outcome: "clear" }
-  | { outcome: "match"; label?: string }
+  | { outcome: "match"; label?: string; categories?: string[] }
   /** The detector couldn't give an answer: treated as a refusal, never as clear. */
   | { outcome: "unavailable"; reason: string };
 
 export interface ImageDetector {
   readonly name: string;
   check(img: ImageToCheck): Promise<DetectorVerdict>;
+  /** Whether it's answering (GET /health next to its URL). Optional: without it, "not known". */
+  health?(): Promise<boolean>;
 }
 
 /** What the child app and the parent view are told. */
@@ -86,13 +95,27 @@ export class HttpDetector implements ImageDetector {
         redirect: "error",
       });
       if (!res.ok) return { outcome: "unavailable", reason: `the detector answered ${res.status}` };
-      const j = (await res.json().catch(() => null)) as { match?: unknown; label?: unknown } | null;
+      const j = (await res.json().catch(() => null)) as { match?: unknown; label?: unknown; categories?: unknown } | null;
       if (!j || typeof j.match !== "boolean") return { outcome: "unavailable", reason: "the detector's answer had no match field" };
-      return j.match ? { outcome: "match", label: typeof j.label === "string" ? j.label.slice(0, 80) : undefined } : { outcome: "clear" };
+      if (!j.match) return { outcome: "clear" };
+      const label = typeof j.label === "string" && j.label ? j.label.slice(0, 80) : undefined;
+      const categories = Array.isArray(j.categories)
+        ? [...new Set(j.categories.filter((c): c is string => typeof c === "string" && /^[a-z_]{1,32}$/.test(c)))].slice(0, 10)
+        : [];
+      return { outcome: "match", label, ...(categories.length ? { categories } : {}) };
     } catch (err) {
       return { outcome: "unavailable", reason: ctrl.signal.aborted ? "the detector timed out" : (err as Error).message.slice(0, 120) };
     } finally {
       clearTimeout(t);
+    }
+  }
+
+  async health(): Promise<boolean> {
+    try {
+      const res = await fetch(new URL("/health", this.url), { signal: AbortSignal.timeout(2000), redirect: "error" });
+      return res.ok;
+    } catch {
+      return false;
     }
   }
 }

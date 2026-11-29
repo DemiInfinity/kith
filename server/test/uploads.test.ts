@@ -1,6 +1,7 @@
 // Sharing files in chat: what a file really is, reading documents, cleaning photos (HEIC too), and
 // the photo gate: refused without a child-safety detector, refused and reported on a match, and only
 // after a clear check (and Claude's own look) sent to the companion for that one turn.
+// (The parent-approval step and the local classifier's reports are in photos.test.ts.)
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
@@ -14,7 +15,7 @@ import { strToU8, zipSync } from "fflate";
 import { all, openDb, type DB } from "../src/db.js";
 import { config } from "../src/config.js";
 import { createSession, registerAuth } from "../src/auth.js";
-import { CompanionProfile, saveProfile } from "../src/settings.js";
+import { CompanionProfile, loadParentSettings, saveParentSettings, saveProfile } from "../src/settings.js";
 import { Safety } from "../src/safety/check.js";
 import { registerRoutes } from "../src/routes.js";
 import { Studio } from "../src/desk/studio.js";
@@ -330,6 +331,8 @@ describe("POST /api/uploads", () => {
   it("a clear photo: cleaned, then Claude's own check, then the companion sees it for that turn only", async () => {
     const det = new FakeDetector({ outcome: "clear" });
     const { upload, chat, llm } = await appWith(det);
+    // With the parent's OK switched off (on, it waits: see photos.test.ts).
+    saveParentSettings(db, { ...loadParentSettings(db), photos: { approval: false, dailyCap: 10 } });
     const r = await upload(HEIC, "IMG_0003.HEIC");
     expect(r.statusCode).toBe(200);
     const up = r.json();

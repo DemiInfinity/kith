@@ -25,8 +25,11 @@ export interface Me {
   role: "child" | "parent"; name: string; parentLabel: string; profile: Profile; helplines: Helpline[];
   quietHours: { start: string; end: string }; voices: string[]; kinds: string[]; looks: Look[];
   push: { ready: boolean; publicKey: string }; apiReady: boolean; drawingUploads: boolean;
-  /** Sharing in chat: documents always; photos only once a child-safety image check is set up. */
-  uploads?: { documents: boolean; images: boolean; imagesReason: string };
+  /**
+   * Sharing in chat: documents always; photos only once a photo checker is set up on the server.
+   * `photoApproval`: each photo then waits for the grown-up's OK before the companion sees it.
+   */
+  uploads?: { documents: boolean; images: boolean; imagesReason: string; photoApproval?: boolean; photosPerDay?: number };
   /** When the 3D Pip's chat picture last changed; null when there isn't one. */
   pipPicture?: number | null;
 }
@@ -42,6 +45,8 @@ export interface Turn {
   /** The 3D companion's gesture for this reply, from the closed list in catalogue.json (nod, wave, clap, dance, cheer, bow…), if any. */
   gesture?: "nod" | "wave" | "clap" | "shrug" | "think" | "dance" | "cheer" | "thumbsup" | "facepalm" | "peek" | "spin" | "bow" | "salute" | null;
   effects: { memories: string[]; jobs: { id: number; title: string; kind: string }[]; characters: number[]; confirms?: GooglePending[]; changes?: number[] };
+  /** A photo she shared that's now waiting for the grown-up's OK (its state is also on child.meta). */
+  photo?: { id: string; state: "waiting" | "approved" | "declined" | "expired" };
 }
 /**
  * Something the companion asked to change about itself (its soul, a memory: waiting for her yes) or
