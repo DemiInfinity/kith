@@ -7,6 +7,7 @@ import { Theme } from "../theme.slint";
 import { Icon } from "../components/icons.slint";
 import { MarkdownView } from "../components/markdown.slint";
 import { DeskStore, DeskWin } from "desk-store.slint";
+import { ItemBlocks } from "desk-item.slint";
 
 /// The desk's own colours (desktop.css's --kd-*).
 export global DK {
@@ -525,13 +526,30 @@ export component ItemApp inherits Rectangle {
                 background: #fff;
                 Image { x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px; source: root.w.svg; image-fit: contain; accessible-role: image; accessible-label: root.w.title; }
             }
-            // Pages with scripts (quizzes, games) never run here (docs/desktop.md › The desk).
-            if root.w.format == "html": VerticalLayout {
-                alignment: center; spacing: 10px; padding: 24px;
-                Text { text: root.w.glyph; font-size: 40px; horizontal-alignment: center; accessible-role: none; }
-                Text { text: root.w.title; font-family: Theme.serif; font-size: 18px; font-weight: 600; color: DK.ink; horizontal-alignment: center; wrap: word-wrap; }
-                if root.w.text != "": Text { text: root.w.text; font-family: Theme.sans; font-size: 13px; color: DK.sub; horizontal-alignment: center; wrap: word-wrap; }
-                HorizontalLayout { alignment: center; KfBtn { text: @tr("Open in the web app"); clicked => { DeskStore.open-web(); } } }
+            if root.w.format == "items": ItemBlocks { blocks: root.w.blocks; title: root.w.title; act(a) => { DeskStore.item-act(root.w.id, a); } }
+            // HTML items from before (pages with scripts) never run here, not even in a web view
+            // (docs/desk-items.md): a card, the page's readable text, and the web or a remake.
+            if root.w.format == "html": Flickable {
+                content-height: legacy.preferred-height + 24px;
+                legacy := VerticalLayout {
+                    x: 24px; y: 12px; width: parent.width - 48px;
+                    spacing: 10px; padding-top: 12px;
+                    Text { text: root.w.glyph; font-size: 40px; horizontal-alignment: center; accessible-role: none; }
+                    Text { text: root.w.title; font-family: Theme.serif; font-size: 18px; font-weight: 600; color: DK.ink; horizontal-alignment: center; wrap: word-wrap; }
+                    if root.w.kind-label != "": Text { text: root.w.kind-label; font-family: Theme.sans; font-size: 12px; font-weight: 800; color: DK.accent; horizontal-alignment: center; }
+                    Text { text: @tr("This one opens in Kith on the web."); font-family: Theme.sans; font-size: 13px; font-weight: 700; color: DK.sub; horizontal-alignment: center; wrap: word-wrap; }
+                    HorizontalLayout {
+                        alignment: center; spacing: 8px;
+                        KfBtn { text: @tr("Open on the web"); icon: "globe"; clicked => { DeskStore.item-web(root.w.id); } }
+                        if root.w.remake && DeskStore.can-edit: KfBtn { text: @tr("Remake for this app"); icon: "sparkle"; clicked => { DeskStore.item-remake(root.w.id); } }
+                    }
+                    if root.w.remake && DeskStore.can-edit: Text { text: @tr("Remaking uses some of the desk’s energy, and the old one stays."); font-family: Theme.sans; font-size: 11px; color: DK.sub; horizontal-alignment: center; wrap: word-wrap; }
+                    if root.w.text != "": Rectangle {
+                        border-radius: 10px; border-width: 1px; border-color: DK.line; background: #fff;
+                        height: ex.preferred-height + 24px;
+                        ex := Text { x: 12px; y: 12px; width: parent.width - 24px; text: root.w.text; font-family: Theme.sans; font-size: 13px; color: DK.ink; wrap: word-wrap; accessible-label: @tr("What it says"); }
+                    }
+                }
             }
         }
         if DeskStore.can-edit: Rectangle {

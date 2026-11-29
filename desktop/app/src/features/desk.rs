@@ -7,14 +7,16 @@
 //!   input go out. Pictures are decoded on the link's thread; the newest wins, each is acknowledged
 //!   once drawn (or skipped).
 //! - Windows follow kith-core desk_wm (the web's wm.ts); the layout is saved per person.
-//! - Items are drawn natively: Markdown through md::rows, SVG through desk_svg::clean, JSON as
-//!   text. HTML items never run in this process: their summary and "Open in the web app"
-//!   (docs/desktop.md › The desk, an open decision).
+//! - Items are drawn natively: Markdown through md::rows, SVG through desk_svg::clean, structured
+//!   items (quizzes, games…) through desk_items (the rules) and desk-item.slint (the blocks),
+//!   other JSON as text. HTML items from before never run in this app, not even in a web view
+//!   (docs/desk-items.md): a card with the readable text, "Open on the web" and "Remake for this app".
 //! - The desk is always 16:9 (desk_stream::desk_size); full screen is the biggest 16:9 that fits.
 
 use crate::runtime::Ctx;
 use crate::{AppWindow, DeskAct, DeskChar, DeskDay, DeskFile, DeskIcon, DeskJob, DeskKind, DeskNote, DeskStore, DeskTab, DeskVisit, DeskWin, ShellStore};
 use kith_core::api::desk::{self as api, Folder, Opened, Visit};
+use kith_core::desk_items::{self as items, Play, Rng};
 use kith_core::desk_live::{self, Effect, KeyIn, Live};
 use kith_core::desk_stream::{self as ds, ClientMsg, InputEvent, Link, LinkEvent, LinkStatus, Watch};
 use kith_core::desk_wm::{Bounds, Win, WinState, Wm};
@@ -38,6 +40,64 @@ struct ItemWin {
     md: Option<ModelRc<crate::MdRow>>,
     svg: Option<Image>,
     loading: bool,
+    /// A structured item being played, with its random numbers and its checked drawings.
+    play: Option<Play>,
+    rng: Option<Rng>,
+    pics: RefCell<HashMap<String, Image>>,
+    md_cache: RefCell<HashMap<String, ModelRc<crate::MdRow>>>,
+    /// An HTML item from before: its readable text.
+    legacy_text: String,
+}
+
+impl ItemWin {
+    /// A tap, key or the clock in a structured item.
+    fn act(&mut self, a: &str) {
+        let (Some(p), Some(r)) = (self.play.as_mut(), self.rng.as_mut()) else { return };
+        let mut rand = || r.next_f64();
+        p.act(a, now_ms(), &mut rand);
+    }
+    fn blocks(&self) -> Vec<crate::DeskBlock> {
+        let Some(p) = &self.play else { return vec![] };
+        let (mut pics, mut mds) = (self.pics.borrow_mut(), self.md_cache.borrow_mut());
+        p.view(now_ms()).into_iter().map(|b| block_row(b, &mut pics, &mut mds)).collect()
+    }
+}
+
+/// One desk_items block as the .slint struct, drawings checked by desk_svg and cached.
+fn block_row(b: items::Block, pics: &mut HashMap<String, Image>, mds: &mut HashMap<String, ModelRc<crate::MdRow>>) -> crate::DeskBlock {
+    let text = b.text.clone().unwrap_or_default();
+    let mut row = crate::DeskBlock {
+        t: b.t.into(),
+        text: text.as_str().into(),
+        sub: b.sub.unwrap_or_default().into(),
+        body: b.body.unwrap_or_default().into(),
+        value: b.value.unwrap_or(0.0) as f32,
+        layout: b.layout.unwrap_or("").into(),
+        cols: b.cols.unwrap_or(0) as i32,
+        items: model(b.items.unwrap_or_default().into_iter().map(|x| crate::DeskBtn { id: x.id.into(), label: x.label.into(), state: x.state.into(), style: x.style.into() }).collect()),
+        ..Default::default()
+    };
+    if b.t == "md" {
+        row.md = mds.entry(text.clone()).or_insert_with(|| crate::md::rows(&text)).clone();
+    }
+    if let Some(svg) = &b.svg {
+        row.text = b.label.unwrap_or_default().into();
+        row.svg = pics.entry(svg.clone()).or_insert_with(|| kith_core::desk_svg::clean(svg).and_then(|s| Image::load_from_svg_data(s.as_bytes()).ok()).unwrap_or_default()).clone();
+    }
+    if let Some(hex) = &b.hex {
+        row.color = hex_color(hex);
+    }
+    row
+}
+
+fn hex_color(hex: &str) -> slint::Color {
+    let h = hex.trim_start_matches('#');
+    let v = u32::from_str_radix(h, 16).unwrap_or(0);
+    if h.len() == 6 {
+        slint::Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)
+    } else {
+        slint::Color::from_rgb_u8(0, 0, 0)
+    }
 }
 
 struct State {
@@ -548,6 +608,46 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
             ui.global::<ShellStore>().invoke_open_web("desk".into());
         }
     });
+    // A structured item: a tap (or ← →) runs its rules here, then it's drawn again.
+    let c = ctx.clone();
+    d.on_item_act(move |wid, a| {
+        with(|s| {
+            if let Some(it) = s.items.get_mut(wid.as_str()) {
+                it.act(&a);
+            }
+        });
+        if let Some(ui) = c.ui.upgrade() {
+            render_windows(&ui);
+        }
+    });
+    // An HTML item from before: in the default browser, on Kith's own desk (/desk?item=…).
+    let c = ctx.clone();
+    d.on_item_web(move |wid| {
+        let Some(id) = wid.strip_prefix("item:") else { return };
+        if let Some(server) = c.session.server() {
+            let q: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
+            c.services.desktop.open_url(&format!("{server}/desk?item={q}"));
+        }
+    });
+    // "Remake for this app": only from her tap; it uses the desk's energy like anything Pip makes.
+    let c = ctx.clone();
+    d.on_item_remake(move |wid| {
+        let Some(id) = wid.strip_prefix("item:").map(str::to_string) else { return };
+        let wid = wid.to_string();
+        c.api(move |cl| api::remake(cl, &id), move |ui, ctx, r| {
+            let msg = match r {
+                Ok(_) => "On it! The new one will appear on the desk when it’s ready, and this one stays.".to_string(),
+                Err(e) => words(ui, &e),
+            };
+            with(|s| {
+                if let Some(it) = s.items.get_mut(&wid) {
+                    it.msg = msg;
+                }
+            });
+            render_windows(ui);
+            load_desk(ctx);
+        });
+    });
 
     // Make something
     let c = ctx.clone();
@@ -700,6 +800,18 @@ fn tick(ui: &AppWindow, ctx: &Ctx) {
     }
     if !shown {
         return;
+    }
+    // A running revision timer counts down (and moves on to its next phase) by itself.
+    let timing = with(|s| {
+        let mut any = false;
+        for it in s.items.values_mut().filter(|it| it.play.as_ref().is_some_and(Play::ticking)) {
+            it.act("tick");
+            any = true;
+        }
+        any
+    });
+    if timing {
+        render_windows(ui);
     }
     let now = Instant::now();
     let d = ui.global::<DeskStore>();
@@ -1119,6 +1231,14 @@ fn load_item(ctx: &Ctx, wid: &str) {
             match r {
                 Ok(o) => {
                     it.md = (o.meta.format == "md").then(|| crate::md::rows(&o.content));
+                    it.play = if o.meta.format == "json" { items::parse(&o.content).map(|item| {
+                        let mut r = Rng::new(now_ms() as u64);
+                        let mut rand = || r.next_f64();
+                        let p = Play::start(item, &mut rand);
+                        it.rng = Some(r);
+                        p
+                    }) } else { None };
+                    it.legacy_text = if o.meta.format == "html" { items::html_text(&o.content, 4000) } else { String::new() };
                     it.svg = if o.meta.format == "svg" { kith_core::desk_svg::clean(&o.content).and_then(|svg| Image::load_from_svg_data(svg.as_bytes()).ok()) } else { None };
                     let title = o.meta.title.clone();
                     it.opened = Some(o);
@@ -1303,16 +1423,30 @@ fn win_row(s: &State, w: &Win) -> DeskWin {
                 let fmt = o.meta.format.as_str();
                 row.format = match fmt {
                     "svg" if it.svg.is_none() => "html".into(),
+                    "json" if it.play.is_some() => "items".into(),
                     "md" | "svg" | "json" => fmt.into(),
                     _ => "html".into(),
                 };
+                if it.play.is_some() {
+                    row.blocks = model(it.blocks());
+                }
+                if row.format == "html" {
+                    row.kind_label = api::kind_label(&o.meta.kind).unwrap_or("").into();
+                    row.remake = fmt == "html" && items::STRUCTURED.contains(&o.meta.kind.as_str());
+                }
                 if let Some(md) = &it.md {
                     row.md = md.clone();
                 }
                 if let Some(img) = &it.svg {
                     row.svg = img.clone();
                 }
-                row.text = if fmt == "json" { o.content.as_str().into() } else { api::preview(&Opened { content: String::new(), ..o.clone() }).into() };
+                row.text = if fmt == "json" {
+                    o.content.as_str().into()
+                } else if !it.legacy_text.is_empty() {
+                    it.legacy_text.as_str().into()
+                } else {
+                    api::preview(&Opened { content: String::new(), ..o.clone() }).into()
+                };
                 row.versions = model(o.versions.iter().map(|n| SharedString::from(format!("Version {n}"))).collect());
                 let current = it.v.unwrap_or(o.meta.version);
                 row.version_index = o.versions.iter().position(|n| *n == current).unwrap_or(0) as i32;

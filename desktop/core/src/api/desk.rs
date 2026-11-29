@@ -199,6 +199,11 @@ pub fn change(c: &Client, id: &str, change: &str) -> Result<Job> {
     c.post(&format!("{}/change", item_path(id)), json!({ "change": change }))
 }
 
+/// "Remake for this app": an HTML item from before, made again (a new item) as a structured one.
+pub fn remake(c: &Client, id: &str) -> Result<Job> {
+    c.post(&format!("{}/remake", item_path(id)), json!({}))
+}
+
 /// Saves it to Google Drive (a new file; never replaces anything).
 pub fn google(c: &Client, id: &str) -> Result<Saved> {
     c.post(&format!("{}/google", item_path(id)), json!({}))
