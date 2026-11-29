@@ -21,6 +21,8 @@ pub const ROUTES: &[&str] = &[
     "GET /api/pip/look",
     "PUT /api/pip/look",
     "GET /api/pip/picture.png",
+    // The scene composer's comic panel, saved on the desk (Scene.tsx).
+    "POST /api/pip/panel",
 ];
 
 /// Saves the whole profile, or just the fields in `patch` (the server merges).
