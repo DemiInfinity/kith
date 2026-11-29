@@ -94,6 +94,11 @@ export component Sidebar inherits Rectangle {
             on: NavRules.on(n.id, ShellStore.section);
             clicked => { ShellStore.navigate(n.id); }
         }
+        // Kith Parent: what the grown-up sees (Parent.tsx sidebar foot).
+        if ShellStore.role == "parent": Text {
+            text: @tr("You see money, reports, the weekly summary, the desk and the tools {} used. Never everyday chats.", ShellStore.pip-name);
+            font-family: Theme.sans; font-size: Theme.small; color: Theme.faint; wrap: word-wrap;
+        }
         if ShellStore.role == "child": NavButton {
             icon: "grownup";
             label: @tr("Grown-up?");

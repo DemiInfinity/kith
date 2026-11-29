@@ -1,16 +1,88 @@
-// Grown-up view: not built in the desktop app yet (docs/desktop.md › Parity checklist). Replace this
-// stub with the real screen; keep the component name (ParentScreen) so the shell finds it.
+// Kith Parent: the grown-up's view (client/src/screens/Parent.tsx). The header (Pip, "parent
+// view", the power), then the tab the sidebar picked: Overview, Reports, Connectors, Skills or
+// Settings (the desk and Help are their own sections). Money, reports, the weekly summary, the
+// desk and the tools Pip used; never everyday chats. Driven by app/src/features/parent.rs.
 
-import { ComingSoon } from "../components/bits.slint";
+import { Theme } from "../theme.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { Sheet } from "../components/sheet.slint";
+import { Body } from "../components/bits.slint";
+import { PipFace } from "../components/pip-face.slint";
 import { ShellStore } from "../shell-store.slint";
+import { ParentStore } from "parent-store.slint";
+import { ParentOverview, ParentReports } from "parent-overview.slint";
+import { ParentSettings } from "parent-settings.slint";
+import { ParentConnectors } from "parent-connectors.slint";
+import { ParentSkills } from "parent-skills.slint";
 
-export component ParentScreen inherits ComingSoon {
-    title: @tr("Grown-up view");
-    about: @tr("Overview, reports, settings, safeguards, connections, skills, languages, sign-ins and app updates.");
-    open-web => { ShellStore.open-web("parent"); }
+export { ParentStore }
+
+component Header inherits Rectangle {
+    height: 86px;
+    background: @linear-gradient(180deg, #d9a3e014 0%, transparent 100%);
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line-soft; }
+    HorizontalLayout {
+        padding-left: 24px; padding-right: 32px; padding-top: 8px; padding-bottom: 8px;
+        spacing: 8px;
+        Rectangle {
+            width: 70px; height: 70px; border-radius: 35px;
+            border-width: 3px; border-color: Theme.lilac;
+            background: Theme.ink.darker(0.3);
+            PipFace {
+                x: 7px; y: 7px; width: 56px; height: 56px;
+                look: ParentStore.look;
+                mood: ParentStore.mode == "low" ? "sleepy" : ParentStore.mode == "resting" ? "resting" : "happy";
+                reduce-motion: Theme.reduce-motion;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: @tr("parent view"); font-family: Theme.serif; font-italic: true; font-size: 18px; color: Theme.lilac-soft; accessible-role: none; }
+            HorizontalLayout {
+                alignment: start;
+                Text { text: ParentStore.pip-name; font-family: Theme.serif; font-size: 26px; font-weight: 600; color: Theme.text; accessible-role: none; }
+                Text { text: @tr(", with {}", ParentStore.child-name); font-family: Theme.serif; font-size: 26px; font-weight: 600; color: Theme.text; overflow: elide; accessible-role: none; }
+            }
+            accessible-role: AccessibleRole.text;
+            accessible-label: @tr("Parent view: {}, with {}", ParentStore.pip-name, ParentStore.child-name);
+        }
+        if ParentStore.power != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 32px; width: pw.preferred-width + 28px; border-radius: 16px;
+                background: ParentStore.mode == "full" ? #f5964629 : ParentStore.mode == "low" ? #9cc2e829 : Theme.card-hi;
+                accessible-role: AccessibleRole.text; accessible-label: ParentStore.power;
+                pw := Text {
+                    text: (ParentStore.mode == "full" ? "🔥 " : ParentStore.mode == "low" ? "🔋 " : "☾ ") + ParentStore.power;
+                    font-family: Theme.sans; font-size: 13px; font-weight: 900;
+                    color: ParentStore.mode == "full" ? #F7B57A : ParentStore.mode == "low" ? #B8D4F0 : Theme.muted;
+                    accessible-role: none;
+                }
+            }
+        }
+    }
 }
 
-/// This area's state and callbacks, set and answered by app/src/features (exported from app.slint).
-export global ParentStore {
-    in property <bool> loaded;
+export component ParentScreen inherits Rectangle {
+    background: Theme.hearth;
+    property <string> tab: ShellStore.section;
+    VerticalLayout {
+        Header {}
+        if root.tab == "parent": ParentOverview { vertical-stretch: 1; }
+        if root.tab == "parent-reports": ParentReports { vertical-stretch: 1; }
+        if root.tab == "parent-connectors": ParentConnectors { vertical-stretch: 1; }
+        if root.tab == "parent-skills": ParentSkills { vertical-stretch: 1; }
+        if root.tab == "parent-settings": ParentSettings { vertical-stretch: 1; }
+    }
+    if ParentStore.confirm-open: Sheet {
+        title: @tr("Are you sure?");
+        close => { ParentStore.confirm-no(); }
+        Body { text: ParentStore.confirm-text; accessible-live-region: assertive; }
+        HorizontalLayout {
+            alignment: end; spacing: 10px;
+            KButton { text: @tr("Cancel"); kind: ButtonKind.secondary; clicked => { ParentStore.confirm-no(); } }
+            KButton { text: @tr("OK"); clicked => { ParentStore.confirm-yes(); } }
+        }
+    }
 }

@@ -30,7 +30,16 @@ pub const CHILD_NAV: &[(&str, &str, &str, bool)] = &[
 /// Sections reached from elsewhere (the call button, Settings' pages, the profile), not the sidebar.
 pub const CHILD_OTHER: &[&str] = &["talk", "desk", "personality", "memory", "shared", "google", "notifications", "connectors", "help-centre"];
 
-pub const PARENT_NAV: &[(&str, &str, &str, bool)] = &[("parent", "Grown-up view", "home", false), ("help-centre", "Help", "question", false)];
+/// Kith Parent's sections, as the web's parent sidebar (Parent.tsx PNAV), with its icons.
+pub const PARENT_NAV: &[(&str, &str, &str, bool)] = &[
+    ("parent", "Overview", "home", false),
+    ("parent-reports", "Reports", "bell", false),
+    ("desk", "Pip’s desk", "desk", false),
+    ("parent-connectors", "Connectors", "sparkle", false),
+    ("parent-skills", "Skills", "bulb", false),
+    ("parent-settings", "Settings", "settings", false),
+    ("help-centre", "Help", "question", false),
+];
 
 /// Where each section lives in the web app (for "Open in the web app").
 pub fn web_path(section: &str) -> &'static str {
@@ -52,7 +61,7 @@ pub fn web_path(section: &str) -> &'static str {
         "notifications" => "/notifications",
         "connectors" => "/connectors",
         "help-centre" => "/help",
-        "parent" => "/parent",
+        "parent" | "parent-reports" | "parent-connectors" | "parent-skills" | "parent-settings" => "/parent",
         _ => "/",
     }
 }
@@ -192,12 +201,17 @@ pub fn navigate(ui: &AppWindow, ctx: &Ctx, id: &str) {
     if !known {
         return;
     }
-    // The web's /desk opens Pip's profile on its desk, and leaves her where she was.
-    if id == "desk" {
+    // Kith Parent's Settings and Connectors ask before leaving unsaved changes.
+    if !crate::features::parent::may_leave(ui, ctx, id) {
+        return;
+    }
+    // The parent's "Pip's desk" is a section of its own; the child's /desk opens the profile panel.
+    if id == "desk" && s.get_role() == "child" {
         crate::features::profile::open_panel(ui, ctx, "desk");
         return;
     }
     s.set_section(id.into());
+    crate::features::parent::shown(ui, ctx, id);
     if id == "chat" {
         crate::features::chat::shown(ui, ctx);
     }
