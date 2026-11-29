@@ -447,3 +447,20 @@ export function surpriseLook(base: Look, rnd: () => number = Math.random): Look 
     skin: any(Object.keys(SKIN) as Look["skin"][]), wear: wear ? [wear] : [], mood: "happy", beanie: any(BEANIES),
   };
 }
+
+// ── outfits (the wardrobe): only clothes, a hat and accessories, never who the character is ──────
+
+export interface Outfit { clothes: Partial<Record<Slot, Piece>>; hat?: { id: string; c?: string }; acc?: { id: string; c?: string }[] }
+export interface SavedOutfit { id: string; name: string; outfit: Outfit; thumb?: string; uniform?: boolean }
+export interface CurrentOutfit { id: string; name: string; outfit: Outfit; reason: string; holiday?: string }
+/** What a look is wearing now, as an outfit (the builder's fields made explicit). */
+export function outfitOf(l: Look): Outfit {
+  const b = toBuilder(l);
+  return { clothes: b.clothes ?? {}, ...(b.hat ? { hat: b.hat } : {}), acc: b.acc ?? [] };
+}
+/** The look wearing an outfit: its clothes, hat and accessories change; nothing else does. */
+export function wearOutfit(l: Look, o: Outfit | null | undefined): Look {
+  if (!o) return l;
+  const b = toBuilder(l);
+  return syncLegacy(normaliseLook({ ...b, clothes: { ...b.clothes, ...o.clothes }, hat: o.hat ?? { id: "none" }, acc: o.acc ?? [] }, b));
+}

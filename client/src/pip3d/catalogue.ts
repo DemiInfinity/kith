@@ -51,6 +51,7 @@ export interface Catalogue {
   idles: (Part & { secs: number })[];
   gestures: (Part & { secs: number })[];
   presets: Preset[];
+  wardrobe: { max: number; nameMax: number; suggestions: string[]; uniform: Record<"top" | "bottom" | "outer" | "shoes" | "socks", string[]>; seasons: { summer: number[]; winter: number[] } };
 }
 
 export const CAT = RAW as unknown as Catalogue;

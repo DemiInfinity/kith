@@ -925,7 +925,8 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
   const squash = mood === "excited" && !still ? (1 - Math.abs(Math.sin(t * 5))) * .04 : 0;
   CH.body.scale.set(CH.bodyS[0] * (1 + br * .012 + squash), CH.bodyS[1] * (1 - br * .018 - squash), CH.bodyS[0] * (1 + br * .012 + squash));
   const feet = -.6; chibiRoot.scale.set(1 / Math.sqrt(ss), ss, 1 / Math.sqrt(ss));
-  chibiRoot.position.y = CH.hop + feet * (1 - ss); chibiRoot.rotation.y = yaw + (still ? 0 : mood === "shy" ? -.25 + Math.sin(t * 1.2) * .08 : 0) + (pSpin >= 0 ? Math.PI * 2 * smooth(pSpin) : 0);
+  const rummage = poof ? smooth(((now / 1000) - poof.t0 - .55) / .35) * (1 - smooth(((now / 1000) - poof.t0 - 1.45) / .3)) : 0;
+  chibiRoot.position.y = CH.hop + feet * (1 - ss); chibiRoot.rotation.y = rummage * (Math.PI - yaw) + yaw + (still ? 0 : mood === "shy" ? -.25 + Math.sin(t * 1.2) * .08 : 0) + (pSpin >= 0 ? Math.PI * 2 * smooth(pSpin) : 0);
   // whole-body sway: content and gentle when happy or loving, a cheeky lean, a slump when sad, chest out when proud
   const swayZ = (still ? 0 : mood === "happy" || mood === "loving" || mood === "cosy" ? Math.sin(t * (mood === "cosy" ? 1 : 1.6)) * .05 : mood === "silly" ? Math.sin(t * 4) * .08 : 0)
     + (pDance >= 0 ? Math.sin(pDance * Math.PI * 6) * .14 * env(pDance) : 0) + (iHum >= 0 ? Math.sin(iHum * Math.PI * 4) * .07 * env(iHum) : 0) + (iTap >= 0 ? .04 * env(iTap) : 0);
@@ -1033,6 +1034,7 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     if (iRead >= 0) { tl = T(-.1, -.06, .24); tr = T(.1, -.06, .24); }
     if (iFidget >= 0) { const j = Math.sin(t * 10) * .015; tl = T(-.04, -.14, .2); tr = T(-.08 + j, -.16, .22); }
   }
+  if (rummage > .3) { const dig = Math.sin(t * 9) * .05; tl = T(-.1, .15 + dig, -.4); tr = T(.12, .2 - dig, -.42); }
   aimArm(Lf, tl, k); if (tr) aimArm(Rt, tr, k);
   if (P.idleBook) { const on = iRead >= 0; P.idleBook.visible = on; if (on) { P.idleBook.position.set(0, -.05, .27); P.idleBook.scale.setScalar(Math.max(.001, Math.min(1, env(iRead) * 3))); } }
   // thumbs up: the right hand turns, thumb on top
@@ -1096,6 +1098,58 @@ function animateChibi(now, still, gaze, lid, mood, mouth) {
     l.pivot.rotation.x = sw * Math.sin(t * 1.3 + l.phase * 1.3) * .025 + s.x; }
 }
 // ── mood effects: Zs drift up when sleepy; a thought bubble fills with dots when thinking ──
+
+// ── changing outfit: a wardrobe appears behind, its doors open, Pip rummages, then "poof!" ──
+// About 2.6 s. The puffs and the flying clothes are two THREE.Points (one draw each, pooled), the
+// wardrobe one merged mesh per part; all of it goes away after. Reduced motion or Still: no show,
+// the outfit just changes (the page cross-fades the picture).
+const POOF_SECS = 2.6, SWAP_AT = 1.75;
+let poof = null;
+const poofTex = (draw) => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"); draw(g); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+const puffTex = poofTex((g) => { const r = g.createRadialGradient(32, 30, 4, 32, 32, 30); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(.6, "rgba(246,226,255,.95)"); r.addColorStop(1, "rgba(231,180,238,0)"); g.fillStyle = r; g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#FFE27A"; g.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rr = i % 2 ? 3 : 9; g.lineTo(46 + Math.cos(a) * rr, 16 + Math.sin(a) * rr); } g.fill(); });
+const clothTex = poofTex((g) => { g.fillStyle = "#8FD8CC"; g.strokeStyle = "#3A2434"; g.lineWidth = 4; g.beginPath(); g.moveTo(14, 18); g.lineTo(26, 12); g.lineTo(38, 12); g.lineTo(50, 18); g.lineTo(46, 28); g.lineTo(42, 26); g.lineTo(42, 52); g.lineTo(22, 52); g.lineTo(22, 26); g.lineTo(18, 28); g.closePath(); g.fill(); g.stroke(); });
+const N_PUFF = 18, N_CLOTH = 4;
+const puffGeo = new THREE.BufferGeometry(); puffGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N_PUFF * 3), 3));
+const puffs = new THREE.Points(puffGeo, new THREE.PointsMaterial({ map: puffTex, size: .5, transparent: true, depthWrite: false, sizeAttenuation: true })); puffs.visible = false; puffs.renderOrder = 4; root.add(puffs);
+const clothGeo = new THREE.BufferGeometry(); clothGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N_CLOTH * 3), 3));
+const cloths = new THREE.Points(clothGeo, new THREE.PointsMaterial({ map: clothTex, size: .42, transparent: true, depthWrite: false, alphaTest: .3 })); cloths.visible = false; root.add(cloths);
+function makeWardrobe() {
+  const g = new THREE.Group(); g.position.set(0, -.6, -.85); root.add(g);
+  const wood = toonMat({ color: "#B07A4F", gradientMap: toonRamp }), dark = toonMat({ color: "#7A5236", gradientMap: toonRamp }), knob = toonMat({ color: "#F4C542", gradientMap: toonRamp });
+  const box = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.9, .5), wood); box.position.y = .95; g.add(box);
+  const inside = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.72, .02), dark); inside.position.set(0, .97, .25); g.add(inside);
+  const doors = [-1, 1].map((sx) => { const pivot = new THREE.Group(); pivot.position.set(sx * .6, .97, .27); pivot.userData.anim = true; g.add(pivot);
+    const d = new THREE.Mesh(new THREE.BoxGeometry(.6, 1.72, .05), wood); d.position.x = -sx * .3; pivot.add(d);
+    const k = new THREE.Mesh(new THREE.SphereGeometry(.04, 10, 8), knob); k.position.set(-sx * .52, 0, .04); pivot.add(k); return pivot; });
+  mergeRigid(g, merged);
+  g.scale.setScalar(.001);
+  return { g, doors };
+}
+function poofStep(t) {
+  if (!poof) return false;
+  const e = t - poof.t0, P = poof;
+  if (e >= POOF_SECS) { root.remove(P.w.g); P.w.g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); puffs.visible = cloths.visible = false; poof = null; move = { kind: "spin", t0: t }; return true; }
+  // wardrobe: pops in, doors open, then shrinks away after the poof
+  const inQ = clamp01(e / .4), outQ = clamp01((e - 2.1) / .4);
+  P.w.g.scale.setScalar(Math.max(.001, easeBack(inQ) * (1 - smooth(outQ))));
+  const open = smooth((e - .35) / .45) * (1 - smooth((e - 2.0) / .3));
+  P.w.doors.forEach((d, i) => { d.rotation.y = (i ? -1 : 1) * -1.7 * open; });
+  // clothes fly out of the wardrobe in arcs
+  const cp = clothGeo.attributes.position; cloths.visible = e > .9 && e < 1.9;
+  for (let i = 0; i < N_CLOTH; i++) { const q = clamp01((e - .9 - i * .12) / .7); const sx = i % 2 ? 1 : -1;
+    cp.setXYZ(i, sx * (.15 + q * .55), .3 + Math.sin(q * Math.PI) * .9 + q * .1, -.6 + q * .5); }
+  cp.needsUpdate = true;
+  // the poof: a cloud of puffs and sparkles grows over Pip, the outfit swaps under it, then it clears
+  const c = clamp01((e - 1.45) / .35), f = 1 - clamp01((e - 2.05) / .5);
+  puffs.visible = e > 1.45 && f > 0; puffs.material.opacity = f; puffs.material.size = .4 + .95 * easeBack(c);
+  const pp = puffGeo.attributes.position;
+  for (let i = 0; i < N_PUFF; i++) { const a = i / N_PUFF * Math.PI * 2 * 1.618 * 3, r = (.15 + (i % 5) * .09) * (.5 + c * .7 + (1 - f) * .4), y = .05 + (i % 6) * .17;
+    pp.setXYZ(i, Math.cos(a) * r, y + (1 - f) * .3, Math.sin(a) * r * .6 + .25); }
+  pp.needsUpdate = true;
+  if (!P.swapped && e >= SWAP_AT) { P.swapped = true; state = toState(P.look); ownWear = new Set(state.wear); state.wear = musicWear(ownWear, music); apply(); }
+  return true;
+}
 const moodFxG = new THREE.Group(); root.add(moodFxG);
 const fxZTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"); g.font = "900 54px Nunito, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 8; g.strokeStyle = "#3A2434"; g.strokeText("Z", 32, 34); g.fillStyle = "#E7B4EE"; g.fillText("Z", 32, 34); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 const fxZs = [0, 1, 2].map(() => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxZTex, transparent: true, depthWrite: false })); sp.visible = false; moodFxG.add(sp); return sp; });
@@ -1230,6 +1284,17 @@ function dispose() {
 }
 
 const api = {
+  /**
+   * A new outfit, with the wardrobe and the "poof" (about 2.6 s): the look changes under the cloud.
+   * With Still or reduced motion, or for a blob, it just changes.
+   */
+  changeOutfit(l, opts = {}) {
+    if (opts.animate === false || still || S.reduced() || state.kind !== "chibi" || normaliseLook(l).kind !== "chibi") { api.setLook(l); return; }
+    if (poof) { root.remove(poof.w.g); }
+    poof = { t0: performance.now() / 1000, look: l, swapped: false, w: makeWardrobe() }; move = null; poke();
+  },
+  /** The poof held at a point (0–1) for frame strips. */
+  poofAt(l, p) { if (!poof) { poof = { t0: 0, look: l, swapped: false, w: makeWardrobe() }; } poof.t0 = performance.now() / 1000 - p * POOF_SECS; S.loopOnce(); },
   setLook(l) { state = toState(l); ownWear = new Set(state.wear); state.wear = musicWear(ownWear, music); apply(); poke(); },
   setMusic(on) { on = !!on; if (on === music) return; music = on; state.wear = musicWear(ownWear, music); apply(); poke(); },
   setMood(m) { if (state.mood !== m) S.mark(performance.now()); state.mood = m; invalidate(); },
@@ -1378,12 +1443,13 @@ return {
       if (m === "curious" || m === "confused") pip.rotation.z += .12;
       if (m === "worried") pip.position.y += Math.sin(t * 9) * .006;
     } else if (state.kind !== "chibi") pip.rotation.z = 0;
+    const poofing = poofStep(t);
     moodFx(t, still, m, ms);
     if (!move && !still && talkOpen <= 0 && state.idles?.length && now > nextIdle && !S.quiet()) {
       move = { kind: state.idles[Math.floor(Math.random() * state.idles.length)], t0: t, idle: true };
       nextIdle = now + 7000 + Math.random() * 6000;
     }
-    return blinkT > 0 || talkOpen > 0 || (move !== null && move.hold == null && !move.idle) || yawV !== 0;
+    return poofing || blinkT > 0 || talkOpen > 0 || (move !== null && move.hold == null && !move.idle) || yawV !== 0;
   },
 };
 }

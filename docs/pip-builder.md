@@ -251,3 +251,29 @@ cloak, crown and dragon tail 37. Idle runs at 30 fps and stops after the quiet t
 The builder shows each part as a small picture of a plain chibi wearing it (`partThumbs.ts`): drawn
 off screen on one still stage, only when on screen, and kept in localStorage under
 `kith-part:v<version>.<n>:<kind>:<id>` (WebP). The desktop app can make its own the same way.
+
+## Wardrobe and routine
+
+- **Outfits** (`server/src/pip/wardrobe.ts`, `catalogue.wardrobe`): `{ id, name, outfit: { clothes, hat?, acc? }, thumb?, uniform? }`,
+  up to `wardrobe.max` (20) for Pip (`settings.pip_wardrobe`) and each character (`oc_wardrobe_<id>`), stored as
+  `{ v: 1, outfits }`. An outfit holds **only** clothes, a hat and accessories (the schema is strict), never face,
+  hair, body or species: wearing one is `wearOutfit(look, outfit)` in `look.ts`, which replaces those three fields
+  and nothing else. Names are checked like other text, and `SCHOOL_NAME` refuses a school's name. A uniform
+  (`uniform: true`) may only use `wardrobe.uniform` pieces and has nowhere to put text (no names, crests or badges).
+- **Routine** (`settings.pip_routine`, `{ v: 1, on, schoolDays, schoolStart, schoolEnd, school, home, bedtime, pyjamas,
+  weekend[], holidays[{ name, from, to, outfits[] }], bankHolidays{ region, outfits[] }, seasonal{ summer, winter },
+  override{ outfit, date } }`). Hers to edit; the parent can read it.
+- **Today's outfit**: `todaysOutfit(now, tz, routine, outfitIds, bankHolidayDates, quietStart)`, pure, in the family's
+  time zone. Order: today's override (until midnight), bedtime pyjamas (from quiet hours' start until 06:00, if
+  chosen), a term holiday, a bank holiday, the weekend (one outfit a day in turn: `days since 1970 mod n`), school
+  hours (from an hour before the start until the end), after school. Summer (June to August) and winter (December
+  to February) variants replace the home and weekend outfits. Missing outfits are skipped. The result is in
+  `/api/state` as `outfit` and mentioned lightly in the prompt.
+- **Bank holidays**: `https://www.gov.uk/bank-holidays.json`, fetched by the server with a plain GET (no cookies, no
+  data) at most once a day, cached in `settings.bank_holidays`; on failure the cache (or nothing) is used.
+- **The change**: `changeOutfit(look)` plays the wardrobe and "poof" (about 2.6 s): a wardrobe pops in behind, its
+  doors open, Pip turns and rummages, two or three clothes fly out, a cloud of puffs and sparkles grows over Pip
+  (the look swaps under it at 1.75 s), it clears and Pip spins. The puffs and the clothes are two `THREE.Points`
+  (one draw each); the wardrobe is merged. Still or reduced motion just changes the look. The live header picture
+  plays it when today's outfit changes while she's looking, or once the next time she opens Kith (it remembers
+  the last outfit she saw in `localStorage`).

@@ -13,13 +13,14 @@ import {
 import { partThumb, thumbNow, type ThumbKind } from "./partThumbs";
 import { LookPanel, type MakerFor } from "./Maker";
 import type { PipStage } from "./engine";
+import { WardrobePanel } from "./Wardrobe";
 
 const ColourWheel = lazy(() => import("./MakerExtras").then((m) => ({ default: m.ColourWheel })));
 const DecalPainter = lazy(() => import("./DecalPainter").then((m) => ({ default: m.DecalPainter })));
 
-export type Category = "style" | "face" | "hair" | "clothes" | "accessories" | "colours" | "stickers" | "mood" | "room";
+export type Category = "style" | "face" | "hair" | "clothes" | "wardrobe" | "accessories" | "colours" | "stickers" | "mood" | "room";
 const CATEGORIES: [Category, string][] = [
-  ["style", "Style"], ["face", "Face and eyes"], ["hair", "Hair"], ["clothes", "Clothes"], ["accessories", "Accessories"],
+  ["style", "Style"], ["face", "Face and eyes"], ["hair", "Hair"], ["clothes", "Clothes"], ["wardrobe", "Wardrobe"], ["accessories", "Accessories"],
   ["colours", "Colours"], ["stickers", "Stickers"], ["mood", "Mood and animations"], ["room", "Room"],
 ];
 const TAGS = ["everyday", "fantasy", "stylised", "cosy", "school", "sporty", "dress"] as const;
@@ -117,6 +118,8 @@ export interface BuilderProps {
   /** My Pip: Pip's room behind the stage. */
   room?: { on: boolean; toggle: () => void };
   pronouns?: string;
+  /** Whose wardrobe: Pip's, or a saved character's (none before it's saved). */
+  owner?: "pip" | number | null;
 }
 
 export function Builder(props: BuilderProps) {
@@ -154,7 +157,7 @@ export function Builder(props: BuilderProps) {
     return () => document.removeEventListener("keydown", k);
   }, [hist]);
 
-  const cats = CATEGORIES.filter(([c]) => c !== "room" || !!room);
+  const cats = CATEGORIES.filter(([c]) => (c !== "room" || !!room) && (c !== "wardrobe" || props.owner != null));
   const top = (
     <div className="bd-bar">
       <div className="bd-tools" role="toolbar" aria-label="Builder tools">
@@ -393,6 +396,7 @@ export function Builder(props: BuilderProps) {
     <label className="mk-toggle"><input type="checkbox" checked={still} onChange={(e) => setStill(e.target.checked)} /> Still {forWhat === "pip" ? companion : "character"} (no movement)</label>
     <p className="small">Chibis keep chibi proportions, wear cosy outfits from a set list and are never romantic. {companion} is still an AI and says so.</p>
   </>);
+  if (cat === "wardrobe" && chibi && props.owner != null) body = <WardrobePanel owner={props.owner} look={look} setLook={(l) => hist.change(l)} stage={stage} companion={companion} />;
   if (cat === "room" && room) body = (<>
     <p className="mk-sub">{companion}’s room sits behind the 3D view on My Pip: the light follows the time of day, and up to two of your comic panels hang on the wall.</p>
     <label className="mk-toggle"><input type="checkbox" checked={room.on} onChange={room.toggle} /> Show {companion}’s room</label>

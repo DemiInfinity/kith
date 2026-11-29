@@ -250,7 +250,7 @@ function CharacterMaker({ me, initial, all, worlds, newIn, onSaved, onDeleted, o
           )}
           {tab === "describe" && <DescribePanel forWhat="oc" look={look} setLook={setLook} say={setSay} companion={companion} />}
           {tab === "build" && <Builder forWhat="oc" look={look} setLook={setLook} companion={companion} stage={stage} still={still} setStill={setStill} peek={setPeek} before={startLook}
-            name={{ value: sheet.name, set: (v) => set({ name: v }) }} />}
+            name={{ value: sheet.name, set: (v) => set({ name: v }) }} owner={initial?.id ?? null} />}
         </div>
         {err && <span className="small mk-err" role="alert">{err}</span>}
         <div className="mk-foot">

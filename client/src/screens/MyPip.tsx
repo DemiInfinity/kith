@@ -115,7 +115,7 @@ export function MyPip({ me, onSaved, lowPower = false }: { me: Me; onSaved?: (p:
           <div className="mk-body" role="tabpanel">
             {tab === "describe" && <DescribePanel forWhat="pip" look={look} setLook={change} say={setSay} companion={companion} />}
             {tab === "build" && <Builder forWhat="pip" look={look} setLook={change} companion={companion} stage={stage} still={still} setStill={setStill} peek={setPeek} before={before ?? look}
-              room={{ on: roomOn, toggle: toggleRoom }} pronouns={me.profile.pronouns} />}
+              room={{ on: roomOn, toggle: toggleRoom }} pronouns={me.profile.pronouns} owner="pip" />}
             {tab === "chat" && (
               <div className="mk-pane">
                 <h2>Chat picture</h2>

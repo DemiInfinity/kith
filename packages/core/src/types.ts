@@ -32,7 +32,9 @@ export interface Me {
 }
 export interface Energy { mode: "full" | "low" | "resting"; percent: number; fullBackAt: number | null; weekResetsAt: number; limitedBy: string | null; windowPercent?: number; weekPercent?: number; windowHours?: number; windowFreesAt?: number | null }
 export interface Job { id: number; ts: number; kind: string; title: string; status: "queued" | "working" | "done" | "failed"; progress: number; file_id: string | null; error: string | null }
-export interface AppState { energy: Energy; desk: { percent: number; working: Job | null; browsing?: { title: string; by: string | null } | null }; profile: Profile; pipPicture?: number | null }
+export interface AppState { energy: Energy; desk: { percent: number; working: Job | null; browsing?: { title: string; by: string | null } | null }; profile: Profile; pipPicture?: number | null;
+  /** What Pip is wearing now (its wardrobe routine), or null for its own look. */
+  outfit?: { id: string; name: string; outfit: { clothes: Record<string, { id: string; c?: string; p?: string }>; hat?: { id: string; c?: string }; acc?: { id: string; c?: string }[] }; reason: string; holiday?: string } | null }
 export interface Message { id: number; ts: number; role: "child" | "companion"; text: string; mode: Mode; meta: string | null }
 export interface ReportInfo { level: "now" | "today" | "fyi"; childNotice: string; parentText: string }
 export interface Turn {
