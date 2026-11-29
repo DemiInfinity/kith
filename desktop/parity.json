@@ -882,11 +882,12 @@
       "id": "desk.html",
       "area": "desk",
       "web": [
-        "client/src/desktop/apps.tsx"
+        "client/src/desktop/apps.tsx",
+        "client/src/screens/Desk.tsx"
       ],
-      "what": "HTML things (quizzes, games, stories with scripts) in their window",
-      "status": "todo",
-      "note": "Never run in this process: the window shows the thing's summary and “Open in the web app”. The open decision (docs/desktop.md › The desk, options A–D) is still to be made"
+      "what": "HTML things made before items were structured, in their window",
+      "status": "done",
+      "note": "Never in a web view (docs/desk-items.md): a card with the icon, title and kind, “This one opens in Kith on the web”, Open on the web (the default browser at /desk?item=<id>, which opens it on Kith's desk), the page's readable text (desk_items::html_text, no scripts or styles) and, for kinds that are structured now, Remake for this app (POST /api/desk/items/:id/remake, her tap, the desk's energy)"
     },
     {
       "id": "desk.google",
@@ -1542,6 +1543,18 @@
       "what": "Phone tab bar, safe areas, the iPhone keyboard handling",
       "status": "skip",
       "note": "Phone-only: the desktop has the sidebar"
+    },
+    {
+      "id": "desk.structured",
+      "area": "desk",
+      "web": [
+        "client/src/components/DeskItemView.tsx",
+        "client/src/lib/deskItems.ts",
+        "client/src/components/deskItem.css"
+      ],
+      "what": "Structured things drawn natively: quiz, flashcards, timer, timeline, slides, adventure, comic, poster, card, palette, and the games (memory, word search, word guess, sort, true/false)",
+      "status": "done",
+      "note": "kith-core desk_items (the same state machine as deskItems.ts, held to fixtures/desk_items.json: 35 scripts, same blocks and words) and desk-item.slint (the blocks in the house style; Tab, Return/Space, ← → for slides). A running timer ticks by itself. Drawings through desk_svg::clean"
     }
   ]
 }

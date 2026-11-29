@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api, type DeskItem, type DeskView } from "../api";
 import { Icon } from "../components/Icons";
 import { clock, Markdown } from "../components/bits";
+import { JsonItem } from "../components/DeskItemView";
 import type { JobInfo } from "./protocol";
 
 const REVISION = new Set(["notes", "flashcards", "quiz", "timer", "timeline", "slides"]);
@@ -118,7 +119,7 @@ export function ItemApp({ id, canEdit, onTitle, onChanged }: { id: string; canEd
           <iframe key={`${m!.version}-${v ?? ""}-${rev}`} title={m!.title} sandbox="allow-scripts" referrerPolicy="no-referrer" src={`/api/desk/items/${encodeURIComponent(id)}/frame${v ? `?v=${v}` : ""}`} />
         )}
         {item && m!.format === "md" && <div className="ki-doc"><Markdown text={item.content} /></div>}
-        {item && m!.format === "json" && <pre className="ki-doc">{item.content}</pre>}
+        {item && m!.format === "json" && <JsonItem content={item.content} title={m!.title} pre={(c) => <pre className="ki-doc">{c}</pre>} />}
         {!item && !msg && <div className="kf-empty">Opening…</div>}
       </div>
       {canEdit && (

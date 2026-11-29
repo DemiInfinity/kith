@@ -3,6 +3,7 @@
 // the callbacks; nothing here talks to the network.
 
 import { MdRow } from "../components/markdown.slint";
+import { DeskBlock } from "desk-item.slint";
 
 /// One window on the desk (the web's Win in wm.ts), with what an item window shows.
 export struct DeskWin {
@@ -22,11 +23,15 @@ export struct DeskWin {
     live: bool,
     // An item window:
     item: string,
-    /// md, svg, json, html ("" while it opens)
+    /// md, svg, json, items (a structured item, drawn as `blocks`), html ("" while it opens)
     format: string,
+    blocks: [DeskBlock],
+    /// An HTML item from before: its kind's name, and whether it can be remade for this app.
+    kind-label: string,
+    remake: bool,
     md: [MdRow],
     svg: image,
-    /// The JSON (as the web shows it), or an HTML item's summary.
+    /// The JSON (as the web shows it), or an HTML item's summary and readable text.
     text: string,
     versions: [string],
     version-index: int,
@@ -175,6 +180,12 @@ export global DeskStore {
     callback item-newest(string);
     callback item-ask(string, string);
     callback open-web();
+    /// A tap in a structured item: (window id, action).
+    callback item-act(string, string);
+    /// An HTML item from before: open it in Kith on the web, or ask Pip to remake it (window id).
+    callback item-web(string);
+    callback item-remake(string);
+    /// "3 of these open on the web" (the Files status line adds it).
 
     // ── To-do, journal ──
     in property <[DeskJob]> todo;

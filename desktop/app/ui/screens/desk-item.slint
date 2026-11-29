@@ -1,0 +1,203 @@
+// A structured desk item, drawn natively (client/src/components/DeskItemView.tsx and
+// deskItem.css): the blocks kith-core desk_items::Play::view gives, in the desk's house style.
+// Every tap sends its action back (`act`); Rust runs the rules and sets new blocks. Nothing in an
+// item runs: drawings arrive as checked SVG images, Markdown as rows.
+
+import { Theme } from "../theme.slint";
+import { MarkdownView, MdRow } from "../components/markdown.slint";
+
+/// A button in a block: `id` is its action; state is "", on, right, wrong, done or off.
+export struct DeskBtn {
+    id: string,
+    label: string,
+    state: string,
+    /// primary, ghost, choice, tile, card
+    style: string,
+}
+
+/// One block (desk_items::Block): `t` says which of the fields are used.
+export struct DeskBlock {
+    /// title, big, text, muted, good, bad, mono, md, svg, progress, swatch, bubble, event, buttons
+    t: string,
+    text: string,
+    sub: string,
+    body: string,
+    md: [MdRow],
+    svg: image,
+    color: color,
+    value: float,
+    /// row, column, grid
+    layout: string,
+    cols: int,
+    items: [DeskBtn],
+}
+
+/// deskItem.css's colours.
+global DI {
+    out property <color> bg: #1c1219;
+    out property <color> card: #2a1c27;
+    out property <color> card-hi: #3a2636;
+    out property <color> line: #4a3046;
+    out property <color> text: #fbeaf6;
+    out property <color> text-2: #f2d9f0;
+    out property <color> muted: #c9a9d1;
+    out property <color> lilac: #d9a3e0;
+    out property <color> ember: #f59646;
+    out property <color> ok: #7fd8a4;
+    out property <color> ink: #2a1d3a;
+    out property <color> plum: #8a5a8f;
+}
+
+/// .di-btn
+component DiBtn inherits Rectangle {
+    in property <DeskBtn> b;
+    callback act(string);
+    property <bool> off: b.state == "off";
+    property <bool> good: b.state == "right" || b.state == "done";
+    min-height: b.style == "card" ? 180px : b.style == "tile" ? 0px : max(44px, lbl.preferred-height + 16px);
+    max-height: b.style == "card" || b.style == "tile" ? 10000px : max(44px, lbl.preferred-height + 16px);
+    min-width: b.style == "tile" ? 0px : lbl.min-width + 32px;
+    preferred-width: b.style == "tile" ? 44px : lbl.preferred-width + 32px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: b.style == "primary" ? DI.lilac : good ? DI.ok : b.state == "wrong" ? DI.ember : b.state == "on" ? DI.lilac : DI.line;
+    background: b.style == "primary" ? DI.lilac : good ? #1f3a2a : b.state == "wrong" ? #3d2616 : (b.state == "on" || (ta.has-hover && !off)) ? DI.card-hi : DI.card;
+    opacity: off ? 0.55 : 1;
+    accessible-role: button;
+    accessible-label: b.label;
+    accessible-enabled: !off;
+    accessible-checked: b.state == "on";
+    accessible-action-default => { if (!off) { root.act(b.id); } }
+    lbl := Text {
+        x: b.style == "tile" ? 4px : 16px;
+        width: parent.width - (b.style == "tile" ? 8px : 32px);
+        text: b.label;
+        wrap: word-wrap;
+        horizontal-alignment: b.style == "choice" ? left : center;
+        vertical-alignment: center;
+        font-family: b.style == "card" ? Theme.serif : Theme.sans;
+        font-size: b.style == "card" ? 20px : b.style == "tile" ? 14px : 15px;
+        font-weight: b.style == "card" ? 600 : 700;
+        color: b.style == "primary" ? DI.ink : good ? #d8f6e4 : b.state == "wrong" ? #ffe2c8 : DI.text;
+        accessible-role: none;
+    }
+    ta := TouchArea { enabled: !off; mouse-cursor: off ? default : pointer; clicked => { fs.focus(); root.act(b.id); } }
+    fs := FocusScope { enabled: !off; key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.act(b.id); return accept; } reject } }
+    Rectangle { x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px; border-radius: 17px; border-width: fs.has-focus ? 2px : 0px; border-color: DI.lilac; }
+}
+
+component Para inherits Text {
+    wrap: word-wrap;
+    font-family: Theme.sans;
+    font-size: 15px;
+    color: DI.text;
+}
+
+/// One block (DeskItemView's BlockView).
+component BlockView inherits VerticalLayout {
+    in property <DeskBlock> b;
+    in property <length> avail;
+    callback act(string);
+    if b.t == "title": Para { text: b.text; font-family: Theme.serif; font-size: 20px; font-weight: 600; }
+    if b.t == "big": Para { text: b.text; font-family: Theme.serif; font-size: 36px; font-weight: 600; horizontal-alignment: center; }
+    if b.t == "text": Para { text: b.text; }
+    if b.t == "muted": Para { text: b.text; font-size: 13px; color: DI.muted; }
+    if b.t == "good": Para { text: b.text; font-weight: 800; color: DI.ok; accessible-role: text; }
+    if b.t == "bad": Para { text: b.text; font-weight: 800; color: DI.ember; accessible-role: text; }
+    if b.t == "mono": Para { text: b.text; font-family: "Menlo"; font-size: 28px; font-weight: 700; horizontal-alignment: center; letter-spacing: 2px; }
+    if b.t == "md": MarkdownView { rows: b.md; ink: DI.text; }
+    if b.t == "svg": Rectangle {
+        height: min(320px, root.avail * 0.6);
+        border-radius: 14px; background: DI.card; border-width: 1px; border-color: DI.line;
+        Image { x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px; source: b.svg; image-fit: contain; accessible-role: image; accessible-label: b.text; }
+    }
+    if b.t == "progress": Rectangle {
+        height: 8px; border-radius: 4px; background: DI.card;
+        accessible-role: progress-indicator; accessible-value: round(b.value * 100); accessible-value-minimum: 0; accessible-value-maximum: 100;
+        Rectangle { x: 0; width: parent.width * clamp(b.value, 0, 1); border-radius: 4px; background: DI.lilac; }
+    }
+    if b.t == "swatch": Rectangle {
+        height: sw.preferred-height + 20px; border-radius: 14px; background: DI.card; border-width: 1px; border-color: DI.line;
+        sw := HorizontalLayout {
+            padding: 10px; spacing: 12px;
+            Rectangle { width: 56px; height: 56px; border-radius: 12px; background: b.color; border-width: 1px; border-color: DI.line; }
+            VerticalLayout { alignment: center; spacing: 2px;
+                Para { text: b.text; font-weight: 700; }
+                if b.sub != "": Para { text: b.sub; font-size: 13px; color: DI.muted; }
+            }
+        }
+    }
+    if b.t == "bubble": HorizontalLayout {
+        alignment: start;
+        Rectangle {
+            width: min(bl.preferred-width + 28px, root.avail * 0.85);
+            height: bl.preferred-height + 20px;
+            border-radius: 18px; background: DI.text;
+            Rectangle { x: 0; y: parent.height - 18px; width: 18px; height: 18px; border-radius: 4px; background: DI.text; }
+            bl := VerticalLayout { x: 14px; y: 10px; width: parent.width - 28px; spacing: 2px;
+                Para { text: b.sub; font-size: 12px; font-weight: 800; color: DI.plum; }
+                Para { text: b.text; color: DI.ink; }
+            }
+        }
+    }
+    if b.t == "event": HorizontalLayout {
+        spacing: 11px;
+        Rectangle { width: 3px; background: DI.lilac; }
+        VerticalLayout { spacing: 2px;
+            Para { text: b.text; font-size: 13px; font-weight: 800; color: DI.ember; }
+            Para { text: b.sub; font-weight: 700; }
+            if b.body != "": Para { text: b.body; font-size: 14px; color: DI.text-2; }
+        }
+    }
+    if b.t == "buttons" && b.layout == "column": VerticalLayout {
+        spacing: 8px;
+        for x in b.items: DiBtn { b: x; act(a) => { root.act(a); } }
+    }
+    if b.t == "buttons" && b.layout == "row": HorizontalLayout {
+        alignment: center; spacing: 8px;
+        for x in b.items: DiBtn { b: x; act(a) => { root.act(a); } }
+    }
+    if b.t == "buttons" && b.layout == "grid": Rectangle {
+        property <int> cols: max(1, b.cols);
+        property <length> gap: 6px;
+        property <length> cell: (self.width - (cols - 1) * gap) / cols;
+        property <length> cell-h: 44px;
+        height: ceil(b.items.length / cols) * (cell-h + gap) - gap;
+        for x[i] in b.items: DiBtn {
+            x: mod(i, cols) * (cell + gap);
+            y: floor(i / cols) * (cell-h + gap);
+            width: cell;
+            height: cell-h;
+            b: x;
+            act(a) => { root.act(a); }
+        }
+    }
+}
+
+/// The whole item: its blocks in a scrolling column, at most 640px wide (.di-in). ← and → send
+/// left/right (slides).
+export component ItemBlocks inherits Rectangle {
+    in property <[DeskBlock]> blocks;
+    in property <string> title;
+    callback act(string);
+    background: DI.bg;
+    accessible-role: groupbox;
+    accessible-label: title;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow) { root.act("left"); return accept; }
+            if (e.text == Key.RightArrow) { root.act("right"); return accept; }
+            reject
+        }
+        fl := Flickable {
+            content-height: col.preferred-height + 48px;
+            col := VerticalLayout {
+                x: max(18px, (fl.width - 640px) / 2);
+                y: 20px;
+                width: min(640px, fl.width - 36px);
+                spacing: 12px;
+                for b in root.blocks: BlockView { b: b; avail: fl.height; act(a) => { root.act(a); } }
+            }
+        }
+    }
+}

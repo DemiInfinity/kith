@@ -98,6 +98,28 @@ pub fn start(ui: &AppWindow) {
                 }
                 true
             }
+            // item=<id> opens one of Pip's things in its own window, maximised; act=<id>|<action>
+            // taps something in a structured one (desk_items actions: pick:1, next, flip:3, …);
+            // close=<id> closes its window.
+            "item" if phase == "app" => {
+                let d = ui.global::<crate::DeskStore>();
+                d.invoke_open_item(v.as_str().into());
+                let wid = format!("item:{v}");
+                if !d.get_windows().iter().any(|w| w.id == wid.as_str() && w.state == "max") {
+                    d.invoke_toggle_max(wid.into());
+                }
+                true
+            }
+            "act" if phase == "app" => {
+                if let Some((id, a)) = v.split_once('|') {
+                    ui.global::<crate::DeskStore>().invoke_item_act(format!("item:{id}").into(), a.into());
+                }
+                true
+            }
+            "close" if phase == "app" => {
+                ui.global::<crate::DeskStore>().invoke_close_win(format!("item:{v}").into());
+                true
+            }
             // profile=<tab> opens Pip's profile panel (desk, today, scheduled, who); profile=0 closes it.
             "profile" if phase == "app" => {
                 if v == "0" {

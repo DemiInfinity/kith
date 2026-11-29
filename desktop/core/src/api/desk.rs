@@ -19,6 +19,7 @@ pub const ROUTES: &[&str] = &[
     "DELETE /api/desk/items/:id",
     "GET /api/desk/items/:id/frame",
     "POST /api/desk/items/:id/change",
+    "POST /api/desk/items/:id/remake",
     "PUT /api/desk/items/:id/favourite",
     "PUT /api/desk/items/:id/title",
     "GET /api/desk/desktop",
@@ -197,6 +198,11 @@ pub fn remove(c: &Client, id: &str) -> Result<Value> {
 /// Asks Pip for a new version.
 pub fn change(c: &Client, id: &str, change: &str) -> Result<Job> {
     c.post(&format!("{}/change", item_path(id)), json!({ "change": change }))
+}
+
+/// "Remake for this app": an HTML item from before, made again (a new item) as a structured one.
+pub fn remake(c: &Client, id: &str) -> Result<Job> {
+    c.post(&format!("{}/remake", item_path(id)), json!({}))
 }
 
 /// Saves it to Google Drive (a new file; never replaces anything).
