@@ -365,7 +365,7 @@ component FileTile inherits Rectangle {
     }
     fs := FocusScope {
         key-pressed(e) => {
-            if (root.renaming) { reject }
+            if (root.renaming) { return reject; }
             if (e.text == Key.Return) { DeskStore.open-item(root.id); return accept; }
             if (e.text == Key.F2 && DeskStore.can-edit) { DeskStore.renaming = root.id; return accept; }
             if ((e.text == Key.Delete || e.text == Key.Backspace) && DeskStore.can-edit) { DeskStore.bin(root.id); return accept; }
