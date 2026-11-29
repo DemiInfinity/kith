@@ -20,16 +20,18 @@ serde_json.workspace = true
 url.workspace = true
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# The OC map's PNG download: the same SVG the screen shows, rasterised (Slint already uses resvg 0.49).
+resvg = "0.49"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7"
 mac-notification-sys = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility", "NSRunningApplication", "NSWindow", "NSButton", "NSControl", "NSView", "NSResponder", "NSEvent", "NSGraphics"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility", "NSRunningApplication", "NSWindow", "NSButton", "NSControl", "NSView", "NSResponder", "NSEvent", "NSGraphics", "NSPrintOperation", "NSPrintInfo"] }
 # Chat: choosing a document or photo to share, and reading a PDF's words.
 rfd = { version = "0.17", default-features = false }
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSDate", "NSArray", "NSCalendar", "NSError", "NSObject", "NSPredicate", "NSEnumerator", "NSGeometry", "block2"] }
-objc2-pdf-kit = { version = "0.3", default-features = false, features = ["std", "PDFDocument"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSDate", "NSArray", "NSCalendar", "NSError", "NSObject", "NSPredicate", "NSEnumerator", "NSGeometry", "NSData", "block2"] }
+objc2-pdf-kit = { version = "0.3", default-features = false, features = ["std", "PDFDocument", "objc2-app-kit"] }
 # Calls: the microphone and the speakers (cpal, Core Audio underneath).
 cpal = "0.15"
 png = "0.18"

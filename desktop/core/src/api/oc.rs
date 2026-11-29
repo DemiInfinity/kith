@@ -615,11 +615,10 @@ impl EntryDraft {
         }
         if self.id.is_none() {
             b["worldId"] = json!(world);
-            if self.place_id.is_none() {
-                if let Some(o) = b.as_object_mut() {
+            if self.place_id.is_none()
+                && let Some(o) = b.as_object_mut() {
                     o.remove("placeId");
                 }
-            }
         }
         b
     }
@@ -1119,15 +1118,14 @@ pub fn busiest(chars: &[TreeChar]) -> Option<i64> {
             if let Some(x) = n.iter_mut().find(|x| x.0 == c.id) {
                 x.1 += 1;
             }
-            if let Some(w) = r.with_id.filter(|w| *w != c.id) {
-                if let Some(x) = n.iter_mut().find(|x| x.0 == w) {
+            if let Some(w) = r.with_id.filter(|w| *w != c.id)
+                && let Some(x) = n.iter_mut().find(|x| x.0 == w) {
                     x.1 += 1;
                 }
-            }
         }
     }
     // A stable sort, most first (JS's sort is stable too).
-    n.sort_by(|a, b| b.1.cmp(&a.1));
+    n.sort_by_key(|x| std::cmp::Reverse(x.1));
     n.first().map(|x| x.0)
 }
 

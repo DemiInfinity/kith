@@ -307,11 +307,10 @@ pub fn terrain_runs(t: &Terrain, letter: char) -> Vec<Run> {
             if on && start.is_none() {
                 start = Some(col);
             }
-            if !on {
-                if let Some(s) = start.take() {
+            if !on
+                && let Some(s) = start.take() {
                     out.push(Run { x: s as f64 * w, y: row as f64 * h, w: (col - s) as f64 * w, h });
                 }
-            }
         }
     }
     out
@@ -417,7 +416,7 @@ impl Seeded {
     pub fn new(seed: u32) -> Self {
         Seeded(seed)
     }
-    pub fn next(&mut self) -> f64 {
+    pub fn next_f64(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x6d2b79f5);
         let mut t = self.0;
         t = (t ^ (t >> 15)).wrapping_mul(t | 1);
@@ -587,8 +586,8 @@ pub fn map_svg(doc: &MapDoc, name: &str, places: &[MapPlace], uid: &str, view: V
     s.push_str("</defs>");
     backdrop(&mut s, &doc.style, uid);
 
-    if let (true, Some(t)) = (l.terrain, doc.terrain.as_ref()) {
-        if painted(Some(t)) {
+    if let (true, Some(t)) = (l.terrain, doc.terrain.as_ref())
+        && painted(Some(t)) {
             s.push_str("<g class=\"ocm-terrain\">");
             for k in TERRAIN_ORDER {
                 let runs = terrain_runs(t, k);
@@ -604,7 +603,6 @@ pub fn map_svg(doc: &MapDoc, name: &str, places: &[MapPlace], uid: &str, view: V
             }
             s.push_str("</g>");
         }
-    }
     if l.regions {
         for r in &doc.regions {
             let [cx, cy] = centre(&r.points);
@@ -755,7 +753,7 @@ fn backdrop(s: &mut String, key: &str, uid: &str) {
     let dots = |seed: u32, n: usize, s: &mut String, draw: &dyn Fn(f64, f64, f64) -> String| {
         let mut rnd = Seeded::new(seed);
         for _ in 0..n {
-            let (x, y, r) = (rnd.next() * MAP_W, rnd.next() * MAP_H, rnd.next());
+            let (x, y, r) = (rnd.next_f64() * MAP_W, rnd.next_f64() * MAP_H, rnd.next_f64());
             s.push_str(&draw(x, y, r));
         }
     };
@@ -959,11 +957,11 @@ mod tests {
     fn the_seeded_generator_matches_the_web() {
         // mulberry32(7), as ocmap.ts's `seeded` gives it.
         let mut r = Seeded::new(7);
-        let a = r.next();
+        let a = r.next_f64();
         assert!((0.0..1.0).contains(&a));
         let mut r2 = Seeded::new(7);
-        assert_eq!(r2.next(), a);
-        assert!((Seeded::new(1).next() - 0.6270739405881613).abs() < 1e-12);
+        assert_eq!(r2.next_f64(), a);
+        assert!((Seeded::new(1).next_f64() - 0.6270739405881613).abs() < 1e-12);
     }
 
     #[test]

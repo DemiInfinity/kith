@@ -1,0 +1,438 @@
+// The OC workshop's worlds (client/src/screens/oc/Worlds.tsx, Sort.tsx, World.tsx and OC.tsx's
+// WorldView): the home's world cards, Unsorted and New world, the sorting panel, the world form,
+// deleting a world, the characters grid, who knows who (the relationship tree), the timeline and
+// groups, and the place/event/group editor. Driven by app/src/features/oc/worlds.rs.
+
+import { Theme } from "../theme.slint";
+import { SmallText, LButton, LKind, Chip, Chips, Input, TextArea, Select } from "../components/learning.slint";
+import { Icon } from "../components/icons.slint";
+import { ScrollView } from "std-widgets.slint";
+import { OcStore, OcCard, OcWorldCard } from "oc-store.slint";
+import { MkLabel, Thumb } from "oc-bits.slint";
+import { IButton, Panel, Swatches } from "oc-kit.slint";
+
+/// .oc-card: one character (or New character).
+export component CharCard inherits Rectangle {
+    in property <OcCard> c;
+    in property <bool> is-new;
+    in property <string> hint;
+    callback clicked;
+    width: 156px;
+    height: 196px;
+    border-radius: 22px;
+    background: ta.has-hover ? Theme.card-hi : Theme.card-2;
+    border-width: 1px;
+    border-color: Theme.line;
+    accessible-role: button;
+    accessible-label: is-new ? @tr("New character") : @tr("Open {}", c.name);
+    accessible-action-default => { root.clicked(); }
+    VerticalLayout {
+        padding: 14px; spacing: 6px;
+        alignment: start;
+        HorizontalLayout { alignment: center; Thumb { picture: c.thumb; has-picture: c.has-thumb && !is-new; icon: c.icon; plus: is-new; size: 88px; } }
+        Text { text: is-new ? @tr("New character") : c.name; font-family: Theme.serif; font-size: 18px; font-weight: 600; color: is-new ? Theme.lilac-soft : Theme.text; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
+        Text { text: is-new ? root.hint : c.kind; font-family: Theme.sans; font-size: 13px; font-weight: 800; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px; border-radius: 24px; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+}
+
+/// .oc-grid: the characters shown, as many to a row as fit, New character last.
+export component CharGrid inherits VerticalLayout {
+    in property <length> avail;
+    property <int> per-row: max(1, floor((avail + 18px) / 174px));
+    property <int> n: OcStore.characters.length + 1;
+    spacing: 18px;
+    accessible-role: list;
+    for row in ceil(n / per-row): HorizontalLayout {
+        spacing: 18px;
+        alignment: start;
+        for j in per-row: Rectangle {
+            property <int> k: row * per-row + j;
+            width: k < n ? 156px : 0px;
+            height: k < n ? 196px : 0px;
+            if k < n - 1: CharCard { c: OcStore.characters[k]; clicked => { OcStore.open(OcStore.characters[k].id); } }
+            if k == n - 1: CharCard { is-new: true; hint: OcStore.new-hint; clicked => { OcStore.open-new(); } }
+        }
+    }
+}
+
+/// .ocw-card: a world (its cover, name, premise, counts, last edited), Unsorted, or New world.
+component WorldCard inherits Rectangle {
+    in property <OcWorldCard> w;
+    /// "world", "unsorted" or "new"
+    in property <string> kind: "world";
+    in property <string> words;
+    callback clicked;
+    border-radius: 20px;
+    clip: true;
+    background: Theme.card-2;
+    opacity: w.archived ? 0.7 : 1;
+    accessible-role: button;
+    accessible-label: kind == "world" ? @tr("Open {}", w.name) : kind == "unsorted" ? @tr("Unsorted: {} in no world", root.words) : @tr("New world");
+    accessible-action-default => { root.clicked(); }
+    VerticalLayout {
+        Rectangle {
+            height: root.width * 0.6;
+            background: kind == "world" ? w.colour : Theme.card;
+            if kind == "world" && w.has-cover: Image { width: parent.width; height: parent.height; source: w.cover; image-fit: cover; accessible-role: none; }
+            if kind != "world": Icon { x: (parent.width - 34px) / 2; y: (parent.height - 34px) / 2; name: kind == "new" ? "plus" : "folder"; size: 34px; tint: kind == "new" ? Theme.lilac-soft : Theme.muted; }
+        }
+        VerticalLayout {
+            padding-left: 14px; padding-right: 14px; padding-top: 10px; padding-bottom: 14px; spacing: 3px;
+            Text { text: kind == "world" ? w.icon + " " + w.name : kind == "unsorted" ? @tr("Unsorted") : @tr("New world"); font-family: Theme.serif; font-size: 18px; font-weight: 600; color: Theme.text; wrap: word-wrap; accessible-role: none; }
+            if kind == "world" && w.premise != "": Text { text: w.premise; font-family: Theme.sans; font-size: 14px; color: Theme.text-3; wrap: word-wrap; accessible-role: none; }
+            Text { text: kind == "world" ? w.counts : kind == "unsorted" ? @tr("{} in no world yet", root.words) : @tr("a story or universe of its own"); font-family: Theme.sans; font-size: 12px; font-weight: 800; color: Theme.muted; wrap: word-wrap; accessible-role: none; }
+            if kind == "world": Text { text: @tr("edited {}", w.when); font-family: Theme.sans; font-size: 11px; font-weight: 800; color: Theme.faint; accessible-role: none; }
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: 20px; border-width: ta.has-hover || fs.has-focus ? 2px : 1px; border-color: ta.has-hover || fs.has-focus ? (kind == "world" ? w.colour : Theme.lilac-soft) : Theme.line-soft; }
+}
+
+/// .ocw-grid: cards at least 230px wide, as many to a row as fit.
+component WorldGrid inherits VerticalLayout {
+    in property <[OcWorldCard]> cards;
+    in property <bool> extras;
+    in property <length> avail;
+    property <int> per-row: max(1, floor((avail + 12px) / 242px));
+    property <length> cw: (avail - (per-row - 1) * 12px) / per-row;
+    property <int> n: cards.length + (extras ? 2 : 0);
+    spacing: 12px;
+    accessible-role: list;
+    for row in ceil(n / per-row): HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        for j in per-row: Rectangle {
+            property <int> k: row * per-row + j;
+            width: root.cw;
+            height: k < root.n ? root.cw * 0.6 + 120px : 0px;
+            if k < cards.length: WorldCard { w: cards[k]; clicked => { OcStore.open-world(cards[k].id); } }
+            if extras && k == cards.length: WorldCard { kind: "unsorted"; words: OcStore.unsorted-words; clicked => { OcStore.open-unsorted(); } }
+            if extras && k == cards.length + 1: WorldCard { kind: "new"; clicked => { OcStore.form-new-world(); } }
+        }
+    }
+}
+
+export component WorldsHome inherits VerticalLayout {
+    in property <length> avail;
+    spacing: 10px;
+    MkLabel { text: @tr("MY WORLDS"); }
+    WorldGrid { cards: OcStore.worlds; extras: true; avail: root.avail; }
+    if OcStore.old-worlds.length > 0: HorizontalLayout {
+        alignment: start;
+        IButton { icon: "archive"; text: OcStore.show-old ? @tr("Hide archived worlds") : @tr("Archived worlds ({})", OcStore.old-worlds.length); clicked => { OcStore.show-old = !OcStore.show-old; } }
+    }
+    if OcStore.show-old && OcStore.old-worlds.length > 0: WorldGrid { cards: OcStore.old-worlds; avail: root.avail; }
+}
+
+/// .oc-sort-banner
+export component SortBanner inherits Rectangle {
+    border-radius: 16px;
+    background: #f7a0551f;
+    border-width: 1px; border-color: #f7a05559;
+    min-height: bl.preferred-height;
+    accessible-role: AccessibleRole.text;
+    accessible-label: OcStore.banner + ": " + OcStore.banner-names;
+    accessible-live-region: polite;
+    bl := HorizontalLayout {
+        padding-left: 14px; padding-right: 14px; padding-top: 12px; padding-bottom: 12px; spacing: 12px;
+        Text { text: OcStore.banner + ": " + OcStore.banner-names; font-family: Theme.sans; font-size: 15px; color: Theme.text; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; accessible-role: none; }
+        LButton { kind: LKind.ghost; text: @tr("Sort them"); clicked => { OcStore.sort-open(); } }
+    }
+}
+
+/// .oc-sort: tick characters, pick a world (or a new one), Move or Also add.
+export component SortPanel inherits Rectangle {
+    in property <length> avail;
+    property <int> per-row: max(1, floor((avail - 28px + 8px) / 228px));
+    property <length> iw: (avail - 28px - (per-row - 1) * 8px) / per-row;
+    border-radius: 18px;
+    background: Theme.card-2;
+    border-width: 1px; border-color: Theme.line-soft;
+    accessible-role: groupbox;
+    accessible-label: @tr("Move characters to a world");
+    VerticalLayout {
+        padding: 14px; spacing: 10px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: @tr("Move characters to a world"); font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+            Chip { text: OcStore.sort-all ? @tr("Untick all") : @tr("Tick all"); clicked => { OcStore.sort-tick-all(); } }
+            if OcStore.sort-closable: Chip { text: "×"; label: @tr("Close"); clicked => { OcStore.sort-close(); } }
+        }
+        if OcStore.sort-items.length == 0: SmallText { text: @tr("No characters here to sort."); }
+        ScrollView {
+            height: min(360px, ceil(OcStore.sort-items.length / root.per-row) * 60px);
+            VerticalLayout {
+                spacing: 8px;
+                accessible-role: list;
+                for row in ceil(OcStore.sort-items.length / root.per-row): HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    for j in root.per-row: Rectangle {
+                        property <int> k: row * root.per-row + j;
+                        width: root.iw;
+                        height: k < OcStore.sort-items.length ? 52px : 0px;
+                        if k < OcStore.sort-items.length: Rectangle {
+                            property <bool> on: OcStore.sort-items[k].on;
+                            border-radius: 12px;
+                            background: Theme.card;
+                            border-width: on ? 2px : 1px; border-color: on ? Theme.lilac : Theme.line-soft;
+                            accessible-role: checkbox;
+                            accessible-label: OcStore.sort-items[k].name;
+                            accessible-checkable: true;
+                            accessible-checked: on;
+                            accessible-action-default => { OcStore.sort-toggle(OcStore.sort-items[k].id); }
+                            HorizontalLayout {
+                                padding-left: 10px; padding-right: 10px; spacing: 10px;
+                                Rectangle {
+                                    y: (parent.height - 20px) / 2; width: 20px; height: 20px; border-radius: 5px;
+                                    background: on ? Theme.lilac : Theme.card-2; border-width: on ? 0px : 1.5px; border-color: Theme.field-line;
+                                    if on: Text { text: "✓"; color: Theme.ink; font-size: 14px; font-weight: 900; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                Thumb { y: (parent.height - 40px) / 2; size: 40px; picture: OcStore.sort-items[k].thumb; has-picture: OcStore.sort-items[k].has-thumb; icon: OcStore.sort-items[k].icon; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text { text: OcStore.sort-items[k].name; font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.text; overflow: elide; accessible-role: none; }
+                                    SmallText { text: OcStore.sort-items[k].where; overflow: elide; wrap: no-wrap; accessible-role: none; }
+                                }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { sfs.focus(); OcStore.sort-toggle(OcStore.sort-items[k].id); } }
+                            sfs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { OcStore.sort-toggle(OcStore.sort-items[k].id); return accept; } reject } }
+                            Rectangle { border-radius: 12px; border-width: sfs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac-soft; }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Select { name: @tr("Which world"); options: OcStore.sort-targets; index <=> OcStore.sort-index; picked(i) => { OcStore.sort-target(i); } }
+            if OcStore.sort-new: Input { placeholder: @tr("New world’s name"); text <=> OcStore.sort-new-name; max-length: 60; }
+            LButton { kind: LKind.ghost; text: OcStore.sort-picked > 0 ? @tr("Move {}", OcStore.sort-picked) : @tr("Move"); enabled: !OcStore.sort-busy && OcStore.sort-picked > 0; clicked => { OcStore.sort-go("move"); } }
+            LButton { kind: LKind.ghost; text: @tr("Also add"); enabled: !OcStore.sort-busy && OcStore.sort-picked > 0; clicked => { OcStore.sort-go("add"); } }
+        }
+        SmallText { text: @tr("“Move” makes that world their home and takes them out of the others. “Also add” keeps them where they are too. Nothing about the characters themselves changes."); }
+        if OcStore.sort-msg != "": SmallText { text: OcStore.sort-msg; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: polite; }
+    }
+}
+
+/// WorldForm: name, what it is, icon and colour.
+export component WorldForm inherits Panel {
+    title: OcStore.form-title;
+    close => { OcStore.form-close(); }
+    Input { label: @tr("NAME"); placeholder: @tr("Skyhold, The Moonlit School, Underdeep"); text <=> OcStore.fm-name; max-length: 40; }
+    Input { label: @tr("WHAT IT IS"); placeholder: @tr("cosy fantasy: a floating school for sky pirates"); text <=> OcStore.fm-premise; max-length: 200; }
+    MkLabel { text: @tr("ICON"); }
+    Chips {
+        spacing: 6px;
+        accessible-role: list;
+        accessible-label: @tr("Icon");
+        for i in OcStore.world-icons: Rectangle {
+            width: 44px; height: 44px; border-radius: 12px;
+            background: Theme.card-2;
+            border-width: OcStore.fm-icon == i ? 2px : 1px; border-color: OcStore.fm-icon == i ? Theme.lilac : Theme.line-soft;
+            accessible-role: radio-button; accessible-label: i; accessible-checkable: true; accessible-checked: OcStore.fm-icon == i;
+            accessible-action-default => { OcStore.fm-icon = i; }
+            Text { text: i; font-size: 22px; horizontal-alignment: center; vertical-alignment: center; }
+            TouchArea { mouse-cursor: pointer; clicked => { ifs.focus(); OcStore.fm-icon = i; } }
+            ifs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { OcStore.fm-icon = i; return accept; } reject } }
+            Rectangle { border-radius: 12px; border-width: ifs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac-soft; }
+        }
+        Input { width: 72px; label: ""; placeholder: "🌍"; text <=> OcStore.fm-icon; max-length: 8; }
+    }
+    MkLabel { text: @tr("COLOUR"); }
+    Swatches { label: @tr("Colour"); colours: OcStore.world-colours; picked(c) => { OcStore.form-colour(c); } }
+    if OcStore.fm-err != "": SmallText { warn: true; text: OcStore.fm-err; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: assertive; }
+    HorizontalLayout { alignment: start; LButton { text: OcStore.form-new ? @tr("Make this world") : @tr("Save"); enabled: OcStore.tlen(OcStore.fm-name) > 0; clicked => { OcStore.form-save(); } } }
+}
+
+/// One of the two answers in DeleteWorld (.ocw-choice).
+component Choice inherits Rectangle {
+    in property <string> head;
+    in property <string> words;
+    in property <bool> on;
+    in property <bool> danger;
+    callback picked;
+    min-height: cl.preferred-height;
+    border-radius: 14px;
+    background: Theme.card-2;
+    border-width: 1px; border-color: Theme.line-soft;
+    accessible-role: radio-button; accessible-label: head + ". " + words; accessible-checkable: true; accessible-checked: on;
+    accessible-action-default => { root.picked(); }
+    cl := HorizontalLayout {
+        padding: 10px; padding-left: 12px; spacing: 10px;
+        Rectangle {
+            y: 3px; width: 20px; height: 20px; border-radius: 10px; border-width: 2px; border-color: on ? Theme.lilac : Theme.field-line;
+            if root.on: Rectangle { x: 5px; y: 5px; width: 10px; height: 10px; border-radius: 5px; background: Theme.lilac; }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            Text { text: root.head; font-family: Theme.sans; font-size: 14px; font-weight: 900; color: root.danger ? Theme.ember-2 : Theme.text; accessible-role: none; }
+            Text { text: root.words; font-family: Theme.sans; font-size: 14px; color: Theme.text; wrap: word-wrap; accessible-role: none; }
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { cfs.focus(); root.picked(); } }
+    cfs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.picked(); return accept; } reject } }
+    Rectangle { border-radius: 14px; border-width: cfs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac-soft; }
+}
+
+/// DeleteWorld: says exactly what happens to its characters, and asks which.
+export component DeleteWorld inherits Panel {
+    title: OcStore.del-title;
+    accessible-role: groupbox;
+    close => { OcStore.del-close(); }
+    SmallText { text: OcStore.del-intro; }
+    Choice { head: @tr("Keep them"); words: OcStore.del-keep; on: OcStore.del-how == "keep"; picked => { OcStore.del-pick("keep"); } }
+    Choice { head: @tr("Delete them too"); words: OcStore.del-delete; danger: true; on: OcStore.del-how == "delete"; picked => { OcStore.del-pick("delete"); } }
+    HorizontalLayout {
+        alignment: start; spacing: 10px;
+        IButton { danger: true; text: OcStore.del-button; enabled: OcStore.del-how != ""; clicked => { OcStore.del-go(); } }
+        LButton { kind: LKind.ghost; text: @tr("Cancel"); clicked => { OcStore.del-close(); } }
+    }
+}
+
+/// Who knows who, branching out from one character (RelationshipWeb in World.tsx).
+export component Tree inherits Rectangle {
+    border-radius: 22px;
+    background: @radial-gradient(circle, #e7b4ee1a 0%, Theme.card-2 70%);
+    border-width: 1px; border-color: Theme.line-soft;
+    min-height: tl.preferred-height;
+    tl := VerticalLayout {
+        padding: 12px; spacing: 10px;
+        Chips {
+            spacing: 6px;
+            accessible-role: list;
+            accessible-label: @tr("Whose links to show");
+            for c in OcStore.tree-pick: Chip { text: c.label; on: c.on; clicked => { OcStore.tree-pick-root(c.id); } }
+        }
+        ScrollView {
+            height: OcStore.tree-h * 1px + 4px;
+            content-width: max(self.visible-width, OcStore.tree-w * 1px);
+            Rectangle {
+                x: max(0px, (parent.visible-width - self.width) / 2);
+                width: OcStore.tree-w * 1px; height: OcStore.tree-h * 1px;
+                accessible-role: AccessibleRole.text;
+                accessible-label: OcStore.tree-label;
+                Path {
+                    width: parent.width; height: parent.height;
+                    viewbox-x: 0; viewbox-y: 0; viewbox-width: OcStore.tree-w; viewbox-height: OcStore.tree-h;
+                    commands: OcStore.tree-leaf-path;
+                    stroke: Theme.faint; stroke-width: 1.2px;
+                }
+                Path {
+                    width: parent.width; height: parent.height;
+                    viewbox-x: 0; viewbox-y: 0; viewbox-width: OcStore.tree-w; viewbox-height: OcStore.tree-h;
+                    commands: OcStore.tree-path;
+                    stroke: #d9a3e0b3; stroke-width: 2px;
+                }
+                for l in OcStore.tree-labels: Text {
+                    x: l.x * 1px - self.width / 2; y: l.y * 1px - 11px;
+                    text: l.text; font-family: Theme.sans; font-size: 11px; font-weight: 800; color: Theme.lilac-soft;
+                    stroke: Theme.card-2; stroke-width: 3px; stroke-style: outside;
+                    accessible-role: none;
+                }
+                for n in OcStore.tree-nodes: Rectangle {
+                    property <length> r: n.r * 1px;
+                    x: n.x * 1px - (n.leaf ? 6px : r + 3px); y: n.y * 1px - (n.leaf ? 6px : r + 3px);
+                    width: n.leaf ? 12px : 2 * r + 6px; height: self.width;
+                    border-radius: self.width / 2;
+                    background: n.leaf ? Theme.faint : Theme.card-hi;
+                    border-width: n.leaf ? 0px : (n.top || fs.has-focus || ta.has-hover ? 3px : 2px);
+                    border-color: n.top || fs.has-focus || ta.has-hover ? Theme.ember : Theme.lilac;
+                    accessible-role: button;
+                    accessible-label: n.leaf ? n.name : n.top ? @tr("Open {}'s sheet", n.name) : @tr("Show {}'s links", n.name);
+                    accessible-action-default => { if (!n.leaf) { OcStore.tree-node(n.id, n.top); } }
+                    if !n.leaf: Rectangle {
+                        x: 3px; y: 3px; width: 2 * r; height: 2 * r; border-radius: r; clip: true;
+                        background: Theme.line;
+                        if n.has-thumb: Image { width: parent.width; height: parent.height; source: n.thumb; image-fit: cover; }
+                        if !n.has-thumb: Text { text: n.icon; font-size: r; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                    Text {
+                        y: n.leaf ? 18px : parent.height + 2px; x: (parent.width - self.width) / 2;
+                        text: n.name; font-family: Theme.sans; font-size: n.leaf ? 10px : 13px; font-weight: 800; color: n.leaf ? Theme.muted : Theme.text;
+                        stroke: Theme.card-2; stroke-width: n.leaf ? 0px : 3px; stroke-style: outside;
+                        accessible-role: none;
+                    }
+                    ta := TouchArea { enabled: !n.leaf; mouse-cursor: pointer; clicked => { fs.focus(); OcStore.tree-node(n.id, n.top); } }
+                    fs := FocusScope { enabled: !n.leaf; key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { OcStore.tree-node(n.id, n.top); return accept; } reject } }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            SmallText { text: OcStore.tree-foot; vertical-alignment: center; horizontal-stretch: 1; }
+            Chip { text: @tr("Open {}", OcStore.tree-root); clicked => { OcStore.tree-open-root(); } }
+        }
+    }
+}
+
+/// EntryEditor: one place, event or group (its words, where it happens and who's in it).
+export component EntryEditor inherits Panel {
+    property <string> what: OcStore.ed-kind == "place" ? @tr("place") : OcStore.ed-kind == "event" ? @tr("event") : @tr("group");
+    title: OcStore.ed-id > 0 ? @tr("Change this {}", what) : @tr("A new {}", what);
+    close => { OcStore.ed-close(); }
+    if OcStore.ed-kind == "event": Input { label: @tr("WHEN"); placeholder: @tr("Year 1, Day 3, the night of the storm"); text <=> OcStore.ed-when; max-length: 40; }
+    Input { label: @tr("NAME"); placeholder: OcStore.ed-kind == "place" ? "Lantern Bay" : OcStore.ed-kind == "event" ? "The Great Kite Race" : "The Night Owls"; text <=> OcStore.ed-name; max-length: 60; }
+    Text { text: OcStore.ed-kind == "place" ? @tr("DESCRIPTION") : @tr("NOTE"); font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text-3; }
+    TextArea { placeholder: @tr("What happens there, or why it matters"); label: OcStore.ed-kind == "place" ? @tr("DESCRIPTION") : @tr("NOTE"); text <=> OcStore.ed-note; min-lines-height: 56px; }
+    if OcStore.ed-kind == "event" && OcStore.ed-places.length > 1: Select { label: @tr("WHERE"); options: OcStore.ed-places; index: OcStore.ed-place; picked(i) => { OcStore.ed-pick-place(i); } }
+    if OcStore.ed-who.length > 0: VerticalLayout {
+        spacing: 8px;
+        MkLabel { text: @tr("WHO’S PART OF IT"); }
+        Chips { for c in OcStore.ed-who: Chip { text: c.label; on: c.on; clicked => { OcStore.ed-toggle-who(c.id); } } }
+    }
+    SmallText { text: @tr("Places stay made up: no real addresses or schools."); }
+    if OcStore.ed-err != "": SmallText { warn: true; text: OcStore.ed-err; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-live-region: assertive; }
+    HorizontalLayout {
+        alignment: start; spacing: 10px;
+        LButton { text: @tr("Save"); enabled: OcStore.tlen(OcStore.ed-name) > 0; clicked => { OcStore.ed-save(); } }
+        if OcStore.ed-id > 0: LButton { kind: LKind.ghost; text: @tr("Remove"); clicked => { OcStore.ed-remove(); } }
+    }
+}
+
+/// The timeline: one world's events in order of when they happen, and its groups.
+export component Timeline inherits VerticalLayout {
+    spacing: 10px;
+    if OcStore.events.length == 0: SmallText { text: @tr("No events yet. Add one, or ask in chat (“add the storm to the timeline”)."); }
+    if OcStore.events.length > 0: HorizontalLayout {
+        padding-left: 8px;
+        Rectangle { width: 2px; background: Theme.line; }
+        VerticalLayout {
+            padding-left: 18px; spacing: 10px;
+            accessible-role: list;
+            for e in OcStore.events: Rectangle {
+                min-height: tl.preferred-height;
+                border-radius: 16px;
+                background: Theme.card-2;
+                border-width: fs.has-focus || ta.has-hover ? 2px : 1px;
+                border-color: fs.has-focus || ta.has-hover ? Theme.lilac-soft : Theme.line-soft;
+                accessible-role: button;
+                accessible-label: e.when + ": " + e.name;
+                accessible-action-default => { OcStore.edit-entry(e.id); }
+                Rectangle { x: -26px; y: 16px; width: 12px; height: 12px; border-radius: 6px; background: Theme.ember; border-width: 3px; border-color: Theme.hearth; }
+                tl := VerticalLayout {
+                    padding-left: 14px; padding-right: 14px; padding-top: 10px; padding-bottom: 10px; spacing: 3px;
+                    Text { text: e.when; font-family: Theme.sans; font-size: 12px; font-weight: 900; color: Theme.ember-2; accessible-role: none; }
+                    Text { text: e.name; font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.text; wrap: word-wrap; accessible-role: none; }
+                    if e.note != "": SmallText { text: e.note; accessible-role: none; }
+                }
+                ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); OcStore.edit-entry(e.id); } }
+                fs := FocusScope { key-pressed(ev) => { if (ev.text == " " || ev.text == Key.Return) { OcStore.edit-entry(e.id); return accept; } reject } }
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: start; spacing: 10px;
+        IButton { icon: "scroll"; text: @tr("Add an event"); clicked => { OcStore.new-entry("event"); } }
+        IButton { icon: "people"; text: @tr("Add a group"); clicked => { OcStore.new-entry("group"); } }
+    }
+    if OcStore.groups.length > 0: VerticalLayout {
+        spacing: 8px;
+        MkLabel { text: @tr("GROUPS"); }
+        Chips { for g in OcStore.groups: Chip { text: g.name; clicked => { OcStore.edit-entry(g.id); } } }
+    }
+    if OcStore.editing: EntryEditor {}
+}

@@ -209,6 +209,44 @@ pub fn start(ui: &AppWindow) {
                 ui.global::<crate::OcStore>().set_world_tab(v.as_str().into());
                 true
             }
+            // The OC worlds: ocWorld=<id>, ocUnsorted=1, ocSort=1, ocTree=<character id>;
+            // the map: mapTool=<tool>, mapPanel=<panel>, mapTap=<x>,<y> (0–1 across the map).
+            "ocWorld" if phase == "app" && ui.global::<crate::OcStore>().get_loaded() => {
+                ui.global::<crate::OcStore>().invoke_open_world(v.parse().unwrap_or(0));
+                true
+            }
+            "ocScroll" if phase == "app" => {
+                ui.global::<crate::OcStore>().set_scroll_y(-v.parse::<f32>().unwrap_or(0.0));
+                true
+            }
+            "ocUnsorted" if phase == "app" => {
+                ui.global::<crate::OcStore>().invoke_open_unsorted();
+                true
+            }
+            "ocSort" if phase == "app" => {
+                ui.global::<crate::OcStore>().invoke_sort_open();
+                true
+            }
+            "ocTree" if phase == "app" => {
+                ui.global::<crate::OcStore>().invoke_tree_pick_root(v.parse().unwrap_or(0));
+                true
+            }
+            "mapTool" if phase == "app" => {
+                ui.global::<crate::OcStore>().invoke_m_pick_tool(v.as_str().into());
+                true
+            }
+            "mapPanel" if phase == "app" => {
+                ui.global::<crate::OcStore>().invoke_m_toggle_panel(v.as_str().into());
+                true
+            }
+            "mapTap" if phase == "app" => {
+                let (x, y) = v.split_once(',').unwrap_or(("0.5", "0.5"));
+                let (x, y): (f32, f32) = (x.parse().unwrap_or(0.5), y.parse().unwrap_or(0.5));
+                let o = ui.global::<crate::OcStore>();
+                o.invoke_m_down(x * 700.0, y * 490.0, 700.0, 490.0);
+                o.invoke_m_up(x * 700.0, y * 490.0);
+                true
+            }
             "story" if phase == "app" => {
                 ui.global::<crate::StoriesStore>().invoke_open(v.parse().unwrap_or(0));
                 true
