@@ -89,9 +89,9 @@
 .oc-world .chips .chip { min-height: 36px; }
 .oc-web { width: 100%; max-width: 560px; margin: 0 auto; border-radius: 22px; background: radial-gradient(circle at 50% 50%, rgba(231,180,238,0.10), rgba(0,0,0,0) 70%), var(--card-2); box-shadow: inset 0 0 0 1px var(--line-soft); }
 .oc-web svg { display: block; width: 100%; height: auto; }
-.oc-web-edge line { stroke: var(--lilac); stroke-width: 2; stroke-opacity: 0.7; }
+.oc-web-edge line, .oc-web-edge path { stroke: var(--lilac); stroke-width: 2; stroke-opacity: 0.7; }
 .oc-web-edge text { fill: var(--lilac-soft); font-size: 11px; font-weight: 800; paint-order: stroke; stroke: var(--card-2); stroke-width: 4px; }
-.oc-web-leaf line { stroke: var(--faint); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.oc-web-leaf line, .oc-web-leaf path { stroke: var(--faint); stroke-width: 1.2; stroke-dasharray: 3 3; }
 .oc-web-leaf circle { fill: var(--faint); }
 .oc-web-leaf text { fill: var(--muted); font-size: 10px; font-weight: 800; }
 .oc-web-node { cursor: pointer; }
@@ -99,6 +99,15 @@
 .oc-web-node .ph { fill: var(--line); }
 .oc-web-node .name { fill: var(--text); font-size: 13px; font-weight: 800; paint-order: stroke; stroke: var(--card-2); stroke-width: 4px; }
 .oc-web-node:focus-visible { outline: none; }
+.oc-web-node.root .ring { stroke: var(--ember); stroke-width: 3; }
+/* The tree: whose links (chips), the tree itself (scrolls sideways when it's wide), and a footer. */
+.oc-tree { max-width: none; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.oc-tree-pick { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.oc-tree-pick .chip { flex: none; }
+.oc-tree-pick .chip.on { background: var(--lilac); color: var(--ink); }
+.oc-tree-scroll { overflow-x: auto; display: flex; }
+.oc-tree-scroll svg { margin: 0 auto; flex: none; }
+.oc-tree-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .oc-web-node:focus-visible .ring, .oc-web-node:hover .ring { stroke: var(--ember); stroke-width: 3; }
 .oc-map { position: relative; width: 100%; aspect-ratio: 10 / 7; border-radius: 22px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); }
 .oc-map svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }

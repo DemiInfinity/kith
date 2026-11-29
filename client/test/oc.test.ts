@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fieldCredit, fieldShare, lcs, ownAnswer, takeIdea, words, youWrote } from "../src/lib/authorship";
 import { realNames, scrubNames } from "../src/lib/ocExport";
-import { timelineOrder, webLayout, webLinks, whenNumber } from "../src/lib/world";
+import { relationshipTree, timelineOrder, webLayout, webLinks, whenNumber } from "../src/lib/world";
 
 describe("exports carry no real names", () => {
   it("takes her name out of every line, as whole words in any case", () => {
@@ -71,5 +71,46 @@ describe("the world's pictures", () => {
     expect(whenNumber("the storm")).toBeNull();
     const ev = [{ id: 1, when: "the storm" }, { id: 2, when: "Year 3" }, { id: 3, when: "Year 1" }, { id: 4, when: "" }, { id: 5, when: "Year 1" }];
     expect(timelineOrder(ev).map((e) => e.id)).toEqual([3, 5, 2, 1, 4]);
+  });
+});
+
+describe("relationship tree (branching out from one character)", () => {
+  const chars = [
+    { id: 1, name: "Luna", relationships: [{ with: "Kai", withId: 2, kind: "best friend" }, { with: "Mrs Moth", kind: "teacher" }] },
+    { id: 2, name: "Kai", relationships: [{ with: "Rex", withId: 3, kind: "rival" }] },
+    { id: 3, name: "Rex", relationships: [{ with: "Luna", withId: 1, kind: "cousin" }] },
+    { id: 4, name: "Pickle", relationships: [] },
+  ];
+  it("puts the chosen character at the top and their links underneath, from either side", () => {
+    const t = relationshipTree(chars, 1);
+    const top = t.nodes.find((n) => n.depth === 0)!;
+    expect(top.name).toBe("Luna");
+    const kids = t.nodes.filter((n) => n.parent === top.key).map((n) => `${n.name}:${n.kind}`);
+    // Kai (her link), Mrs Moth (just a name), and Rex (who lists Luna).
+    expect(kids).toEqual(["Kai:best friend", "Mrs Moth:teacher", "Rex:cousin"]);
+    expect(t.nodes.every((n) => n.depth === 0 || n.y > top.y)).toBe(true);
+  });
+  it("shows each OC once, so it never loops", () => {
+    const t = relationshipTree(chars, 1);
+    const ids = t.nodes.filter((n) => n.charId !== null).map((n) => n.charId);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+  it("goes one level further down for the OCs' own links", () => {
+    const t = relationshipTree(chars, 2);
+    expect(t.nodes.find((n) => n.depth === 0)!.name).toBe("Kai");
+    const luna = t.nodes.find((n) => n.name === "Luna")!;
+    expect(luna.depth).toBe(1);
+    expect(t.nodes.some((n) => n.name === "Mrs Moth" && n.parent === luna.key && n.depth === 2)).toBe(true);
+  });
+  it("centres parents over their children and lays out the same way every time", () => {
+    const a = relationshipTree(chars, 1), b = relationshipTree(chars, 1);
+    expect(a).toEqual(b);
+    const top = a.nodes[0];
+    const kids = a.nodes.filter((n) => n.parent === top.key);
+    expect(top.x).toBeCloseTo((kids[0].x + kids[kids.length - 1].x) / 2);
+  });
+  it("a character with no links is just themselves; an unknown id is empty", () => {
+    expect(relationshipTree(chars, 4).nodes.map((n) => n.name)).toEqual(["Pickle"]);
+    expect(relationshipTree(chars, 99).nodes).toEqual([]);
   });
 });

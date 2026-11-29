@@ -7,60 +7,96 @@ import { useMemo, useState } from "react";
 import { api, type Character, type WorldEntry } from "../../api";
 import { Icon, IL } from "../../components/Icons";
 import { action } from "../../lib/action";
-import { timelineOrder, webLayout, webLinks } from "../../lib/world";
+import { relationshipTree, timelineOrder } from "../../lib/world";
 import "./oc.css";
 
 const thumbOk = (u?: string) => typeof u === "string" && u.startsWith("data:image/png;base64,");
 const SIZE = 400;
 
-/** The relationship web: every character round a circle, lines for the links between them. */
+/**
+ * Who knows who, branching out from one character: they sit at the top, everyone they're linked to
+ * hangs underneath (the kind of link on each line), and those OCs' own links a level further down.
+ * Tapping someone in the tree puts them at the top; "Open" opens the top one's sheet.
+ */
 export function RelationshipWeb({ chars, thumbs, onOpen }: { chars: Character[]; thumbs: Record<number, string>; onOpen: (id: number) => void }) {
-  const nodes = useMemo(() => webLayout(chars.map((c) => c.id), SIZE, chars.length > 8 ? SIZE * 0.38 : SIZE * 0.32), [chars]);
-  const { edges, leaves } = useMemo(() => webLinks(chars.map((c) => ({ id: c.id, name: c.sheet.name, relationships: c.sheet.relationships })), nodes, SIZE), [chars, nodes]);
-  if (!chars.length) return <span className="small">Make a character or two, then link them in Story › Relationships to see the web.</span>;
-  const at = new Map(nodes.map((n) => [n.id, n]));
-  const r = chars.length > 8 ? 22 : 30;
+  const web = useMemo(() => chars.map((c) => ({ id: c.id, name: c.sheet.name, relationships: c.sheet.relationships })), [chars]);
+  // Start with whoever has the most links (theirs, and others' to them), so the first tree says the most.
+  const busiest = useMemo(() => {
+    const n = new Map<number, number>();
+    for (const c of web) for (const r of c.relationships) {
+      n.set(c.id, (n.get(c.id) ?? 0) + 1);
+      if (r.withId && r.withId !== c.id) n.set(r.withId, (n.get(r.withId) ?? 0) + 1);
+    }
+    return [...web].sort((a, b) => (n.get(b.id) ?? 0) - (n.get(a.id) ?? 0))[0]?.id ?? null;
+  }, [web]);
+  const [picked, setRoot] = useState<number | null>(null);
+  const rootId = picked !== null && chars.some((c) => c.id === picked) ? picked : busiest;
+  const tree = useMemo(() => (rootId === null ? null : relationshipTree(web, rootId)), [web, rootId]);
+  if (!chars.length || rootId === null || !tree) return <span className="small">Make a character or two, then link them in Story › Relationships to see who knows who.</span>;
   const byId = new Map(chars.map((c) => [c.id, c]));
+  const at = new Map(tree.nodes.map((n) => [n.key, n]));
+  const radius = (d: number) => (d === 0 ? 34 : d === 1 ? 26 : 20);
+  const W = Math.max(tree.width, 340), H = tree.height + 10, dx = (W - tree.width) / 2;
+  const root = byId.get(rootId)!;
+  const linked = tree.nodes.length - 1;
   return (
-    <div className="oc-web">
-      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} role="img" aria-label={`Relationship web: ${edges.length ? edges.map((e) => `${byId.get(e.from)?.sheet.name} and ${byId.get(e.to)?.sheet.name}: ${e.kinds.join(", ")}`).join("; ") : "no links yet"}`}>
-        <defs>
-          {nodes.map((n) => <clipPath key={n.id} id={`ocw-clip-${n.id}`}><circle cx={n.x} cy={n.y} r={r} /></clipPath>)}
-        </defs>
-        {edges.map((e) => {
-          const a = at.get(e.from)!, b = at.get(e.to)!;
-          return (
-            <g key={`${e.from}-${e.to}`} className="oc-web-edge">
-              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
-              <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 4} textAnchor="middle">{e.kinds.join(" · ")}</text>
-            </g>
-          );
-        })}
-        {leaves.map((l, i) => {
-          const a = at.get(l.from)!;
-          return (
-            <g key={`leaf-${i}`} className="oc-web-leaf">
-              <line x1={a.x} y1={a.y} x2={l.x} y2={l.y} />
-              <circle cx={l.x} cy={l.y} r={5} />
-              <text x={l.x} y={l.y + 16} textAnchor="middle">{l.name.slice(0, 16)}</text>
-            </g>
-          );
-        })}
-        {nodes.map((n) => {
-          const c = byId.get(n.id)!;
-          const src = thumbs[c.id] ?? c.sheet.thumb;
-          return (
-            <g key={n.id} className="oc-web-node" role="button" tabIndex={0} aria-label={`Open ${c.sheet.name}`}
-              onClick={() => onOpen(c.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(c.id); } }}>
-              <circle cx={n.x} cy={n.y} r={r + 3} className="ring" />
-              {thumbOk(src)
-                ? <image href={src} x={n.x - r} y={n.y - r} width={r * 2} height={r * 2} clipPath={`url(#ocw-clip-${n.id})`} preserveAspectRatio="xMidYMid slice" />
-                : <><circle cx={n.x} cy={n.y} r={r} className="ph" /><text x={n.x} y={n.y + r * 0.34} textAnchor="middle" fontSize={r}>{c.sheet.icon}</text></>}
-              <text x={n.x} y={n.y + r + 16} textAnchor="middle" className="name">{c.sheet.name.slice(0, 18)}</text>
-            </g>
-          );
-        })}
-      </svg>
+    <div className="oc-web oc-tree">
+      <div className="oc-tree-pick" role="group" aria-label="Whose links to show">
+        {chars.map((c) => (
+          <button key={c.id} className={`chip ${c.id === rootId ? "on" : ""}`} aria-pressed={c.id === rootId} onClick={() => setRoot(c.id)}>
+            <span aria-hidden="true">{c.sheet.icon}</span> {c.sheet.name}
+          </button>
+        ))}
+      </div>
+      <div className="oc-tree-scroll">
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: W, maxWidth: "none" }} role="img"
+          aria-label={`${root.sheet.name}'s links: ${linked ? tree.nodes.filter((n) => n.parent).map((n) => `${at.get(n.parent!)?.name} to ${n.name}${n.kind ? ` (${n.kind})` : ""}`).join("; ") : "none yet"}`}>
+          <defs>
+            {tree.nodes.filter((n) => n.charId !== null).map((n) => <clipPath key={n.key} id={`ocw-clip-${n.key}`}><circle cx={n.x + dx} cy={n.y} r={radius(n.depth)} /></clipPath>)}
+          </defs>
+          {tree.nodes.filter((n) => n.parent).map((n) => {
+            const p = at.get(n.parent!)!;
+            const x1 = p.x + dx, y1 = p.y + radius(p.depth), x2 = n.x + dx, y2 = n.y - radius(n.depth) - (n.charId === null ? -radius(n.depth) + 6 : 0);
+            const my = (y1 + y2) / 2;
+            return (
+              <g key={`e-${n.key}`} className={n.charId === null ? "oc-web-leaf" : "oc-web-edge"}>
+                <path d={`M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`} fill="none" />
+                {n.kind && <text x={(x1 + x2) / 2} y={my - 4} textAnchor="middle">{n.kind.slice(0, 22)}</text>}
+              </g>
+            );
+          })}
+          {tree.nodes.map((n) => {
+            const x = n.x + dx, r = radius(n.depth);
+            if (n.charId === null) {
+              return (
+                <g key={n.key} className="oc-web-leaf">
+                  <circle cx={x} cy={n.y} r={6} />
+                  <text x={x} y={n.y + 20} textAnchor="middle">{n.name.slice(0, 16)}</text>
+                </g>
+              );
+            }
+            const c = byId.get(n.charId)!;
+            const src = thumbs[c.id] ?? c.sheet.thumb;
+            const top = n.depth === 0;
+            const act = () => (top ? onOpen(c.id) : setRoot(c.id));
+            return (
+              <g key={n.key} className={`oc-web-node ${top ? "root" : ""}`} role="button" tabIndex={0}
+                aria-label={top ? `Open ${c.sheet.name}'s sheet` : `Show ${c.sheet.name}'s links`}
+                onClick={act} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); act(); } }}>
+                <circle cx={x} cy={n.y} r={r + 3} className="ring" />
+                {thumbOk(src)
+                  ? <image href={src} x={x - r} y={n.y - r} width={r * 2} height={r * 2} clipPath={`url(#ocw-clip-${n.key})`} preserveAspectRatio="xMidYMid slice" />
+                  : <><circle cx={x} cy={n.y} r={r} className="ph" /><text x={x} y={n.y + r * 0.34} textAnchor="middle" fontSize={r}>{c.sheet.icon}</text></>}
+                <text x={x} y={n.y + r + 16} textAnchor="middle" className="name">{c.sheet.name.slice(0, 18)}</text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+      <div className="oc-tree-foot">
+        <span className="small">{linked ? `Tap someone to see who ${root.sheet.name.split(" ")[0]}’s friends know.` : `${root.sheet.name} isn’t linked to anyone yet: add links in Story › Relationships.`}</span>
+        <button className="chip" onClick={() => onOpen(root.id)}>Open {root.sheet.name}</button>
+      </div>
     </div>
   );
 }
