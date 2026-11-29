@@ -69,6 +69,9 @@ fn fire() {
         Flush::Ask(batch) => ctx.api(move |c| api::remarks::ask(c, &batch), |ui, _ctx, r| {
             // Quietly: a remark is never worth an error.
             let shown = HUB.with(|h| h.borrow_mut().answered(r.ok().flatten()));
+            if std::env::var_os("KITH_DEBUG").is_some() {
+                eprintln!("[kith] remark: asked, {}", if shown.is_some() { "something to say" } else { "nothing to say" });
+            }
             if let Some(r) = shown {
                 show(ui, r);
             }

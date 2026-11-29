@@ -29,6 +29,16 @@ pub const LINGER_MS: u64 = 3000;
 /// The screens that report events: oc, pip, map, study, art, stories, languages.
 pub const SCREENS: &[&str] = &["oc", "pip", "map", "study", "art", "stories", "languages"];
 
+/// Every event kind (lib/remarks.ts's RemarkKind; docs/remarks.md's table).
+pub const KINDS: &[&str] = &[
+    "oc.created", "oc.saved", "oc.renamed", "oc.world", "oc.look", "oc.relationship", "oc.timeline",
+    "map.pin", "map.region", "map.path", "map.renamed",
+    "study.flashcards", "study.quiz", "lang.flashcards", "art.piece", "story.chapter", "idle",
+];
+
+/// The look parts an "oc.look" names (lib/remarks.ts's LookPart).
+pub const LOOK_PARTS: &[&str] = &["hair", "tail", "ears", "eyes", "face", "outfit", "hat", "accessories", "colours", "body", "sticker"];
+
 /// One event (docs/remarks.md's table). `kind` is e.g. "oc.look", "study.quiz", "art.piece".
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +65,22 @@ pub struct RemarkEvent {
 impl RemarkEvent {
     pub fn new(kind: &str) -> RemarkEvent {
         RemarkEvent { kind: kind.into(), ..Default::default() }
+    }
+    pub fn character(mut self, id: i64) -> RemarkEvent {
+        self.character_id = Some(id);
+        self
+    }
+    pub fn world(mut self, id: i64) -> RemarkEvent {
+        self.world_id = Some(id);
+        self
+    }
+    pub fn map(mut self, id: Option<i64>) -> RemarkEvent {
+        self.map_id = id;
+        self
+    }
+    pub fn part(mut self, p: &str) -> RemarkEvent {
+        self.part = Some(p.into());
+        self
     }
     /// The same thing again (her fiddling with the tail) counts once: everything but the numbers.
     fn same(&self, o: &RemarkEvent) -> bool {
@@ -351,5 +377,50 @@ mod tests {
         assert_eq!(r.gesture.as_deref(), Some("thumbsup"));
         assert_eq!(crate::chat::ChatContext::remark("k3Jd9sA0pQ1x", Some("Hi")).unwrap().ctx(), json!({ "remarkId": "k3Jd9sA0pQ1x" }));
         assert!(crate::chat::ChatContext::remark("bad id!", None).is_none());
+    }
+
+    #[test]
+    fn never_waits_longer_than_max_wait() {
+        let mut h = RemarkHub::new();
+        h.report("map", RemarkEvent::new("map.region").map(Some(1)), 0.0);
+        assert_eq!(h.report("map", RemarkEvent::new("map.region").map(Some(2)), 13_000.0), Some(2000));
+    }
+
+    #[test]
+    fn the_same_thing_again_counts_once_as_the_newest() {
+        let mut h = RemarkHub::new();
+        for _ in 0..5 {
+            h.report("oc", ev("oc.world").character(2).world(1), 0.0);
+        }
+        h.report("oc", ev("oc.saved").character(2), 0.0);
+        h.report("oc", ev("oc.world").character(2).world(1), 0.0);
+        let Flush::Ask(b) = h.flush(DEBOUNCE_MS) else { panic!() };
+        assert_eq!(b.events.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(), ["oc.saved", "oc.world"]);
+    }
+
+    #[test]
+    fn oc_and_map_events_go_out_in_the_servers_words() {
+        let b = RemarkBatch { screen: "map".into(), events: vec![RemarkEvent::new("map.pin").world(3).map(Some(4)), RemarkEvent::new("oc.look").part("tail").character(7)] };
+        assert_eq!(
+            serde_json::to_value(&b).unwrap(),
+            json!({ "screen": "map", "events": [{ "kind": "map.pin", "worldId": 3, "mapId": 4 }, { "kind": "oc.look", "part": "tail", "characterId": 7 }] })
+        );
+    }
+
+    /// The kinds, look parts and screens match the web's (client/src/lib/remarks.ts, the source of truth).
+    #[test]
+    fn kinds_parts_and_screens_match_the_web() {
+        let ts = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../client/src/lib/remarks.ts"));
+        let union = |name: &str| -> Vec<String> {
+            let start = ts.find(&format!("export type {name} =")).unwrap();
+            let rest = &ts[start..];
+            let body = &rest[..rest.find(';').unwrap()];
+            body.split('"').skip(1).step_by(2).map(String::from).collect()
+        };
+        assert_eq!(union("RemarkKind"), KINDS);
+        assert_eq!(union("LookPart"), LOOK_PARTS);
+        assert_eq!(union("RemarkScreen"), SCREENS);
+        let all = json!({ "hair": 1, "tail": 1, "ears": 1, "eyes": 1, "face": 1, "outfit": 1, "hat": 1, "acc": 1, "palette": 1, "kind": 1, "decal": 1 });
+        assert_eq!(look_parts(&json!({}), &all).len(), LOOK_PARTS.len());
     }
 }

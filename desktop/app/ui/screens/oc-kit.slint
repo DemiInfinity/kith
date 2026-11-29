@@ -1,0 +1,157 @@
+// Small pieces the OC worlds and the map editor share (client/src/screens/oc/oc.css): a ghost
+// button with one of Kith's icons (the web's <IL>), a checkbox (.mk-toggle), a range slider, colour
+// swatches (.ocm-swatches) and the editing panels (.oc-wedit, .ocm-sheet).
+
+import { Theme } from "../theme.slint";
+import { Icon } from "../components/icons.slint";
+import { XButton } from "../components/learning.slint";
+import { OcSw } from "oc-store.slint";
+
+/// .btn.ghost.small with an icon in front (<IL i="…">).
+export component IButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> enabled: true;
+    /// .btn.primary
+    in property <bool> primary;
+    /// .btn.danger (deleting a world)
+    in property <bool> danger;
+    callback clicked;
+    min-height: 38px;
+    width: row.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: 19px;
+    opacity: enabled ? 1 : 0.5;
+    background: danger ? #B83A3A : primary ? (ta.has-hover ? Theme.lilac-soft : Theme.lilac) : (ta.has-hover && enabled ? Theme.card-hi : Theme.card);
+    border-width: primary || danger ? 0px : 1px;
+    border-color: Theme.line;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (enabled) { root.clicked(); } }
+    row := HorizontalLayout {
+        padding-left: 14px; padding-right: 14px; spacing: 6px;
+        alignment: center;
+        if root.icon != "": Icon { y: (parent.height - 16px) / 2; name: root.icon; size: 16px; tint: root.primary ? Theme.ink : root.danger ? #ffffff : Theme.text-2; }
+        Text { text: root.text; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: root.primary ? Theme.ink : root.danger ? #ffffff : Theme.text-2; vertical-alignment: center; accessible-role: none; }
+    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope { enabled: root.enabled; key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; } reject } }
+    Rectangle { x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; border-radius: self.height / 2; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+}
+
+/// .mk-toggle: a checkbox and its words.
+export component MkCheck inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback toggled(bool);
+    height: 32px;
+    width: l.preferred-width;
+    accessible-role: checkbox;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-action-default => { root.toggled(!root.checked); }
+    l := HorizontalLayout {
+        spacing: 8px;
+        Rectangle {
+            y: (parent.height - 20px) / 2; width: 20px; height: 20px; border-radius: 5px;
+            background: root.checked ? Theme.lilac : Theme.card;
+            border-width: root.checked ? 0px : 1.5px; border-color: Theme.field-line;
+            if root.checked: Text { text: "✓"; color: Theme.ink; font-size: 14px; font-weight: 900; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        Text { text: root.text; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text-2; vertical-alignment: center; accessible-role: none; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.toggled(!root.checked); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.toggled(!root.checked); return accept; } reject } }
+    Rectangle { x: -3px; width: l.preferred-width + 6px; border-radius: 8px; border-width: fs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac; }
+}
+
+/// <input type="range">: a track and a thumb, in steps; arrow keys move it too.
+export component MkRange inherits Rectangle {
+    in property <string> label;
+    in property <float> minimum: 1;
+    in property <float> maximum: 5;
+    in property <float> step: 1;
+    in property <float> value;
+    callback changed(float);
+    property <float> f: (value - minimum) / max(0.0001, maximum - minimum);
+    height: 28px;
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: value;
+    accessible-value-minimum: minimum;
+    accessible-value-maximum: maximum;
+    accessible-value-step: step;
+    accessible-action-increment => { root.go(root.value + root.step); }
+    accessible-action-decrement => { root.go(root.value - root.step); }
+    function go(v: float) {
+        let s = clamp(round((v - root.minimum) / root.step) * root.step + root.minimum, root.minimum, root.maximum);
+        if (s != root.value) { root.changed(s); }
+    }
+    Rectangle { y: (parent.height - 6px) / 2; height: 6px; border-radius: 3px; background: Theme.line; }
+    Rectangle { x: 0; y: (parent.height - 6px) / 2; width: root.f * (parent.width - 20px) + 10px; height: 6px; border-radius: 3px; background: Theme.lilac; }
+    Rectangle {
+        x: root.f * (parent.width - 20px); y: (parent.height - 20px) / 2; width: 20px; height: 20px; border-radius: 10px;
+        background: Theme.lilac-soft; border-width: fs.has-focus ? 3px : 0px; border-color: Theme.text;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { fs.focus(); root.go(root.minimum + clamp((self.mouse-x - 10px) / (self.width - 20px), 0, 1) * (root.maximum - root.minimum)); } }
+        moved => { root.go(root.minimum + clamp((self.mouse-x - 10px) / (self.width - 20px), 0, 1) * (root.maximum - root.minimum)); }
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow || e.text == Key.UpArrow) { root.go(root.value + root.step); return accept; }
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { root.go(root.value - root.step); return accept; }
+            reject
+        }
+    }
+}
+
+/// .ocm-swatches: round colours to pick from.
+export component Swatches inherits FlexboxLayout {
+    in property <string> label;
+    in property <[OcSw]> colours;
+    callback picked(string);
+    spacing: 6px;
+    alignment: start;
+    accessible-role: list;
+    accessible-label: label;
+    for c in colours: Rectangle {
+        width: 32px; height: 32px;
+        accessible-role: radio-button;
+        accessible-label: c.hex;
+        accessible-checkable: true;
+        accessible-checked: c.on;
+        accessible-action-default => { root.picked(c.hex); }
+        Rectangle { x: -5px; y: -5px; width: 42px; height: 42px; border-radius: 21px; border-width: c.on ? 2px : 0px; border-color: Theme.lilac; }
+        Rectangle { border-radius: 16px; background: c.colour; border-width: 2px; border-color: #ffffff2e; }
+        TouchArea { mouse-cursor: pointer; clicked => { sfs.focus(); root.picked(c.hex); } }
+        sfs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == Key.Return) { root.picked(c.hex); return accept; } reject } }
+        Rectangle { x: -3px; y: -3px; width: 38px; height: 38px; border-radius: 19px; border-width: sfs.has-focus ? Theme.focus-width : 0px; border-color: Theme.lilac-soft; }
+    }
+}
+
+/// .oc-wedit / .ocm-sheet: a panel with a title and a close button.
+export component Panel inherits Rectangle {
+    in property <string> title;
+    /// .ocm-sheet (inside the map's palette) is a little quieter than .oc-wedit.
+    in property <bool> sheet;
+    in property <bool> closable: true;
+    callback close;
+    background: sheet ? Theme.card-2 : Theme.card;
+    border-radius: sheet ? 14px : 18px;
+    border-width: 1px;
+    border-color: sheet ? Theme.line-soft : Theme.line;
+    accessible-role: groupbox;
+    accessible-label: title;
+    VerticalLayout {
+        padding: sheet ? 12px : 14px; spacing: 10px;
+        HorizontalLayout {
+            Text { text: root.title; font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+            if root.closable: XButton { label: @tr("Close"); clicked => { root.close(); } }
+        }
+        @children
+    }
+}

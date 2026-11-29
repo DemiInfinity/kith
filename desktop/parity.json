@@ -750,11 +750,110 @@
       "area": "oc",
       "web": [
         "client/src/screens/oc/Worlds.tsx",
+        "client/src/screens/OC.tsx"
+      ],
+      "what": "Worlds home: world cards (server cover, icon, name, premise, counts, edited ago), Unsorted, New world, archived worlds, the empty line, gallery",
+      "status": "done"
+    },
+    {
+      "id": "oc.sort",
+      "area": "oc",
+      "web": [
+        "client/src/screens/oc/Sort.tsx",
+        "client/src/screens/OC.tsx"
+      ],
+      "what": "The “N characters aren’t in a world yet: Sort them” banner and the sorting panel: tick several (Tick all), pick a world or make a new one there, Move or Also add, messages; Move characters between worlds",
+      "status": "done"
+    },
+    {
+      "id": "oc.world-form",
+      "area": "oc",
+      "web": [
+        "client/src/screens/oc/Worlds.tsx"
+      ],
+      "what": "WorldForm (name, what it is, icon, any emoji, colour), archive / bring back, DeleteWorld with keep or delete its characters",
+      "status": "done",
+      "note": "No free colour picker on the web either; the icon field takes any emoji"
+    },
+    {
+      "id": "oc.world-view",
+      "area": "oc",
+      "web": [
+        "client/src/screens/OC.tsx"
+      ],
+      "what": "One world: banner with cover, actions, its characters (New character made in it), bring in someone from another world, tabs Who knows who / Maps / Timeline & groups / Gallery, footnote",
+      "status": "done",
+      "note": "“Make a scene” opens the web app's 3D scene composer (3D is another wave)"
+    },
+    {
+      "id": "oc.membership",
+      "area": "oc",
+      "web": [
+        "client/src/screens/oc/Worlds.tsx"
+      ],
+      "what": "A character's worlds on their Story tab: home, make home, take out, Also in / Move to / Copy into, and relationships with their world's others listed first",
+      "status": "done"
+    },
+    {
+      "id": "oc.tree",
+      "area": "oc",
+      "web": [
+        "client/src/screens/oc/World.tsx",
+        "client/src/lib/world.ts"
+      ],
+      "what": "Who knows who as World.tsx draws it: relationshipTree ported as a pure function with the web's tests, whose links (chips), the tree with kinds, leaves, tap to re-root, Open",
+      "status": "done",
+      "note": "Leaf lines are solid (Slint paths have no dashes)"
+    },
+    {
+      "id": "oc.map-editor",
+      "area": "oc",
+      "web": [
+        "client/src/screens/oc/MapEditor.tsx",
+        "client/src/lib/ocmap.ts"
+      ],
+      "what": "Map editor: the web's SVG (kith-core ocmap::map_svg) drawn natively; styles, terrain painting on the capped grid, regions, paths, pins with icons, colours and sizes, labels, compass, scale and title, layers, zoom (buttons, wheel) and pan, undo/redo (⌘Z, ⇧⌘Z, ⌘Y), snap, several maps (new, rename, delete), place sheet",
+      "status": "done",
+      "note": "Hit-testing is worked out in kith-core (the web asks the browser); no free colour picker (the swatches only); no pinch (trackpad wheel zooms)"
+    },
+    {
+      "id": "oc.map-save",
+      "area": "oc",
+      "web": [
         "client/src/screens/oc/MapEditor.tsx"
       ],
-      "what": "OC worlds: the list, a world with its cover, characters, maps (the map editor) and story",
+      "what": "The map's save state (Not saved yet / Saving… / Saved / All saved, Save, Couldn’t save + Try again), saved 600 ms after a change, and on view change (map, tab, world, screen), window close and app quit",
+      "status": "done"
+    },
+    {
+      "id": "oc.map-export",
+      "area": "oc",
+      "web": [
+        "client/src/screens/oc/MapEditor.tsx"
+      ],
+      "what": "Download PNG (2000 × 1400, resvg) and SVG with “made in Kith”, through the Mac's save panel",
+      "status": "done"
+    },
+    {
+      "id": "oc.print-map",
+      "area": "oc",
+      "web": [
+        "client/src/screens/oc/MapEditor.tsx",
+        "client/src/screens/oc/SheetView.tsx"
+      ],
+      "what": "Printing a character's home world map with their sheet (PrintMap)",
       "status": "todo",
-      "note": "The web added these after the OC area was ported; routes are listed in api/oc.rs ROUTES. (Added by the desk area so the parity check passes.)"
+      "note": "The sheet's PDF doesn't carry the map yet; the map can be saved as PNG/SVG"
+    },
+    {
+      "id": "oc.remarks",
+      "area": "oc",
+      "web": [
+        "client/src/lib/remarks.ts"
+      ],
+      "what": "Little comments: oc.created / saved / renamed / look (part) / relationship / world / timeline and map.pin / region / path / renamed reported to the one shared hub (kith-core remarks::RemarkHub), POST /api/pip/remark",
+      "status": "done",
+      "note": "features::remarks::report(screen, RemarkEvent), as every screen; oc.look is reported on save by part (look_parts of the old and new look); idle comes from the shared hub's idle timer"
     },
     {
       "id": "oc.make-with",
