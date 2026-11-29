@@ -16,6 +16,9 @@ import { PanelBody, panelSvg } from "./pip/panel.js";
 import { decalWords } from "./pip/look.js";
 import { describe, Look, loadPipLook, PICTURE_MOODS, pipPicture, PICTURE_MAX_BYTES, pngFromDataUrl, savePipLook, type PictureMood } from "./pip/look.js";
 import type { AppDeps } from "./routes.js";
+import { currentOutfit, loadRoutine, loadWardrobe, MAX_OUTFITS, type Owner, refreshBankHolidays, Routine, saveRoutine, saveWardrobe, Wardrobe, wardrobeProblems } from "./pip/wardrobe.js";
+import { loadParentSettings } from "./settings.js";
+import { localDate } from "./budget/time.js";
 
 const COSY = "Let's keep it cosy and friendly: no romance or grown-up stuff.";
 const child = requireRole("child");
@@ -118,6 +121,46 @@ export function registerPip(app: FastifyInstance, d: AppDeps) {
     return reply.header("Content-Type", "image/png").header("Cache-Control", "private, max-age=86400")
       .header("X-Content-Type-Options", "nosniff").send(p.png);
   });
+
+  // ── The wardrobe (Pip's, or a character's) and Pip's routine ─────────────────────────────────
+  const owner = (q: unknown): Owner | null => { const f = (q as { for?: string })?.for ?? "pip"; if (f === "pip") return "pip"; const id = Number(f); return Number.isInteger(id) && id > 0 && getCharacter(db, id) ? id : null; };
+  app.get("/api/pip/wardrobe", { preHandler: either }, async (req, reply) => {
+    const o = owner(req.query); if (o === null) return reply.code(404).send({ error: "No such character." });
+    return loadWardrobe(db, o);
+  });
+  app.put("/api/pip/wardrobe", { preHandler: child, bodyLimit: 1_200_000, config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const o = owner(req.query); if (o === null) return reply.code(404).send({ error: "No such character." });
+    const w = Wardrobe.safeParse(req.body);
+    if (!w.success) return reply.code(400).send({ error: `Up to ${MAX_OUTFITS} outfits, each just clothes, a hat and extras.` });
+    const problem = wardrobeProblems(w.data);
+    if (problem) return reply.code(422).send({ error: problem });
+    const names = w.data.outfits.map((x) => x.name).join("\n");
+    if (names && !(await okText(reply, names, "an outfit's name"))) return;
+    return saveWardrobe(db, o, w.data);
+  });
+  app.get("/api/pip/routine", { preHandler: either }, async () => ({ routine: loadRoutine(db), current: currentOutfit(db, config.timezone, loadParentSettings(db).quietHours.start) }));
+  app.put("/api/pip/routine", { preHandler: child, config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const r = Routine.safeParse(req.body);
+    if (!r.success) return reply.code(400).send({ error: "That routine doesn't fit." });
+    const names = r.data.holidays.map((h) => h.name).join("\n");
+    if (names && !(await okText(reply, names, "a holiday's name in Pip's routine"))) return;
+    saveRoutine(db, r.data);
+    if (!process.env.VITEST) void refreshBankHolidays(db);
+    return { routine: r.data, current: currentOutfit(db, config.timezone, loadParentSettings(db).quietHours.start) };
+  });
+  /** "Wear this today" (until midnight), or null to go back to the routine. */
+  app.post("/api/pip/wear-today", { preHandler: child }, async (req, reply) => {
+    const b = z.object({ outfit: z.string().regex(/^[a-z0-9-]{1,24}$/).nullable() }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "Pick an outfit." });
+    const r = loadRoutine(db);
+    if (b.data.outfit && !loadWardrobe(db, "pip").outfits.some((x) => x.id === b.data.outfit)) return reply.code(404).send({ error: "That outfit isn't in the wardrobe." });
+    saveRoutine(db, { ...r, on: r.on || !!b.data.outfit, override: b.data.outfit ? { outfit: b.data.outfit, date: localDate(Date.now(), config.timezone) } : null });
+    return { current: currentOutfit(db, config.timezone, loadParentSettings(db).quietHours.start) };
+  });
+  // UK bank holidays: from gov.uk once a day (a plain GET, nothing sent), cached
+  if (!process.env.VITEST) void refreshBankHolidays(db);
+  const bank = setInterval(() => { if (!process.env.VITEST) void refreshBankHolidays(db); }, 6 * 3600_000); bank.unref?.();
+  app.addHook("onClose", async () => clearInterval(bank));
 
   // ── Describe it: words → a look ──────────────────────────────────────────────────────────
   app.post("/api/pip/describe", { preHandler: child, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {

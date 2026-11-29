@@ -187,6 +187,7 @@
       { "id": "jumper", "name": "Jumper", "tags": ["everyday", "cosy"], "legacy": "hoodie", "words": ["jumper", "sweater", "pullover"], "draw": { "body": "fitted", "sleeves": "long", "neck": "crew", "bits": ["rib", "cable"] } },
       { "id": "tee", "name": "T-shirt", "tags": ["everyday"], "legacy": "dungarees", "c": "#FFF6EE", "words": ["t-shirt", "tshirt", "tee"], "draw": { "body": "fitted", "sleeves": "short", "neck": "crew", "bits": [] } },
       { "id": "school", "name": "School shirt and tie", "tags": ["everyday", "school"], "legacy": "hoodie", "c": "#FFF6EE", "words": ["school uniform", "school shirt", "uniform"], "draw": { "body": "fitted", "sleeves": "long", "neck": "collar", "bits": ["tie", "buttons"] } },
+      {"id": "polo", "name": "Polo shirt", "tags": ["school", "everyday", "sporty"], "c": "#FFF6EE", "words": ["polo", "polo shirt"], "draw": {"body": "fitted", "sleeves": "short", "neck": "collar", "bits": ["buttons"]}},
       { "id": "pe", "name": "PE top", "tags": ["everyday", "school", "sporty"], "legacy": "tracksuit", "c": "#FFF6EE", "words": ["pe kit", "pe top", "gym kit"], "draw": { "body": "fitted", "sleeves": "short", "neck": "crew", "bits": ["chestband"] } },
       { "id": "track", "name": "Track top", "tags": ["everyday", "sporty"], "legacy": "tracksuit", "words": ["tracksuit", "track top", "trackie"], "draw": { "body": "fitted", "sleeves": "long", "neck": "high", "bits": ["rib", "zip", "stripe"] } },
       { "id": "pyjama", "name": "Pyjama top", "tags": ["everyday", "cosy"], "legacy": "pyjamas", "words": ["pyjamas", "pajamas", "pjs"], "draw": { "body": "fitted", "sleeves": "long", "neck": "collar", "bits": ["hemtrim", "buttons", "stars"] } },
@@ -437,6 +438,7 @@
     { "id": "bow", "name": "Bow", "secs": 1.6 },
     { "id": "salute", "name": "Salute", "secs": 1.5 }
   ],
+  "wardrobe": {"max": 20, "nameMax": 24, "suggestions": ["School", "Comfy weekend", "Summer", "Party", "Rainy day", "Pyjamas", "Holidays", "Cosy winter"], "about": "An outfit is only clothes, a hat and accessories: never face, hair, body or species. Uniforms have no text: no school names, crests, badges or logos.", "uniform": {"top": ["school", "polo", "pe", "jumper", "tee", "pinafore"], "bottom": ["pleated", "skirt", "trousers", "shorts", "peshorts", "bare", "joggers"], "outer": ["none", "blazer", "cardigan", "raincoat"], "shoes": ["maryjanes", "trainers", "boots"], "socks": ["knee", "ankle", "tights", "none"]}, "seasons": {"summer": [6, 7, 8], "winter": [12, 1, 2]}},
   "presets": [
     {"id": "spiky-hero", "name": "Anime hero (boy)", "look": {"build": "boy", "hairStyle": "shounen", "hair": "orange", "clothes": {"top": {"id": "track", "c": "#E25C6E"}, "bottom": {"id": "joggers", "c": "#3A3340"}, "socks": {"id": "none"}, "shoes": {"id": "hightops"}}, "mood": "determined"}},
     {"id": "curtains-chill", "name": "Chill curtains (boy)", "look": {"build": "boy", "hairStyle": "curtains", "hair": "brown", "clothes": {"top": {"id": "jumper", "c": "#8FD8CC"}, "bottom": {"id": "jeans"}, "socks": {"id": "ankle"}, "shoes": {"id": "trainers"}}, "acc": [{"id": "headphones"}]}},

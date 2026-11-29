@@ -28,6 +28,7 @@ import { registerPip, stampsOk } from "./routes-pip.js";
 import { registerOc } from "./routes-oc.js";
 import { decalWords } from "./pip/look.js";
 import { pipPictureVersion } from "./pip/look.js";
+import { currentOutfit } from "./pip/wardrobe.js";
 import { createReport, deliverReport, listReports, type Reporter } from "./reporting/reporter.js";
 import { toolLog } from "./connections/connections.js";
 import { forgetRemoved } from "./connections/mcp.js";
@@ -120,6 +121,8 @@ export function registerRoutes(app: FastifyInstance, d: AppDeps) {
       desk: { percent: studio.deskEnergy().percent, working: working ?? null, browsing },
       profile: loadProfile(db),
       pipPicture: pipPictureVersion(db),
+      // what Pip is wearing now, from her wardrobe routine (null: its own look)
+      outfit: currentOutfit(db, config.timezone, loadParentSettings(db).quietHours.start),
     };
   });
 
