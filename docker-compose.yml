@@ -2,6 +2,7 @@
 #   cp .env.example .env   # then fill it in (see docs/setup.md)
 #   docker compose up -d --build
 #   docker compose --profile voice up -d --build   # also start local whisper + piper
+#   docker compose --profile photos up -d --build  # also start the local photo checker (photos in chat)
 #
 # Memory limits come from .env (KITH_MEM_*), so moving between a small machine ("light") and a
 # bigger one ("full") is just a change of settings. Defaults are the light profile; see docs/setup.md.
@@ -39,7 +40,7 @@ services:
       - "${KITH_BIND:-127.0.0.1}:${KITH_PORT:-8787}:8787"
     volumes:
       - kith-data:/data
-    networks: [default, deskland]
+    networks: [default, deskland, photoland]
     depends_on:
       desk: { condition: service_healthy }
       egress: { condition: service_healthy }
@@ -108,6 +109,37 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # The local photo checker (photos in chat): NudeNet and CLIP on the CPU. It only answers Kith, on
+  # an internal network with no internet; photos are only in its memory for the one check, and it
+  # logs nothing about them. Its model weights are fetched and SHA-256-checked at build time.
+  #   docker compose --profile photos up -d --build
+  # then in .env: KITH_IMAGE_SAFETY_DETECTOR=http and KITH_IMAGE_SAFETY_URL=http://imagecheck:8080/check
+  imagecheck:
+    <<: *logging
+    build: { context: ./imagecheck, target: imagecheck }
+    image: kith-imagecheck:local
+    environment:
+      # The same token as KITH_IMAGE_SAFETY_TOKEN (optional: it's on its own network anyway).
+      IMAGECHECK_TOKEN: ${KITH_IMAGE_SAFETY_TOKEN:-}
+      IMAGECHECK_THREADS: ${KITH_IMAGECHECK_THREADS:-2}
+      IMAGECHECK_THRESHOLDS: ${KITH_IMAGECHECK_THRESHOLDS:-}
+    networks: [photoland]
+    profiles: [photos]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${KITH_MEM_IMAGECHECK:-1280m}
+    pids_limit: 64
+    init: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
   # Local speech-to-text (Wyoming protocol). Audio is processed in memory and never stored.
   # Pinned versions (not :latest), so an upgrade is a choice; bump them here.
   whisper:
@@ -135,6 +167,9 @@ services:
 
 networks:
   deskland:
+    internal: true
+  # Kith and the photo checker only: no internet, and the desk can't reach it.
+  photoland:
     internal: true
 
 volumes:

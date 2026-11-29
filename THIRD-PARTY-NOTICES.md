@@ -18,6 +18,20 @@ with them, and that's worth knowing:
 
 LGPL-3.0: <https://www.gnu.org/licenses/lgpl-3.0.html>.
 
+## The local photo checker (imagecheck/)
+
+The optional photo checker container (`docker compose --profile photos`) runs two open models on the home server's
+CPU. Their weights are downloaded when the image is built, at pinned revisions with SHA-256 checks
+(`imagecheck/fetch_models.py`), and aren't in this repository.
+
+| What | Where from | Licence |
+| --- | --- | --- |
+| **NudeNet 3.4** (the `320n` detector: exposed and covered body parts) | [notAI-tech/NudeNet](https://github.com/notAI-tech/NudeNet), weights from the `nudenet==3.4.2` wheel on PyPI | AGPL-3.0 (the repository; the wheel's metadata says MIT). Trained with Ultralytics YOLOv8 (AGPL-3.0) |
+| **CLIP ViT-B/32** (zero-shot categories), as ONNX | [openai/CLIP](https://github.com/openai/CLIP); ONNX export [Xenova/clip-vit-base-patch32](https://huggingface.co/Xenova/clip-vit-base-patch32) at commit `6b7c5237` | MIT |
+| **ONNX Runtime**, **NumPy**, **Pillow**, **protobuf**, **flatbuffers**, **packaging** (runtime); **tokenizers** (build only) | PyPI, pinned with hashes in `imagecheck/requirements*.txt` | MIT; BSD-3-Clause; MIT-CMU; BSD-3-Clause; Apache-2.0; Apache-2.0 or BSD-2-Clause; Apache-2.0 |
+
+AGPL-3.0 and MIT both fit Kith's own AGPL-3.0.
+
 ## Pip's voice on the Mac (Kith.app)
 
 The Mac app speaks Pip's replies with Kokoro on the Mac itself (`mac/src-tauri/src/voice.rs`, `kokoro.rs`; see
