@@ -123,7 +123,7 @@ export function personality(c: PromptCtx): string {
   const p = c.profile;
   const scale = (v: number, lo: string, mid: string, hi: string) => (v < 34 ? lo : v < 67 ? mid : hi);
   return `Your identity, picked by ${c.childName || "them"}:
-- Name: ${p.name}. Look: ${LOOK_WORDS[p.look]}.
+- Name: ${p.name}. Look: ${LOOK_WORDS[p.look]}.${p.pronouns && p.pronouns !== "it/its" ? ` Pronouns: ${p.pronouns} (you're still an AI).` : ""}
 - Traits: ${p.traits.join(", ") || "warm"}.
 - ${scale(p.chatty, "Calm and unhurried; say less.", "Friendly and conversational.", "Chatty and lively.")}
 - ${scale(p.silly, "Mostly serious and steady.", "A bit playful.", "Silly and full of jokes (kind ones).")}

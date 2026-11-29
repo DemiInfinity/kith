@@ -1105,7 +1105,7 @@ dialog.sheet h3:focus { outline: none; }
 .mk-head { display: flex; flex-direction: column; gap: 2px; }
 .mk-head .screen-title { margin-top: 0; }
 .mk-head .hand { font-size: 1.25rem; }
-.maker { flex: none; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; align-items: stretch; min-height: min(78dvh, 820px); }
+.maker { flex: none; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; align-items: stretch; min-height: min(78dvh, 820px); height: min(84dvh, 880px); }
 .mk-stage { position: relative; min-height: 420px; border-radius: 24px; overflow: hidden; background: radial-gradient(ellipse 70% 60% at 50% 45%, rgba(231,180,238,0.22), rgba(0,0,0,0) 70%), linear-gradient(180deg, #2a1830, #160c14); box-shadow: inset 0 0 0 1px var(--line); }
 .p3d { position: absolute; inset: 0; }
 .p3d canvas { width: 100%; height: 100%; display: block; }
@@ -1142,6 +1142,42 @@ dialog.sheet h3:focus { outline: none; }
 .mk-understood { display: flex; gap: 6px; flex-wrap: wrap; min-height: 8px; }
 .mk-understood span { padding: 5px 10px; border-radius: 999px; background: rgba(231,180,238,0.14); color: var(--lilac-soft); font-size: 0.8125rem; font-weight: 800; }
 .mk-understood span.miss { background: rgba(247,160,85,0.14); color: var(--ember-2); }
+/* The builder (Builder.tsx): tools, search, sections, and picture cards for the parts */
+.bd { gap: 12px; }
+.bd-bar { display: flex; flex-direction: column; gap: 8px; position: sticky; top: -18px; z-index: 2; margin: -18px -20px 0; padding: 14px 20px 10px; background: var(--card-2); border-radius: 20px 20px 0 0; box-shadow: 0 1px 0 var(--line-soft); }
+.bd-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.bd-tools .btn.small { min-height: 34px; padding: 0 10px; font-size: 0.8125rem; }
+.bd-locks .chip, .bd-tags .chip, .bd-slots .chip, .bd-anim .chip { min-height: 34px; padding: 0 11px; font-size: 0.8125rem; }
+.bd-search { display: flex; flex-direction: column; gap: 6px; }
+.bd-tags { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.bd-tags .chip { flex: none; }
+.bd-cats { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 4px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-soft); }
+.bd-cats button { flex: none; min-height: 38px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--text-3); font-weight: 900; font-size: 0.8125rem; white-space: nowrap; }
+.bd-cats button.on { background: var(--gradient); color: var(--ink); }
+.bd-h { margin: 6px 0 0; font-size: 0.9375rem; font-weight: 900; color: var(--text-2); }
+.bd-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.bd-card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px 8px; border: 0; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-soft); color: var(--text-2); min-width: 0; }
+.bd-card[aria-pressed="true"] { box-shadow: inset 0 0 0 2.5px var(--lilac); background: rgba(231,180,238,0.12); color: var(--text); }
+.bd-card:hover { background: rgba(231,180,238,0.08); }
+.bd-thumb { width: 72px; height: 72px; border-radius: 12px; overflow: hidden; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, rgba(231,180,238,.22), rgba(0,0,0,0) 70%), #211520; }
+.bd-thumb img { width: 72px; height: 72px; object-fit: contain; display: block; }
+.bd-thumb-wait { font-weight: 900; font-size: 1.5rem; color: var(--faint); }
+.bd-name { font-size: 0.75rem; font-weight: 800; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.bd-sw { width: 30px; height: 30px; }
+.bd-sw.sm { width: 24px; height: 24px; }
+.bd-sliders { display: grid; gap: 6px; }
+.bd-slider { display: grid; grid-template-columns: minmax(120px, auto) 1fr; gap: 8px; align-items: center; }
+.bd-note { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 14px; background: rgba(231,180,238,0.1); font-size: 0.875rem; font-weight: 800; }
+.bd-anims { display: flex; flex-wrap: wrap; gap: 6px; }
+.bd-anim { display: inline-flex; gap: 2px; }
+.bd-acccol { display: grid; gap: 4px; }
+@media (max-width: 899px) { .bd-bar { position: static; margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; } }
+@media (max-width: 430px) {
+  .bd-cards { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+  .bd-thumb, .bd-thumb img { width: 64px; height: 64px; }
+  .bd-slider { grid-template-columns: 1fr; gap: 2px; }
+  .bd-tools .btn.small { padding: 0 9px; font-size: 0.8125rem; }
+}
 .mk-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 12px; }
 .mk-foot { position: sticky; bottom: 8px; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; padding: 10px 14px; border-radius: 20px; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line-soft); z-index: 2; }
 .mk-status { margin-right: auto; font-size: 0.8125rem; font-weight: 800; color: var(--faint); }
@@ -1165,7 +1201,7 @@ dialog.sheet h3:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) { .orb.pic img.pic-mood { animation: none; } }
 @media (max-width: 1299px) { .mk-hint { display: none; } }
 @media (max-width: 899px) {
-  .maker { grid-template-columns: minmax(0, 1fr); min-height: 0; gap: 10px; }
+  .maker { grid-template-columns: minmax(0, 1fr); min-height: 0; height: auto; gap: 10px; }
   /* On a phone the 3D stage scrolls away with the page; only the tabs stay at the top. */
   .mk-stage { position: relative; min-height: 0; height: min(46dvh, 400px); }
   /* The tabs scroll up until they meet the header and stay there; a band of page colour hides what scrolls past above them. */
@@ -1209,3 +1245,5 @@ dialog.sheet h3:focus { outline: none; }
 /* Where a chat reply's facts came from (web pages), under the bubble. */
 .sources { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; max-width: 100%; }
 .sources .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; }
+/* A reply's emote reaction (its gesture), under the bubble */
+.emote { display: inline-block; margin: 2px 0 0 6px; padding: 3px 10px; border-radius: 999px; background: rgba(231,180,238,0.12); color: var(--lilac-soft); font-weight: 800; }

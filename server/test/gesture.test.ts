@@ -44,8 +44,9 @@ const deps = (llm: LLM): Deps => {
 
 describe("gestures", () => {
   it("are a closed list with nothing close-contact on it", () => {
-    expect(GESTURES).toEqual(["nod", "wave", "clap", "shrug", "think"]);
-    for (const bad of ["hug", "kiss", "hold_hands", "cuddle", "heart", "wink"]) expect(checkGesture(bad)).toBeNull();
+    expect(GESTURES).toEqual(["nod", "wave", "clap", "shrug", "think", "dance", "cheer", "thumbsup", "facepalm", "peek", "spin", "bow", "salute"]);
+    for (const bad of ["hug", "kiss", "hold_hands", "cuddle", "heart", "wink", "blow_kiss", "pat", "high_five", "lean"]) expect(checkGesture(bad)).toBeNull();
+    for (const g of GESTURES) expect(checkGesture(g)).toBe(g);
     expect(checkGesture("wave")).toBe("wave");
     expect(checkGesture(3)).toBeNull();
   });
@@ -57,6 +58,14 @@ describe("gestures", () => {
     expect(gestureFor("I'm not sure, it depends on the weather.", "happy")).toBe("shrug");
     expect(gestureFor("Yes, that's right.", "happy")).toBe("nod");
     expect(gestureFor("The capital of France is Paris.", "happy")).toBeNull();
+    expect(gestureFor("Woohoo, you passed!", "happy")).toBe("cheer");
+    expect(gestureFor("Happy birthday! Let's celebrate.", "happy")).toBe("dance");
+    expect(gestureFor("Ooh, good idea, let's try it.", "happy")).toBe("thumbsup");
+    expect(gestureFor("Oops, I got that wrong. It's 12.", "happy")).toBe("facepalm");
+    expect(gestureFor("Guess what I found out?", "happy")).toBe("peek");
+    expect(gestureFor("Ta-da! Here's your timetable.", "happy")).toBe("spin");
+    expect(gestureFor("You're welcome!", "happy")).toBe("bow");
+    expect(gestureFor("On it! Making the list now.", "happy")).toBe("salute");
   });
   it("never come with a concerned or resting reply", () => {
     expect(gestureFor("Well done for telling me.", "concerned")).toBeNull();

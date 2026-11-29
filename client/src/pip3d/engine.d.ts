@@ -39,8 +39,12 @@ export interface Actor {
   place(x?: number, z?: number, facing?: number): void;
   /** A little reaction to a sentence: a head tilt and raised brow, a bounce, or a nod. Not with still or reduced motion. */
   react(kind: Reaction): void;
-  /** A gesture from the reply, from a closed list (nod, wave, clap, shrug, think). Anything else is ignored. */
+  /** A gesture from the reply, from the closed list (reactions.ts GESTURES: nod, wave, clap, dance, cheer, bow…). Anything else is ignored. */
   gesture(name: Gesture): void;
+  /** An idle animation now (the maker's preview): one of catalogue.json's idles. */
+  idle(name: string): void;
+  /** A gesture or idle held at a point in it (0 to 1), drawn once: for frame strips. */
+  frameAt(name: string, p: number): void;
   /** Talking: how open the mouth is, 0 to 1 (0 = the mood’s own mouth), and its shape (a viseme) when known. */
   setMouth(open: number | { open: number; shape?: Viseme }): void;
   /**

@@ -161,6 +161,14 @@ export function Personality({ me, onSaved, go }: { me: Me; onSaved: (p: Profile)
         <span className="small">Pick up to three.</span>
       </div>
 
+      <div className="stack" role="group" aria-label={`${p.name}’s pronouns`}>
+        <b>{p.name}’s pronouns</b>
+        <div className="chips">
+          {(["it/its", "she/her", "he/him", "they/them"] as const).map((x) => <button key={x} className={`chip ${(p.pronouns ?? "it/its") === x ? "on" : ""}`} aria-pressed={(p.pronouns ?? "it/its") === x} onClick={() => set({ pronouns: x })}>{x}</button>)}
+        </div>
+        <span className="small">Separate from the 3D look: any style works with any pronouns.</span>
+      </div>
+
       <div className="stack">
         {dials.map(([k, a, b]) => (
           <label key={k} className="slider">

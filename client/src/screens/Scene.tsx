@@ -10,6 +10,7 @@ import { loadEngine, prefersStill } from "../pip3d/Stage";
 import type { Actor, StageWithActors, ViewAngle } from "../pip3d/engine";
 import { DEFAULT_LOOK, MOOD_NAMES, normaliseLook, type Look } from "../pip3d/look";
 import { lookForCharacter } from "../pip3d/characterLook";
+import { CAT } from "../pip3d/catalogue";
 import { fileName, savePng } from "../pip3d/Maker";
 import {
   ANGLES, BACKDROPS, type Backdrop, type Bubble, bubblesSvg, drawBackdrop, type Facing, FACINGS, layoutBubbles, MAX_ACTORS, panelPicture, panelPng, placeBubble,
@@ -19,7 +20,7 @@ import { refreshCharacters } from "../lib/characters";
 import { takeSceneWorld } from "../lib/sceneFor";
 
 const W = 1200, H = 800;
-const GESTURE_NAMES: Record<SceneGesture, string> = { none: "None", wave: "Wave", nod: "Nod", clap: "Clap", shrug: "Shrug", think: "Think" };
+const GESTURE_NAMES: Record<SceneGesture, string> = { none: "None", ...Object.fromEntries(CAT.gestures.map((g) => [g.id, g.name])) } as Record<SceneGesture, string>;
 
 interface Cast { key: string; name: string; look: Look; characterId: number | null; mood: SceneMood; gesture: SceneGesture; facing: Facing; say: string; thought: boolean }
 

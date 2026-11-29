@@ -3,11 +3,21 @@
 // server can ask for (a closed list, the same as server/src/pip/gesture.ts). None of them is
 // affectionate or close-contact.
 
-export const GESTURES = ["nod", "wave", "clap", "shrug", "think"] as const;
+/** The closed gesture list (the same as catalogue.json and server/src/pip/gesture.ts; a test keeps them in step). */
+export const GESTURES = ["nod", "wave", "clap", "shrug", "think", "dance", "cheer", "thumbsup", "facepalm", "peek", "spin", "bow", "salute"] as const;
 export type Gesture = (typeof GESTURES)[number];
 export type Reaction = "tilt" | "bounce" | "nod";
 
 export const isGesture = (g: unknown): g is Gesture => typeof g === "string" && (GESTURES as readonly string[]).includes(g);
+
+/** How a gesture shows in chat, under the reply (an emote reaction). */
+export const EMOTES: Record<Gesture, string> = {
+  nod: "🙂 nods", wave: "👋 waves", clap: "👏 claps", shrug: "🤷 shrugs", think: "🤔 has a think", dance: "💃 does a little dance", cheer: "🎉 cheers",
+  thumbsup: "👍 thumbs up", facepalm: "🤦 facepalms", peek: "🙈 peeks", spin: "🌀 spins round", bow: "🙇 takes a little bow", salute: "🫡 salutes",
+};
+/** Tells the live 3D picture in the header to play a reply's gesture. */
+export const GESTURE_EVENT = "kith-gesture";
+export function playGesture(g: unknown) { if (isGesture(g)) window.dispatchEvent(new CustomEvent(GESTURE_EVENT, { detail: g })); }
 
 /** The reply's sentences (split at . ! ? …, keeping the mark). */
 export function sentences(text: string): string[] {

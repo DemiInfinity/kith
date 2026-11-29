@@ -4,13 +4,13 @@ import { DEFAULT_LOOK, MOOD_NAMES, MOODS, NEW_CHARACTER } from "../src/pip3d/loo
 import { fileName } from "../src/pip3d/Maker";
 
 describe("sheets and turntables", () => {
-  it("lays the 11 moods and the palette out 4 by 3", () => {
+  it("lays the grid out, and names every mood", () => {
     const cells = gridCells(12, 4, 300, 20, 48, 150);
     expect(cells[0]).toEqual({ x: 48, y: 150 });
     expect(cells[3]).toEqual({ x: 48 + 3 * 320, y: 150 });
     expect(cells[11]).toEqual({ x: 48 + 3 * 320, y: 150 + 2 * 320 });
     expect(MOODS.every((m) => MOOD_NAMES[m])).toBe(true);
-    expect(MOODS).toHaveLength(11);
+    expect(MOODS).toHaveLength(18);
   });
   it("names the look's own colours", () => {
     expect(lookPalette({ ...NEW_CHARACTER, hair: "pink", eyesC: "green" }).map((s) => s.name)).toEqual(["pink hair", "green eyes", "light skin", "lilac hoodie"]);

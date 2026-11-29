@@ -14,7 +14,7 @@ export interface ModeCtx { subjectId?: number; coursework?: boolean; storyId?: n
 export type AppHint = "child" | "parent";
 
 export interface Profile {
-  name: string; look: Look; traits: string[]; chatty: number; silly: number; detail: number; voice: string;
+  name: string; look: Look; traits: string[]; pronouns?: "it/its" | "she/her" | "he/him" | "they/them"; chatty: number; silly: number; detail: number; voice: string;
   helpWith: { homework: boolean; stories: boolean; music: boolean };
   checkins: { askHowThingsWent: boolean; morningHello: boolean; waterWhileRevising: boolean };
   notifications: { checkins: boolean; reminders: boolean; deskReady: boolean };
@@ -39,8 +39,8 @@ export interface Turn {
   child: Message; reply: Message; mood: Mood; energy: Energy; report: ReportInfo | null; openHelp: boolean;
   /** A voice call: the companion said goodbye and hangs up once the reply has been spoken. */
   endCall?: boolean;
-  /** The 3D companion's gesture for this reply (nod, wave, clap, shrug or think), if any. */
-  gesture?: "nod" | "wave" | "clap" | "shrug" | "think" | null;
+  /** The 3D companion's gesture for this reply, from the closed list in catalogue.json (nod, wave, clap, dance, cheer, bow…), if any. */
+  gesture?: "nod" | "wave" | "clap" | "shrug" | "think" | "dance" | "cheer" | "thumbsup" | "facepalm" | "peek" | "spin" | "bow" | "salute" | null;
   effects: { memories: string[]; jobs: { id: number; title: string; kind: string }[]; characters: number[]; confirms?: GooglePending[]; changes?: number[] };
 }
 /**

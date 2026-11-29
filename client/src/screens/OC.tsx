@@ -6,7 +6,8 @@ import { ItemViewer, MakeSheet, useDesk } from "./Desk";
 import { action } from "../lib/action";
 import type { PipStage } from "../pip3d/engine";
 import { describeLook, NEW_CHARACTER, normaliseLook, speciesGuess, type Look } from "../pip3d/look";
-import { ago, DescribePanel, fileName, LookPanel, MakerStage, MakerTabs, MoodPanel, savePng, SnapMenu, useSay, useStill } from "../pip3d/Maker";
+import { ago, DescribePanel, fileName, MakerStage, MakerTabs, savePng, SnapMenu, useSay, useStill } from "../pip3d/Maker";
+import { Builder } from "../pip3d/Builder";
 import { characterCard } from "../pip3d/card";
 import { ensureThumb } from "../pip3d/thumbs";
 import { refreshCharacters } from "../lib/characters";
@@ -38,7 +39,7 @@ function takePending(): number | null {
   return id;
 }
 
-type MakerTab = "interview" | "story" | "sheet" | "describe" | "look" | "mood";
+type MakerTab = "interview" | "story" | "sheet" | "describe" | "build";
 const thumbOk = (u?: string) => typeof u === "string" && u.startsWith("data:image/png;base64,");
 
 /** A round picture of a character: their saved thumbnail, or their icon until one is made. */
@@ -62,6 +63,9 @@ function CharacterMaker({ me, initial, all, worlds, newIn, onSaved, onDeleted, o
   const [look, setLookRaw] = useState<Look>(() => normaliseLook(initial?.sheet.model ?? { ...NEW_CHARACTER, name: initial?.sheet.name.slice(0, 20) ?? "" }));
   // A new character starts on Describe, so Pip can help straight away.
   const [tab, setTab] = useState<MakerTab>(initial ? "story" : "describe");
+  // before and after: the look this visit started with, and a look shown on the stage for a moment
+  const [startLook] = useState<Look>(() => look);
+  const [peek, setPeek] = useState<Look | null>(null);
   const [still, setStill] = useStill();
   const [stage, setStage] = useState<PipStage | null>(null);
   const [say, setSay] = useSay();
@@ -87,7 +91,7 @@ function CharacterMaker({ me, initial, all, worlds, newIn, onSaved, onDeleted, o
   useEffect(() => { setSay(initial ? `Hi! I’m ${initial.sheet.name}.` : `Tell me how they look, and I’ll make them!`); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
-    if (!sheet.name.trim()) { setErr("Give them a name first (it’s in Look)."); setTab("look"); return; }
+    if (!sheet.name.trim()) { setErr("Give them a name first (it’s in Build, under Style)."); setTab("build"); return; }
     setBusy(true); setErr("");
     try {
       const model: Look = { ...look, name: sheet.name.trim().slice(0, 20) };
@@ -150,12 +154,12 @@ function CharacterMaker({ me, initial, all, worlds, newIn, onSaved, onDeleted, o
 
   return (
     <div className="maker">
-      <MakerStage look={look} still={still} onStage={setStage} title={title} say={say}
+      <MakerStage look={peek ?? look} still={still} onStage={setStage} title={title} say={say}
         fallback={initial && thumbOk(initial.sheet.thumb) ? <img src={initial.sheet.thumb} alt={`${title}’s picture`} /> : <span className="oc-thumb ph" style={{ width: 160, height: 160, fontSize: 72 }}>{sheet.icon}</span>}
         menu={<SnapMenu stage={stage} name={sheet.name} fallbackName="character" card={card} />} />
       <section className="mk-panel" aria-label={`${title}’s details`}>
         <MakerTabs label="Character sections" tab={tab} setTab={setTab}
-          tabs={[["interview", "Interview"], ["story", "Story"], ["sheet", "Sheet"], ["describe", "Describe"], ["look", "Look"], ["mood", "Mood"]]} />
+          tabs={[["interview", "Interview"], ["story", "Story"], ["sheet", "Sheet"], ["describe", "Describe"], ["build", "Build"]]} />
         <div className="mk-body" role="tabpanel">
           {tab === "story" && (
             <div className="mk-pane">
@@ -245,8 +249,8 @@ function CharacterMaker({ me, initial, all, worlds, newIn, onSaved, onDeleted, o
             </SheetView>
           )}
           {tab === "describe" && <DescribePanel forWhat="oc" look={look} setLook={setLook} say={setSay} companion={companion} />}
-          {tab === "look" && <LookPanel forWhat="oc" look={look} setLook={setLook} companion={companion} name={{ value: sheet.name, set: (v) => set({ name: v }) }} />}
-          {tab === "mood" && <MoodPanel forWhat="oc" look={look} setLook={setLook} still={still} setStill={setStill} companion={companion} />}
+          {tab === "build" && <Builder forWhat="oc" look={look} setLook={setLook} companion={companion} stage={stage} still={still} setStill={setStill} peek={setPeek} before={startLook}
+            name={{ value: sheet.name, set: (v) => set({ name: v }) }} />}
         </div>
         {err && <span className="small mk-err" role="alert">{err}</span>}
         <div className="mk-foot">
