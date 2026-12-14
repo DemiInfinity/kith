@@ -1,0 +1,73 @@
+// Kith Parent › Overview › Photos in chat (client/src/screens/ParentPhotos.tsx): what checks each
+// photo (the checker on the home server, Claude, the grown-up's own OK), the photos waiting with
+// Approve and Decline, a test with a harmless picture, and the two settings. Driven by
+// app/src/features/parent/photos.rs. The waiting photos come from the server's memory as JPEG
+// bytes and are decoded here; nothing is fetched from anywhere else.
+
+import { Theme } from "../theme.slint";
+import { KButton, ButtonKind } from "../components/button.slint";
+import { ParentStore } from "parent-store.slint";
+import { PCard, PHead, PSmall, PCheckRow, PToggle, PInput, PLabel } from "parent-bits.slint";
+
+export component PhotosCard inherits PCard {
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: @tr("Photos in chat");
+    HorizontalLayout {
+        PHead { glyph: "📷"; text: @tr("Photos in chat"); horizontal-stretch: 1; }
+        PSmall { text: ParentStore.photos-today; vertical-alignment: center; horizontal-alignment: right; }
+    }
+    for c in ParentStore.photo-lines: PCheckRow { ok: c.ok; label: c.label; detail: c.detail; }
+    if ParentStore.photos-waiting.length > 0: Text {
+        text: @tr("Photos waiting ({})", ParentStore.photos-waiting.length);
+        font-family: Theme.sans; font-size: 15px; font-weight: 800; color: Theme.text;
+        accessible-role: AccessibleRole.text;
+    }
+    for p in ParentStore.photos-waiting: Rectangle {
+        background: Theme.card-2;
+        border-radius: 14px;
+        accessible-role: AccessibleRole.groupbox;
+        accessible-label: p.name;
+        HorizontalLayout {
+            padding: 12px; spacing: 12px; alignment: start;
+            if p.has-image: Rectangle {
+                width: min(320px, 240px * p.ratio);
+                height: min(240px, 320px / max(p.ratio, 0.01));
+                border-radius: 10px;
+                clip: true;
+                background: Theme.card;
+                Image { width: 100%; height: 100%; source: p.image; image-fit: contain; accessible-role: AccessibleRole.image; accessible-label: p.alt; }
+            }
+            VerticalLayout {
+                min-width: 180px; horizontal-stretch: 1; spacing: 4px; alignment: start;
+                Text { text: "🖼️ " + p.name; font-family: Theme.sans; font-size: 14px; font-weight: 800; color: Theme.text; wrap: word-wrap; accessible-role: AccessibleRole.text; }
+                PSmall { text: p.line; }
+                HorizontalLayout {
+                    spacing: 8px; alignment: start; padding-top: 4px;
+                    KButton { text: @tr("Approve"); label: @tr("Approve {}", p.name); small: true; clicked => { ParentStore.photo-decide(p.id, true); } }
+                    KButton { text: @tr("Decline"); label: @tr("Decline {}", p.name); kind: ButtonKind.secondary; small: true; clicked => { ParentStore.photo-decide(p.id, false); } }
+                }
+            }
+        }
+    }
+    if ParentStore.photo-configured: PToggle {
+        label: @tr("OK each photo before {} sees it", ParentStore.pip-name);
+        checked: ParentStore.photo-approval;
+        toggled(v) => { ParentStore.photo-approval-set(v); }
+    }
+    if ParentStore.photo-configured: VerticalLayout {
+        spacing: 6px; alignment: start;
+        PLabel { text: @tr("Photos a day (at most)"); }
+        HorizontalLayout {
+            spacing: 8px; alignment: start;
+            PInput { width: 90px; text <=> ParentStore.photo-cap; accessible-label: @tr("Photos a day (at most)"); edited(t) => { ParentStore.photo-cap-edited(t); } }
+            VerticalLayout { alignment: center; KButton { text: @tr("Save"); label: @tr("Save photos a day"); kind: ButtonKind.secondary; small: true; enabled: ParentStore.photo-cap-ok; clicked => { ParentStore.photo-cap-save(); } } }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px; alignment: start;
+        VerticalLayout { alignment: center; KButton { text: @tr("Test the photo checker"); kind: ButtonKind.secondary; small: true; enabled: !ParentStore.photo-testing; clicked => { ParentStore.photo-test(); } } }
+        PSmall { text: ParentStore.photo-test-msg; vertical-alignment: center; horizontal-stretch: 1; accessible-live-region: polite; }
+    }
+    if ParentStore.photo-error != "": PSmall { text: ParentStore.photo-error; color: Theme.ember; accessible-live-region: assertive; }
+    PSmall { text: @tr("The checker runs on your home server, so no photo leaves home for it. It’s an automatic, strict filter for nudity, underwear and swimwear, gore, self-harm, weapons and drugs; it can be wrong, and it isn’t a check against known abuse images. A photo it flags is refused and you get a report. Kith keeps no photos: only “🖼️ name” stays in the chat."); }
+}

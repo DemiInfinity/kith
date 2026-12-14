@@ -16,6 +16,8 @@ export component CallMiniWindow inherits Window {
     in property <bool> muted;
     in property <bool> ended;
     in property <bool> live;
+    /// Music playing (the listen-along): Pip wears headphones.
+    in property <bool> music;
     callback open-main();
     callback mute();
     callback end();
@@ -38,6 +40,7 @@ export component CallMiniWindow inherits Window {
         muted: root.muted;
         ended: root.ended;
         live: root.live;
+        music: root.music;
         open-label: @tr("Back to Kith and the call with {}", root.name);
         open-call => { root.open-main(); }
         mute => { root.mute(); }

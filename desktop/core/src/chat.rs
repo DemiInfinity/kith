@@ -25,6 +25,8 @@ pub struct ChatContext {
     /// A language side chat's language code.
     pub lang: Option<String>,
     pub label: String,
+    /// Answering one of the companion's little comments (the "Replying to…" chip).
+    pub remark_id: Option<String>,
 }
 
 impl ChatContext {
@@ -43,7 +45,13 @@ impl ChatContext {
         } else {
             label.to_string()
         };
-        Some(ChatContext { mode: mode.into(), subject_id, coursework, lang: None, label })
+        Some(ChatContext { mode: mode.into(), subject_id, coursework, lang: None, label, remark_id: None })
+    }
+
+    /// Tapping one of the companion's little comments: the main chat, to answer it (App.tsx).
+    pub fn remark(id: &str, text: Option<&str>) -> Option<ChatContext> {
+        let ok = (8..=24).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        ok.then(|| ChatContext { mode: "chat".into(), label: crate::remarks::reply_label(text), remark_id: Some(id.into()), ..Default::default() })
     }
 
     /// The ctx object sent with a turn.
@@ -57,6 +65,9 @@ impl ChatContext {
         }
         if let Some(l) = &self.lang {
             v["lang"] = l.as_str().into();
+        }
+        if let Some(r) = &self.remark_id {
+            v["remarkId"] = r.as_str().into();
         }
         v
     }

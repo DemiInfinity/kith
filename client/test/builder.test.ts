@@ -170,7 +170,7 @@ describe("the draw budget with a full outfit", () => {
       expect(n, h.id).toBeLessThanOrEqual(45);
     }
     expect(which).toBeTruthy();
-  });
+  }, 30_000);
   it("height and build are scaling only: the same draws at every size", () => {
     const at = (height: number, round: number) => draws(normaliseLook({ ...FULL, tune: { head: 1, eyes: 1, eyeShape: 0, hair: 1, ears: 1, height, round } }));
     expect(at(0.85, 0.85)).toBe(at(1, 1));

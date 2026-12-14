@@ -62,6 +62,10 @@ pub trait FilePicker: Send + Sync {
     fn pick_photo(&self) -> Option<PathBuf> {
         None
     }
+    /// A file (or a picture) on the clipboard, for pasting into the composer (Chat.tsx onPaste).
+    fn pasted_file(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Calendar & Reminders (EventKit) and the native "Add / Not now" prompt.

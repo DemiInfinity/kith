@@ -2,7 +2,7 @@
 // "Test a site", the family's extra lists, and "Asking to visit a site". Plus the Asks card: what
 // she (or Pip) asked about, with a safe preview, and the sites allowed so far. See docs/safety.md.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../components/Icons";
 import { Toggle, when } from "../components/bits";
@@ -137,22 +137,49 @@ interface AllowRow { host: string; until: number | null; ts: number }
 export function AsksCard({ child, companion }: { child: string; companion: string }) {
   const [d, setD] = useState<{ asks: AskRow[]; allowed: AllowRow[] } | null>(null);
   const [msg, setMsg] = useState("");
-  const load = useCallback(() => { api<{ asks: AskRow[]; allowed: AllowRow[] }>("/api/browser/asks").then(setD).catch(() => undefined); }, []);
-  useEffect(() => { load(); const t = setInterval(load, 30_000); return () => clearInterval(t); }, [load]);
-  const answer = async (id: number, choice: "once" | "week" | "always" | "no") => {
-    try { const r = await api<{ words: string }>(`/api/parent/browser/asks/${id}`, { body: { choice } }); setMsg(`Done: ${r.words}.`); } catch (e) { setMsg((e as Error).message); }
-    load();
+  const [loadError, setLoadError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const version = useRef(0);
+  const load = useCallback(async () => {
+    const current = ++version.current;
+    try {
+      const data = await api<{ asks: AskRow[]; allowed: AllowRow[] }>("/api/browser/asks");
+      if (current !== version.current) return;
+      setD(data);
+      setLoadError(false);
+    } catch {
+      if (current === version.current) setLoadError(true);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+    const timer = setInterval(load, 30_000);
+    return () => { clearInterval(timer); version.current++; };
+  }, [load]);
+  const save = async (action: () => Promise<void>) => {
+    if (saving) return;
+    setSaving(true);
+    setMsg("");
+    try { await action(); } catch (e) { setMsg((e as Error).message); }
+    await load();
+    setSaving(false);
   };
-  const remove = async (host: string) => {
-    try { await api(`/api/parent/browser/allow?${new URLSearchParams({ host })}`, { method: "DELETE" }); } catch (e) { setMsg((e as Error).message); }
-    load();
-  };
-  if (!d) return null;
+  const answer = (id: number, choice: "once" | "week" | "always" | "no") => save(async () => {
+    const result = await api<{ words: string }>(`/api/parent/browser/asks/${id}`, { body: { choice } });
+    setMsg(result.words);
+  });
+  const remove = (host: string) => save(async () => {
+    await api(`/api/parent/browser/allow?${new URLSearchParams({ host })}`, { method: "DELETE" });
+    setMsg("Site removed.");
+  });
+  const retry = loadError && <div role="status">Couldn’t refresh site requests. <button type="button" className="btn small" onClick={() => void load()}>Try again</button></div>;
+  if (!d) return <><b>Asks</b>{retry || <span role="status">Loading site requests…</span>}</>;
   const open = d.asks.filter((a) => a.status === "open");
   const done = d.asks.filter((a) => a.status !== "open").slice(0, 8);
   return (
     <>
       <b style={{ marginTop: 8 }}>Asks{open.length ? ` (${open.length} waiting)` : ""}</b>
+      {retry}
       {!open.length && <span className="small">No asks waiting.</span>}
       {open.map((a) => (
         <div key={a.id} className="card" style={{ display: "flex", flexDirection: "column", gap: 6, padding: 14 }}>
@@ -160,10 +187,10 @@ export function AsksCard({ child, companion }: { child: string; companion: strin
           {a.reason && <span className="small">“{a.reason}”</span>}
           <span className="small">{a.title ? <><b>Preview:</b> {a.title}{a.description ? ` — ${a.description}` : ""}</> : "Fetching a safe preview…"} (only you see this)</span>
           <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-            <button className="btn primary small" onClick={() => void answer(a.id, "once")}>Allow once</button>
-            <button className="btn primary small" onClick={() => void answer(a.id, "week")}>Allow for a week</button>
-            <button className="btn primary small" onClick={() => void answer(a.id, "always")}>Always allow this site</button>
-            <button className="btn ghost small" onClick={() => void answer(a.id, "no")}>Not this one</button>
+            <button className="btn primary small" disabled={saving || loadError} onClick={() => void answer(a.id, "once")}>Allow once</button>
+            <button className="btn primary small" disabled={saving || loadError} onClick={() => void answer(a.id, "week")}>Allow for a week</button>
+            <button className="btn primary small" disabled={saving || loadError} onClick={() => void answer(a.id, "always")}>Always allow this site</button>
+            <button className="btn ghost small" disabled={saving || loadError} onClick={() => void answer(a.id, "no")}>Not this one</button>
           </div>
         </div>
       ))}
@@ -175,7 +202,7 @@ export function AsksCard({ child, companion }: { child: string; companion: strin
       {d.allowed.map((s) => (
         <div key={s.host} className="row" style={{ gap: 8, alignItems: "center" }}>
           <span style={{ flex: 1 }}><b>{s.host}</b> <span className="small">{s.until ? `until ${new Date(s.until).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}` : "always"}</span></span>
-          <button className="btn ghost small" onClick={() => void remove(s.host)}>Remove</button>
+          <button className="btn ghost small" disabled={saving || loadError} onClick={() => void remove(s.host)}>Remove</button>
         </div>
       ))}
     </>

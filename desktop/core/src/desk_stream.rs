@@ -82,6 +82,24 @@ pub struct Tab {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockedPage {
+    pub url: String,
+    pub host: String,
+    pub label: String,
+    pub why: String,
+    pub locked: bool,
+    pub can_ask: bool,
+    pub reason_required: bool,
+    pub ask: Option<SiteAsk>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SiteAsk {
+    pub status: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct State {
     /// false: the browser is asleep.
@@ -99,12 +117,14 @@ pub struct State {
     pub driver: Option<String>,
     pub robot_check: bool,
     pub sign_in: bool,
+    pub withheld: bool,
+    pub blocked: Option<Box<BlockedPage>>,
     pub browsing: Browsing,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { running: false, streaming: true, busy: false, url: String::new(), title: String::new(), why: String::new(), job_id: None, tabs: vec![], active: 0, driver: None, robot_check: false, sign_in: false, browsing: Browsing::default() }
+        State { running: false, streaming: true, busy: false, url: String::new(), title: String::new(), why: String::new(), job_id: None, tabs: vec![], active: 0, driver: None, robot_check: false, sign_in: false, withheld: false, blocked: None, browsing: Browsing::default() }
     }
 }
 
@@ -154,6 +174,7 @@ pub enum ServerMsg {
         you: bool,
     },
     Error {
+        blocked: Option<Box<BlockedPage>>,
         #[serde(default)]
         code: String,
         #[serde(default)]

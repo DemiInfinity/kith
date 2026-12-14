@@ -224,6 +224,7 @@ pub fn navigate(ui: &AppWindow, ctx: &Ctx, id: &str) {
     crate::features::settings::shown(ui, ctx, id);
     crate::features::profile::shown(ui, ctx, id);
     crate::features::help_centre::shown(ui, ctx, id);
+    crate::features::remarks::shown(ui, ctx, id);
 }
 
 /// The first thing the app does: setup, sign-in, or straight in with the saved session.
@@ -405,6 +406,7 @@ fn forget(ui: &AppWindow, ctx: &Ctx) -> Option<String> {
     ctx.session.set_me(None);
     STATE.with(|st| *st.borrow_mut() = None);
     ui.global::<ShellStore>().set_profile_open(false);
+    crate::features::parent::clear_reviews(ui);
     crate::features::chat::signed_out(ui);
     server
 }

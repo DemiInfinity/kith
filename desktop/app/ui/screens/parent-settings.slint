@@ -3,7 +3,7 @@
 // card, and the save bar. Only what changed here is saved.
 
 import { Theme } from "../theme.slint";
-import { ScrollView, Slider } from "std-widgets.slint";
+import { ComboBox, ScrollView, Slider } from "std-widgets.slint";
 import { KButton, ButtonKind } from "../components/button.slint";
 import { ParentStore } from "parent-store.slint";
 import { PCard, PHead, PSmall, PBold, PWarn, PCheckRow, PDot, PToggle, PInput, PArea, PSelect, PRow, PMono, PLabel, PDetails } from "parent-bits.slint";
@@ -241,7 +241,7 @@ export component ParentSettings inherits Rectangle {
             sv := ScrollView {
                 vertical-stretch: 1;
                 property <int> tick: ParentStore.jump-tick;
-                changed tick => { if (ParentStore.jump == "set-claude") { self.content-y = 0; } }
+                changed tick => { if (ParentStore.jump == "set-claude") { self.content-y = 0; } else if (ParentStore.jump == "set-quiet") { self.content-y = -s-quiet.y; } }
                 list := VerticalLayout {
                     spacing: 16px;
                     padding-bottom: 16px;
@@ -388,6 +388,13 @@ export component ParentSettings inherits Rectangle {
                                 PInput { label: @tr("Keep chats for (days, max 30)"); text <=> ParentStore.form.retention; edited => { ParentStore.touched(); } }
                             }
                         }
+                        if ParentStore.remark-plain != "": StyledText {
+                            text: ParentStore.remark;
+                            default-font-family: Theme.sans; default-font-size: 12.5px; default-color: Theme.faint;
+                            horizontal-alignment: left;
+                            accessible-role: AccessibleRole.text;
+                            accessible-label: @tr("Little comments while they create") + ". " + ParentStore.remark-plain;
+                        }
                     }
                     s-help := PCard {
                         accessible-role: AccessibleRole.groupbox;
@@ -452,6 +459,22 @@ export component ParentSettings inherits Rectangle {
                             edited => { ParentStore.touched(); }
                         }
                     }
+                    PCard {
+                        PHead { glyph: "✓"; text: @tr("Site requests"); }
+                        KButton { text: @tr("Refresh requests"); enabled: !ParentStore.review-busy; clicked => { ParentStore.review-load(); } }
+                        PSmall { text: ParentStore.review-msg; }
+                        for row in ParentStore.review-items: VerticalLayout {
+                            PBold { text: row.label; }
+                            if row.detail != "": PSmall { text: row.detail; }
+                            if row.kind == "site": HorizontalLayout {
+                                KButton { text: @tr("Allow once"); small: true; enabled: !ParentStore.review-busy; clicked => { ParentStore.review-decide(row.kind, row.id, "once"); } }
+                                KButton { text: @tr("A week"); small: true; enabled: !ParentStore.review-busy; clicked => { ParentStore.review-decide(row.kind, row.id, "week"); } }
+                                KButton { text: @tr("Always"); small: true; enabled: !ParentStore.review-busy; clicked => { ParentStore.review-decide(row.kind, row.id, "always"); } }
+                                KButton { text: @tr("Decline"); small: true; enabled: !ParentStore.review-busy; clicked => { ParentStore.review-decide(row.kind, row.id, "no"); } }
+                            }
+                            if row.kind == "allowed": KButton { text: @tr("Remove allowed site"); enabled: !ParentStore.review-busy; clicked => { ParentStore.review-decide(row.kind, row.id, "remove"); } }
+                        }
+                    }
                     s-browser := PCard {
                         accessible-role: AccessibleRole.groupbox;
                         accessible-label: @tr("The desk’s browser");
@@ -466,17 +489,54 @@ export component ParentSettings inherits Rectangle {
                             value <=> ParentStore.form.web-mode;
                             picked => { ParentStore.touched(); }
                         }
+                        PBold { text: @tr("Age band"); }
+                        PSmall { text: ParentStore.band-info; }
+                        if ParentStore.browser-rules.length == 0: KButton { text: @tr("Load age bands"); small: true; clicked => { ParentStore.load-bands(); } }
+                        if ParentStore.browser-rules.length > 0: VerticalLayout {
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    PLabel { text: @tr("Birth year"); }
+                                    ComboBox {
+                                        accessible-label: @tr("Birth year");
+                                        model: ParentStore.birth-years;
+                                        current-index: ParentStore.form.birth-year == 0 ? 0 : ParentStore.first-year - ParentStore.form.birth-year + 1;
+                                        selected(_) => {
+                                            ParentStore.form.birth-year = self.current-index == 0 ? 0 : ParentStore.first-year - self.current-index + 1;
+                                            ParentStore.pick-band();
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    PLabel { text: @tr("Month"); }
+                                    ComboBox {
+                                        accessible-label: @tr("Month");
+                                        model: [@tr("Not set"), @tr("January"), @tr("February"), @tr("March"), @tr("April"), @tr("May"), @tr("June"), @tr("July"), @tr("August"), @tr("September"), @tr("October"), @tr("November"), @tr("December")];
+                                        current-index: ParentStore.form.birth-month;
+                                        selected(_) => { ParentStore.form.birth-month = self.current-index; ParentStore.pick-band(); }
+                                    }
+                                }
+                            }
+                            PSelect {
+                                label: @tr("Age band");
+                                labels: [@tr("From birth date"), "8–10", "11–12", "13–15", "16–17"];
+                                values: ["auto", "8-10", "11-12", "13-15", "16-17"];
+                                value <=> ParentStore.form.band;
+                                picked => { ParentStore.pick-band(); }
+                            }
+                        }
                         if ParentStore.form.web-mode == "blocklist": VerticalLayout {
                             spacing: 12px;
-                            PBold { text: @tr("Always blocked"); }
-                            PToggle { label: @tr("Adult and explicit"); checked <=> ParentStore.form.cat-adult; toggled => { ParentStore.touched(); } }
-                            PToggle { label: @tr("Gambling"); checked <=> ParentStore.form.cat-gambling; toggled => { ParentStore.touched(); } }
-                            PToggle { label: @tr("Dating"); checked <=> ParentStore.form.cat-dating; toggled => { ParentStore.touched(); } }
-                            PToggle { label: @tr("Social media and stranger chat"); checked <=> ParentStore.form.cat-social; toggled => { ParentStore.touched(); } }
-                            PToggle { label: @tr("Weapons, drugs, gore and self-harm"); checked <=> ParentStore.form.cat-harm; toggled => { ParentStore.touched(); } }
-                            PToggle { label: @tr("Proxies, VPNs and ways around filters"); checked <=> ParentStore.form.cat-proxies; toggled => { ParentStore.touched(); } }
+                            PBold { text: @tr("Blocked categories"); }
+                            for rule in ParentStore.browser-rules: PToggle {
+                                label: rule.locked ? @tr("{} (always blocked)", rule.label) : rule.label;
+                                checked: rule.checked;
+                                enabled: !rule.locked;
+                                toggled(value) => { ParentStore.toggle-rule(rule.key, value); }
+                            }
                             PArea { label: @tr("Your own blocked sites (one per line; subdomains are blocked too)"); text <=> ParentStore.form.blocked; edited => { ParentStore.touched(); } }
-                            PArea { label: @tr("Public block lists, fetched daily (hosts-file format)"); text <=> ParentStore.form.block-lists; edited => { ParentStore.touched(); } }
+                            PArea { label: @tr("Extra lists (one HTTPS address and category per line, up to five)"); text <=> ParentStore.form.block-lists; edited => { ParentStore.touched(); } }
                         }
                         PArea {
                             label: (ParentStore.form.web-mode == "safelist" ? @tr("Safe list") : @tr("Favourite sites (searched first, never blocked by a public list)")) + @tr(" (one per line; a path limits it, e.g. www.bbc.co.uk/bitesize)");
@@ -490,6 +550,11 @@ export component ParentSettings inherits Rectangle {
                             value <=> ParentStore.form.search;
                             picked => { ParentStore.touched(); }
                         }
+                        site := PInput { label: @tr("Test a site against saved rules"); placeholder: "example.org"; }
+                        HorizontalLayout { alignment: start;
+                            KButton { text: @tr("Test a site"); small: true; enabled: site.text != "" && !ParentStore.testing-site; clicked => { ParentStore.test-site(site.text); } }
+                        }
+                        if ParentStore.site-result != "": PSmall { text: ParentStore.site-result; }
                         PBold { text: @tr("Looking things up in chat"); }
                         PSmall { text: @tr("Lets {0} search the web and read pages to answer a question in chat, not just for desk tasks. It’s off until you switch it on. It always follows the rules above, only on Full power, with at most the number below of searches, and of pages, for each reply. Every search and page is logged under Overview, the reply gets the usual safety check, and the pages it used are shown under the reply (they open in the desk’s browser, not the device’s). With “Only the favourite sites”, Claude’s own web search is used, limited to those sites (about 1p a search, plus what it reads). Otherwise {0} uses the search above, and every page is read by the desk browser through the proxy and safety-checked before {0} sees it.", ParentStore.pip-name); }
                         PToggle { label: @tr("Look things up in chat"); checked <=> ParentStore.form.chat-enabled; toggled => { ParentStore.touched(); } }

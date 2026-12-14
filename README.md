@@ -116,7 +116,7 @@ The full details are in [Safety and privacy](docs/safety.md) and [Anthropic's ru
 Kith is **young software, made with love and in daily use by its author's family.** It works, and it's growing. Please read [Safety and privacy](docs/safety.md) before you set it up, and report security problems privately (see [SECURITY.md](SECURITY.md)). Each family that runs Kith is responsible for its own setup and for following the law where they live.
 
 **Coming next:**
-- **More than one child.** Today, one install looks after one child. Next up: a companion, chats and allowance for each child, with siblings' things kept private from each other.
+- **More than one child.** Today, one install looks after one child. Next up: a companion, chats and allowance for each child, with siblings' things kept private from each other. See the [multi-child design](docs/multi-child.md).
 - **Age bands, beyond the browser:** the browser already follows the child's age band (8–10, 11–12, 13–15, 16–17, with defaults that aim to match the UK Online Safety Act's children's codes). Next, the rest of Kith adjusts too (stories, Study, check-ins, connectors), with safeguards for each age that the grown-up can review.
 - **A 3D Pip** that looks around, lip-syncs in calls and can be designed from a description.
 

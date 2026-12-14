@@ -119,8 +119,12 @@ export component PersonalityScreen inherits Page {
     VerticalLayout {
         spacing: 8px;
         Label { text: @tr("{} is…", PersonalityStore.name); }
-        HorizontalLayout { spacing: 8px; alignment: start; for t in PersonalityStore.traits: Chip { text: t.name; on: t.on; clicked => { PersonalityStore.toggle-trait(t.name); } } }
-        if PersonalityStore.traits2.length > 0: HorizontalLayout { spacing: 8px; alignment: start; for t in PersonalityStore.traits2: Chip { text: t.name; on: t.on; clicked => { PersonalityStore.toggle-trait(t.name); } } }
+        // .chips: one row that wraps.
+        FlexboxLayout {
+            spacing: 8px;
+            for t in PersonalityStore.traits: Chip { text: t.name; on: t.on; clicked => { PersonalityStore.toggle-trait(t.name); } }
+            for t in PersonalityStore.traits2: Chip { text: t.name; on: t.on; clicked => { PersonalityStore.toggle-trait(t.name); } }
+        }
         Fine { text: @tr("Pick up to three."); }
     }
 

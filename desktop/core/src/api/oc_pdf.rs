@@ -141,8 +141,17 @@ fn hex_rgb(h: &str) -> (f64, f64, f64) {
     (((n >> 16) & 255) as f64 / 255.0, ((n >> 8) & 255) as f64 / 255.0, (n & 255) as f64 / 255.0)
 }
 
+/// An RGB picture: width, height and its bytes.
+pub type Rgb<'a> = (u32, u32, &'a [u8]);
+
 /// The sheet as a PDF. `picture` is the saved picture as RGB bytes (already on white).
-pub fn character_sheet(sheet: &Sheet, all: &[Character], me: &str, companion: &str, picture: Option<(u32, u32, &[u8])>) -> Vec<u8> {
+pub fn character_sheet(sheet: &Sheet, all: &[Character], me: &str, companion: &str, picture: Option<Rgb>) -> Vec<u8> {
+    character_sheet_with_map(sheet, all, me, companion, picture, None)
+}
+
+/// The sheet, and after it their home world's map (SheetView's "Print their world’s map too":
+/// the web's PrintMap after the sheet), across the page's width.
+pub fn character_sheet_with_map(sheet: &Sheet, all: &[Character], me: &str, companion: &str, picture: Option<Rgb>, map: Option<Rgb>) -> Vec<u8> {
     let names = real_names(&[me]);
     let clean = |s: &str| scrub_names(s, &names);
     let mut d = Doc::new();
@@ -243,10 +252,29 @@ pub fn character_sheet(sheet: &Sheet, all: &[Character], me: &str, companion: &s
         let s = format!("you wrote {n}%");
         d.text(W - M - width(&s, 9.0), d.y, &s, Font::Bold, 9.0, GREY);
     }
-    assemble(&d.pages, picture)
+    let map = map.filter(|(w, h, _)| *w > 0 && *h > 0);
+    if let Some((w, h, _)) = map {
+        let mw = text_w;
+        let mh = mw * h as f64 / w as f64;
+        d.need(mh + 16.0);
+        d.y -= mh + 16.0;
+        let b = format!("q {mw:.2} 0 0 {mh:.2} {M} {:.2} cm /Im2 Do Q\n", d.y);
+        d.out().extend(b.into_bytes());
+    }
+    assemble(&d.pages, picture, map)
 }
 
-fn assemble(pages: &[Vec<u8>], picture: Option<(u32, u32, &[u8])>) -> Vec<u8> {
+fn image_object(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
+    let mut z = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::default());
+    let _ = z.write_all(rgb);
+    let data = z.finish().unwrap_or_default();
+    let mut o = format!("<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length {} >>\nstream\n", data.len()).into_bytes();
+    o.extend(data);
+    o.extend(b"\nendstream");
+    o
+}
+
+fn assemble(pages: &[Vec<u8>], picture: Option<Rgb>, map: Option<Rgb>) -> Vec<u8> {
     // Objects: 1 catalog, 2 pages, 3–5 fonts, 6 image (or empty), then a page and its content each.
     let mut objs: Vec<Vec<u8>> = vec![];
     let first_page = 7;
@@ -257,24 +285,28 @@ fn assemble(pages: &[Vec<u8>], picture: Option<(u32, u32, &[u8])>) -> Vec<u8> {
         objs.push(format!("<< /Type /Font /Subtype /Type1 /BaseFont /{f} /Encoding /WinAnsiEncoding >>").into_bytes());
     }
     match picture {
-        Some((w, h, rgb)) => {
-            let mut z = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::default());
-            let _ = z.write_all(rgb);
-            let data = z.finish().unwrap_or_default();
-            let mut o = format!("<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length {} >>\nstream\n", data.len()).into_bytes();
-            o.extend(data);
-            o.extend(b"\nendstream");
-            objs.push(o);
-        }
+        Some((w, h, rgb)) => objs.push(image_object(w, h, rgb)),
         None => objs.push(b"<< >>".to_vec()),
     }
-    let xobj = if picture.is_some() { "/XObject << /Im1 6 0 R >>" } else { "" };
+    // The map's picture is the object after the last page.
+    let map_obj = first_page + pages.len() * 2;
+    let mut xs = vec![];
+    if picture.is_some() {
+        xs.push("/Im1 6 0 R".to_string());
+    }
+    if map.is_some() {
+        xs.push(format!("/Im2 {map_obj} 0 R"));
+    }
+    let xobj = if xs.is_empty() { String::new() } else { format!("/XObject << {} >>", xs.join(" ")) };
     for (i, content) in pages.iter().enumerate() {
         objs.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {W} {H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> {xobj} >> /Contents {} 0 R >>", first_page + i * 2 + 1).into_bytes());
         let mut o = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
         o.extend(content);
         o.extend(b"\nendstream");
         objs.push(o);
+    }
+    if let Some((w, h, rgb)) = map {
+        objs.push(image_object(w, h, rgb));
     }
     let mut out = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut offsets = vec![];
@@ -324,6 +356,22 @@ mod tests {
         let s = String::from_utf8_lossy(&pdf);
         let count: usize = s.split("/Count ").nth(1).and_then(|r| r.split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or(0);
         assert!(count >= 3, "{count} pages");
+    }
+
+    #[test]
+    fn the_home_worlds_map_follows_the_sheet() {
+        let sheet = Sheet { name: "Luna".into(), ..Default::default() };
+        let px = vec![200u8; 10 * 7 * 3];
+        let pdf = character_sheet_with_map(&sheet, &[], "", "Pip", None, Some((10, 7, &px)));
+        let s = String::from_utf8_lossy(&pdf);
+        assert!(s.contains("/Im2 Do"));
+        assert!(!s.contains("/Im1"));
+        let count: usize = s.split("/Count ").nth(1).and_then(|r| r.split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or(0);
+        // The map's picture is the object after the last page's content.
+        let obj = 7 + count * 2;
+        assert!(s.contains(&format!("/Im2 {obj} 0 R")));
+        assert!(s.contains(&format!("{obj} 0 obj\n<< /Type /XObject")));
+        assert!(!String::from_utf8_lossy(&character_sheet(&sheet, &[], "", "Pip", None)).contains("/Im2"));
     }
 
     #[test]

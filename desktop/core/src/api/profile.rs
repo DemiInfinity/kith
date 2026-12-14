@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 pub const ROUTES: &[&str] = &[
+    "GET /api/pip/wardrobe",
+    "PUT /api/pip/wardrobe",
+    "GET /api/pip/routine",
+    "PUT /api/pip/routine",
+    "POST /api/pip/wear-today",
     "PUT /api/profile",
     "GET /api/profile/sample",
     "GET /api/memories",

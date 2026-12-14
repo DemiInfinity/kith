@@ -6,7 +6,7 @@ import { Theme } from "../theme.slint";
 import { ShellStore } from "../shell-store.slint";
 import { KButton, ButtonKind } from "../components/button.slint";
 import { KToggle } from "../components/bits.slint";
-import { Page, PageHead, Label, Fine, WCard, SetRow, LimitBar } from "../components/kit.slint";
+import { Page, PageHead, Label, Fine, WCard, SetRow, LimitBar, Chip } from "../components/kit.slint";
 import { UpdateStore } from "updates.slint";
 import { TalkStore } from "talk.slint";
 
@@ -27,6 +27,9 @@ export global SettingsStore {
     in-out property <bool> install-on-quit;
     in property <bool> updater: true;
     callback set-install-on-quit(bool);
+    // Little comments while you create: off, sometimes, chatty.
+    in property <string> remarks: "sometimes";
+    callback set-remarks(string);
 }
 
 component Rules inherits WCard {
@@ -85,6 +88,30 @@ export component SettingsScreen inherits Page {
             spacing: 16px;
             SetRow { horizontal-stretch: 1; width: 50%; icon: "cloud"; title: @tr("Google"); sub: @tr("Connect your Google account: Drive, and more if your grown-up switches it on"); clicked => { ShellStore.navigate("google"); } }
             SetRow { horizontal-stretch: 1; width: 50%; icon: "question"; title: @tr("Help"); sub: @tr("Answers about {}, privacy, energy and more", root.n); clicked => { ShellStore.navigate("help-centre"); } }
+        }
+    }
+    // Little comments while she creates (Profile.tsx's RemarkSetting; features/remarks.rs). Hers to choose.
+    Label { text: @tr("Little comments while you create"); }
+    WCard {
+        gap: 8px;
+        Fine { text: @tr("While you’re in the OC workshop, the builder, Study, Art or Stories, {} sometimes pops up a short comment from its picture. Tap one to answer, or just carry on.", root.n); }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            accessible-role: groupbox;
+            accessible-label: @tr("Little comments while you create");
+            for c in [{ k: "off", l: @tr("Off") }, { k: "sometimes", l: @tr("Now and then") }, { k: "chatty", l: @tr("Chatty") }]: Chip {
+                text: c.l;
+                on: SettingsStore.remarks == c.k;
+                clicked => { SettingsStore.set-remarks(c.k); }
+            }
+        }
+        Fine {
+            accessible-role: text;
+            accessible-live-region: polite;
+            text: SettingsStore.remarks == "off" ? @tr("Off: {} stays quiet while you work.", root.n)
+                : SettingsStore.remarks == "chatty" ? @tr("A bit more often, never in quiet hours. They aren’t saved, and {} only sees how many there were today.", ShellStore.parent-label)
+                : @tr("Every so often, never in quiet hours. They aren’t saved, and {} only sees how many there were today.", ShellStore.parent-label);
         }
     }
     // Kith on this Mac: Pip listens along when Apple Music or Spotify plays (features/mac.rs).

@@ -16,8 +16,10 @@
 //! weekly summary, language topics, the tool log and the last briefing (built from settings).
 
 use crate::runtime::Ctx;
+use kith_core::api::browser;
+use crate::PBrowserRule;
 use crate::{
-    AppWindow, PBeat, PBudgetBox, PCatItem, PCheckItem, PConn, PDiskInfo, PForm, PHelpline, PLangAsk, PLangItem, PPerson, PRegItem, PReportItem, PSkillItem, PSpendItem,
+    AppWindow, PBeat, PBudgetBox, PCatItem, PCheckItem, PConn, PDiskInfo, PForm, PHelpline, PLangAsk, PLangItem, PPerson, PRegItem, PReportItem, PReviewRow, PSkillItem, PSpendItem,
     PSummaryItem, PTestMsg, PTileItem, PToolItem, PToolLogItem, PUpApp, PUpVersion, PVoiceRow, ParentStore, ShellStore,
 };
 use kith_core::api::parent::{self as p, Connection, Settings};
@@ -28,6 +30,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
+
+mod photos;
 
 /// Picks a file with the Mac's open panel (a trait so tests and other platforms can swap it).
 pub trait BuildPicker {
@@ -61,6 +65,7 @@ struct ConnUi {
 
 #[derive(Default)]
 struct St {
+    bands: Option<browser::Bands>,
     me_pip: String,
     overview: Option<p::Overview>,
     transparency: Option<p::Transparency>,
@@ -210,6 +215,9 @@ pub fn may_leave(ui: &AppWindow, _ctx: &Ctx, id: &str) -> bool {
 
 /// A section came into view.
 pub fn shown(ui: &AppWindow, ctx: &Ctx, id: &str) {
+    if id != "parent-settings" {
+        clear_reviews(ui);
+    }
     match id {
         "parent" => {
             load(ctx);
@@ -222,6 +230,7 @@ pub fn shown(ui: &AppWindow, ctx: &Ctx, id: &str) {
             init_form(ui);
             if id == "parent-settings" {
                 load_settings_extras(ctx);
+                photos::load_remarks(ctx);
             } else {
                 load_connector_extras(ctx);
             }
@@ -241,6 +250,7 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
     wire_connectors(ui, ctx);
     wire_skills(ui, ctx);
     wire_updates(ui, ctx);
+    photos::wire(ui, ctx);
 }
 
 pub fn signed_in(ui: &AppWindow, ctx: &Ctx, me: &Me) {
@@ -253,6 +263,7 @@ pub fn signed_in(ui: &AppWindow, ctx: &Ctx, me: &Me) {
     });
     let ps = ui.global::<ParentStore>();
     ps.set_loaded(false);
+    photos::reset(ui);
     ps.set_pip_name(ss(if me.profile.name.is_empty() { "Pip" } else { &me.profile.name }));
     ps.set_look(ss(&me.profile.look));
     ps.set_test_msgs(model(vec![]));
@@ -285,6 +296,7 @@ fn load(ctx: &Ctx) {
         }
     });
     load_disk(ctx);
+    photos::load(ctx);
 }
 
 fn load_disk(ctx: &Ctx) {
@@ -691,7 +703,94 @@ fn render_langs(ui: &AppWindow) {
 
 // ── The settings form ─────────────────────────────────────────────────────────────────────────
 
-const CATS: [&str; 6] = ["adult", "gambling", "dating", "social", "harm", "proxies"];
+fn effective_band(age: &browser::Age) -> &str {
+    use chrono::Datelike;
+    let today = chrono::Local::now();
+    age.effective(today.year(), today.month() as i32)
+}
+
+fn render_rules(ui: &AppWindow) {
+    let ps = ui.global::<ParentStore>();
+    st(|s| {
+        let Some(meta) = &s.bands else { return };
+        let band = effective_band(&s.cur.age);
+        ps.set_band_info(ss(if band.is_empty() {
+            "Set a birth year or choose a band to apply age defaults.".into()
+        } else {
+            format!("Current band: {band}. Changing bands resets the categories below.")
+        }));
+        ps.set_browser_rules(model(meta.categories.iter().map(|category| {
+            let locked = category.tier == "primary";
+            PBrowserRule {
+                key: ss(&category.key),
+                label: ss(&category.label),
+                locked,
+                checked: locked || s.cur.browser.categories.contains(&category.key),
+            }
+        }).collect()));
+    });
+}
+
+fn load_bands(ctx: &Ctx) {
+    ctx.api(browser::bands, |ui, _, result| match result {
+        Ok(meta) => {
+            st(|s| s.bands = Some(meta));
+            render_rules(ui);
+        }
+        Err(err) => ui.global::<ParentStore>().set_band_info(ss(err.message)),
+    });
+}
+
+fn wire_browser_rules(ui: &AppWindow, ctx: &Ctx) {
+    use chrono::Datelike;
+    let ps = ui.global::<ParentStore>();
+    let first_year = chrono::Local::now().year() - 5;
+    ps.set_first_year(first_year);
+    ps.set_birth_years(model(std::iter::once(ss("Not set")).chain((2000..=first_year).rev().map(|year| ss(year.to_string()))).collect()));
+    let c = ctx.clone();
+    ps.on_load_bands(move || load_bands(&c));
+    let w = ui.as_weak();
+    ps.on_pick_band(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let f = ui.global::<ParentStore>().get_form();
+        st(|s| {
+            let age = browser::Age { band: f.band.to_string(), birth_year: f.birth_year, birth_month: f.birth_month };
+            let next = effective_band(&age);
+            if next != effective_band(&s.cur.age) && let Some(meta) = &s.bands {
+                s.cur.browser.categories = meta.categories_for(next);
+            }
+            s.cur.age = age;
+        });
+        render_rules(&ui);
+        touched(&ui);
+    });
+    let w = ui.as_weak();
+    ps.on_toggle_rule(move |key, enabled| {
+        let Some(ui) = w.upgrade() else { return };
+        st(|s| {
+            let Some(meta) = &s.bands else { return };
+            if !meta.categories.iter().any(|item| item.key == key.as_str() && item.tier != "primary") { return; }
+            s.cur.browser.categories.retain(|k| k != key.as_str());
+            if enabled { s.cur.browser.categories.push(key.to_string()); }
+        });
+        render_rules(&ui);
+        touched(&ui);
+    });
+    let c = ctx.clone();
+    ps.on_test_site(move |site| {
+        let Some(ui) = c.ui.upgrade() else { return };
+        let ps = ui.global::<ParentStore>();
+        let site = site.trim().to_owned();
+        if site.is_empty() || ps.get_testing_site() { return; }
+        ps.set_testing_site(true);
+        ps.set_site_result(ss("Checking saved rules…"));
+        c.api(move |client| browser::test_site(client, &site), |ui, _, result| {
+            let ps = ui.global::<ParentStore>();
+            ps.set_testing_site(false);
+            ps.set_site_result(ss(result.unwrap_or_else(|e| e.message)));
+        });
+    });
+}
 
 /// Starts the form from the latest settings (a fresh SettingsForm on the web).
 fn init_form(ui: &AppWindow) {
@@ -744,14 +843,11 @@ fn render_form(ui: &AppWindow) {
             family: ss(&c.safeguards),
             web_enabled: b.enabled,
             web_mode: ss(if b.mode.is_empty() { "blocklist" } else { &b.mode }),
-            cat_adult: b.categories.iter().any(|x| x == "adult"),
-            cat_gambling: b.categories.iter().any(|x| x == "gambling"),
-            cat_dating: b.categories.iter().any(|x| x == "dating"),
-            cat_social: b.categories.iter().any(|x| x == "social"),
-            cat_harm: b.categories.iter().any(|x| x == "harm"),
-            cat_proxies: b.categories.iter().any(|x| x == "proxies"),
+            birth_year: c.age.birth_year,
+            birth_month: c.age.birth_month,
+            band: ss(&c.age.band),
             blocked: ss(b.blocked.join("\n")),
-            block_lists: ss(b.block_lists.join("\n")),
+            block_lists: ss(b.extra_lists.iter().map(|l| format!("{} {}", l.url, l.category)).collect::<Vec<_>>().join("\n")),
             sites: ss(b.sites.join("\n")),
             asset_hosts: ss(b.asset_hosts.join("\n")),
             search: ss(&b.search),
@@ -772,6 +868,7 @@ fn render_form(ui: &AppWindow) {
         ps.set_voices(model(s.voices.iter().map(|v| PVoiceRow { label: ss(&v.label), voice: ss(&v.voice) }).collect()));
         render_helplines_into(&ps, &c.helplines);
     });
+    render_rules(ui);
 }
 
 fn render_helplines_into(ps: &ParentStore, lines: &[Helpline]) {
@@ -826,16 +923,11 @@ fn read_form(ui: &AppWindow) {
         let b = &mut c.browser;
         b.enabled = f.web_enabled;
         b.mode = f.web_mode.to_string();
-        let on = [f.cat_adult, f.cat_gambling, f.cat_dating, f.cat_social, f.cat_harm, f.cat_proxies];
-        // Keep the order they were in; a newly ticked one goes at the end (as on the web).
-        b.categories.retain(|k| CATS.iter().position(|x| x == k).is_none_or(|i| on[i]));
-        for (i, k) in CATS.iter().enumerate() {
-            if on[i] && !b.categories.iter().any(|x| x == k) {
-                b.categories.push((*k).into());
-            }
-        }
         b.blocked = p::list(&f.blocked);
-        b.block_lists = p::list(&f.block_lists);
+        b.extra_lists = f.block_lists.lines().filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            Some(browser::ExtraList { url: parts.next()?.into(), category: parts.next().unwrap_or("adult").into() })
+        }).collect();
         b.sites = p::list(&f.sites);
         b.asset_hosts = p::list(&f.asset_hosts);
         b.search = f.search.to_string();
@@ -935,6 +1027,7 @@ fn save(ui: &AppWindow, ctx: &Ctx) {
 }
 
 fn wire_form(ui: &AppWindow, ctx: &Ctx) {
+    wire_browser_rules(ui, ctx);
     let ps = ui.global::<ParentStore>();
     let w = ui.as_weak();
     ps.on_touched(move || {
@@ -1056,6 +1149,28 @@ fn wire_form(ui: &AppWindow, ctx: &Ctx) {
         });
     });
     let c = ctx.clone();
+    ps.on_review_load(move || load_reviews(&c));
+    let c = ctx.clone();
+    ps.on_review_decide(move |kind, id, choice| {
+        let Some(ui) = c.ui.upgrade() else { return };
+        let ps = ui.global::<ParentStore>();
+        if ps.get_review_busy() { return; }
+        ps.set_review_busy(true);
+        let generation = ps.get_review_generation();
+        c.api(move |client| match kind.as_str() {
+            "site" => p::answer_site(client, id.as_str(), choice.as_str()),
+            _ => p::revoke_site(client, id.as_str()),
+        }, move |ui, ctx, result| {
+            let ps = ui.global::<ParentStore>();
+            if generation != ps.get_review_generation() { return; }
+            ps.set_review_busy(false);
+            match result {
+                Ok(_) => load_reviews(ctx),
+                Err(err) => ps.set_review_msg(ss(err.message)),
+            }
+        });
+    });
+    let c = ctx.clone();
     ps.on_clear_browser(move || {
         let Some(ui) = c.ui.upgrade() else { return };
         confirm(&ui, "Clear the desk browser’s saved data? Sites will forget their settings, and open tabs close.", |_, ctx| {
@@ -1072,7 +1187,48 @@ fn wire_form(ui: &AppWindow, ctx: &Ctx) {
 
 // ── Settings: the cards that load their own things ────────────────────────────────────────────
 
+pub fn clear_reviews(ui: &AppWindow) {
+    let ps = ui.global::<ParentStore>();
+    ps.set_review_items(model(vec![]));
+    ps.set_review_msg("".into());
+    ps.set_review_busy(false);
+    ps.set_review_generation(ps.get_review_generation().wrapping_add(1));
+}
+
+fn load_reviews(ctx: &Ctx) {
+    let Some(ui) = ctx.ui.upgrade() else { return };
+    let ps = ui.global::<ParentStore>();
+    if ps.get_review_busy() { return; }
+    ps.set_review_busy(true);
+    ps.set_review_msg(ss("Loading requests…"));
+    let generation = ps.get_review_generation();
+    ctx.api(p::site_requests, move |ui, _, response| {
+        let ps = ui.global::<ParentStore>();
+        if generation != ps.get_review_generation() { return; }
+        ps.set_review_busy(false);
+        let mut rows = Vec::new();
+        let mut errors = Vec::new();
+        match response {
+            Ok(sites) => {
+                for ask in sites.asks.into_iter().filter(|a| a.status == "open") {
+                    let detail = [ask.reason, ask.title, ask.description].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
+                    rows.push(PReviewRow { kind: ss("site"), id: ss(ask.id.to_string()), label: ss(format!("{} · {}", ask.host, ask.label)), detail: ss(detail), ..Default::default() });
+                }
+                for site in sites.allowed {
+                    rows.push(PReviewRow { kind: ss("allowed"), id: ss(&site.host), label: ss(site.host), detail: ss(site.until.map(|t| format!("Until {}", when(t as f64))).unwrap_or_else(|| "Always allowed".into())), ..Default::default() });
+                }
+            }
+            Err(e) => errors.push(e.message),
+        }
+        if rows.is_empty() && errors.is_empty() { errors.push("No waiting requests or allowed sites.".into()); }
+        ps.set_review_msg(ss(errors.join(" ")));
+        ps.set_review_items(model(rows));
+    });
+}
+
 fn load_settings_extras(ctx: &Ctx) {
+    load_bands(ctx);
+    load_reviews(ctx);
     ctx.api(p::safeguards, |ui, _, r| {
         if let Ok(sg) = r {
             st(|s| s.built_in = sg.built_in.clone());

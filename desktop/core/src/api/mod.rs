@@ -7,6 +7,7 @@
 //! still to do (docs/desktop.md › Parity checklist).
 
 pub mod art;
+pub mod browser;
 pub mod chat;
 pub mod create;
 pub mod desk;
@@ -18,6 +19,7 @@ pub mod mac;
 pub mod oc;
 pub mod parent;
 pub mod profile;
+pub mod remarks;
 pub mod settings;
 pub mod stories;
 pub mod study;
@@ -42,6 +44,7 @@ pub fn all_routes() -> Vec<(&'static str, &'static [&'static str])> {
         ("art", art::ROUTES),
         ("oc", oc::ROUTES),
         ("profile", profile::ROUTES),
+        ("remarks", remarks::ROUTES),
         ("settings", settings::ROUTES),
         ("help", help::ROUTES),
         ("google", google::ROUTES),

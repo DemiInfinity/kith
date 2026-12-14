@@ -143,12 +143,10 @@ export component MeetScreen inherits Rectangle {
                     spacing: 12px;
                     Title { text: @tr("What’s {} like?", root.pal); }
                     Fine { text: @tr("Pick up to three."); horizontal-alignment: center; }
-                    HorizontalLayout {
+                    // .chips, centred: one row that wraps.
+                    FlexboxLayout {
                         alignment: center; spacing: 8px;
                         for t in MeetStore.traits: Chip { text: t.name; on: t.on; clicked => { MeetStore.toggle-trait(t.name); } }
-                    }
-                    HorizontalLayout {
-                        alignment: center; spacing: 8px;
                         for t in MeetStore.traits2: Chip { text: t.name; on: t.on; clicked => { MeetStore.toggle-trait(t.name); } }
                     }
                     Rectangle {

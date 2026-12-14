@@ -174,6 +174,7 @@ fn item(m: &Message, pending: bool, day: String) -> ChatMessage {
     let meta = if mine { Meta::default() } else { Meta::parse(m.meta.as_deref()) };
     let lang = context().and_then(|c| c.lang);
     let pieces = lesson(m, lang.as_deref());
+    let photo = if mine { parts::photo_state_of(m.meta.as_deref()) } else { None };
     ChatMessage {
         id: m.id as i32,
         mine,
@@ -188,7 +189,36 @@ fn item(m: &Message, pending: bool, day: String) -> ChatMessage {
         characters: cards::characters_for(m, &meta),
         jobs: cards::jobs_for(m),
         sources: cards::sources_for(&meta),
+        photo_state: photo.unwrap_or_default().into(),
+        photo_words: photo.map(|p| parts::photo_state_words(p, &parent_label(), &pip_name())).unwrap_or_default().into(),
     }
+}
+
+/// A photo waiting for the grown-up's OK: look for news now and then (the decision, then the
+/// companion's reply to the photo, arrive as new messages). Not while a turn is being sent.
+fn poll_photo(ui: &AppWindow, ctx: &Ctx) {
+    let (waiting, busy, thread) = STATE.with(|s| {
+        let s = s.borrow();
+        (s.messages.iter().any(|m| m.from_child() && parts::photo_state_of(m.meta.as_deref()) == Some("waiting")), s.busy(), s.thread)
+    });
+    if !waiting || busy || ui.global::<crate::ShellStore>().get_phase() != "app" {
+        return;
+    }
+    ctx.api(move |c| api::chat::messages(c, thread), move |ui, _ctx, r| {
+        let Ok(m) = r else { return };
+        if STATE.with(|s| s.borrow().busy()) {
+            return;
+        }
+        let before = STATE.with(|s| s.borrow().messages.clone());
+        if before != m {
+            let error = STATE.with(|s| s.borrow().error.clone());
+            apply(ChatAction::Loaded(thread, m));
+            if let Some(e) = error {
+                apply(ChatAction::Error(e));
+            }
+            render(ui);
+        }
+    });
 }
 
 /// Draws the state into ChatStore.
@@ -223,6 +253,7 @@ pub fn render(ui: &AppWindow) {
             "study" => "📚",
             "art" => "🎨",
             "language" => "🌐",
+            "chat" => "✨",
             _ => "🧑‍🎨",
         }
         .into());
@@ -375,6 +406,12 @@ pub fn signed_in(ui: &AppWindow, ctx: &Ctx, me: &Me) {
     cards::signed_in(ctx);
     commands::signed_in(ctx);
     load(ui, ctx);
+    let c = ctx.clone();
+    crate::features::shell::every(Duration::from_secs(10), move || {
+        if let Some(ui) = c.ui.upgrade() {
+            poll_photo(&ui, &c);
+        }
+    });
 }
 
 pub fn signed_out(ui: &AppWindow) {
@@ -563,6 +600,7 @@ fn save_phrase(ctx: &Ctx, msg: i64, index: i32) {
 }
 
 /// Debug builds' drive script: "Ask Pip" with a context (study, art, oc; study1 is coursework).
+#[cfg(debug_assertions)]
 pub fn dev_ask(ui: &AppWindow, mode: &str) {
     let coursework = mode.ends_with('1');
     let c = ChatContext::ask(mode.trim_end_matches('1'), None, coursework, if mode.starts_with("study") { "📚 Maths" } else { "" });
@@ -571,6 +609,7 @@ pub fn dev_ask(ui: &AppWindow, mode: &str) {
 }
 
 /// Debug builds' drive script: share a file as if it had been picked or dropped.
+#[cfg(debug_assertions)]
 pub fn dev_share(ui: &AppWindow, path: &str) {
     if let Some(ctx) = DEV_CTX.with(|d| d.borrow().clone()) {
         share::add_file(ui, &ctx, std::path::Path::new(path));
