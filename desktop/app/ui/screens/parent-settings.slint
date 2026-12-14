@@ -452,6 +452,27 @@ export component ParentSettings inherits Rectangle {
                             edited => { ParentStore.touched(); }
                         }
                     }
+                    PCard {
+                        PHead { glyph: "✓"; text: @tr("Site and photo requests"); }
+                        KButton { text: @tr("Refresh requests"); enabled: !ParentStore.review-busy; clicked => { ParentStore.review-load(); } }
+                        PSmall { text: ParentStore.review-msg; }
+                        for row in ParentStore.review-items: VerticalLayout {
+                            PBold { text: row.label; }
+                            if row.detail != "": PSmall { text: row.detail; }
+                            if row.visible-photo: Image { source: row.preview; height: 160px; image-fit: contain; }
+                            if row.kind == "site": HorizontalLayout {
+                                KButton { text: @tr("Allow once"); small: true; enabled: !ParentStore.review-busy; clicked => { ParentStore.review-decide(row.kind, row.id, "once"); } }
+                                KButton { text: @tr("A week"); small: true; enabled: !ParentStore.review-busy; clicked => { ParentStore.review-decide(row.kind, row.id, "week"); } }
+                                KButton { text: @tr("Always"); small: true; enabled: !ParentStore.review-busy; clicked => { ParentStore.review-decide(row.kind, row.id, "always"); } }
+                                KButton { text: @tr("Decline"); small: true; enabled: !ParentStore.review-busy; clicked => { ParentStore.review-decide(row.kind, row.id, "no"); } }
+                            }
+                            if row.kind == "photo": HorizontalLayout {
+                                KButton { text: @tr("Approve photo"); enabled: row.visible-photo && !ParentStore.review-busy; clicked => { ParentStore.review-decide(row.kind, row.id, "yes"); } }
+                                KButton { text: @tr("Decline photo"); enabled: !ParentStore.review-busy; clicked => { ParentStore.review-decide(row.kind, row.id, "no"); } }
+                            }
+                            if row.kind == "allowed": KButton { text: @tr("Remove allowed site"); enabled: !ParentStore.review-busy; clicked => { ParentStore.review-decide(row.kind, row.id, "remove"); } }
+                        }
+                    }
                     s-browser := PCard {
                         accessible-role: AccessibleRole.groupbox;
                         accessible-label: @tr("The desk’s browser");

@@ -80,6 +80,19 @@ pub fn start(ui: &AppWindow) {
                 ui.global::<ShellStore>().invoke_navigate(v.as_str().into());
                 true
             }
+            // review=site|week or review=photo|no exercises a waiting request in Parent settings.
+            "review" if phase == "app" => {
+                let ps = ui.global::<crate::ParentStore>();
+                let request = v.split_once('|').and_then(|(kind, choice)| {
+                    ps.get_review_items().iter().find(|r| r.kind == kind && (kind != "photo" || r.visible_photo)).map(|r| (r, choice))
+                });
+                if let Some((row, choice)) = request.filter(|_| !ps.get_review_busy()) {
+                    ps.invoke_review_decide(row.kind, row.id, choice.into());
+                    true
+                } else {
+                    false
+                }
+            }
             // desk=<what> works the live desk: an app id opens it (files, todo, journal, about,
             // browser), start / bell open the menus, full toggles full screen, sleep, make, visits.
             "desk" if phase == "app" => {

@@ -14,6 +14,7 @@ export struct PLangItem { code: string, name: string, native: string, sub: strin
 export struct PDiskInfo { total: string, cap: string, total-pct: float, over-total: bool, has-desk: bool, desk: string, desk-pct: float, over-desk: bool, line: string, warn: string }
 export struct PBeat { when: string, outcome: string, note: string }
 export struct PBudgetBox { key: string, label: string, raw: string, error: string }
+export struct PReviewRow { id: string, kind: string, label: string, detail: string, preview: image, visible-photo: bool }
 export struct PVoiceRow { label: string, voice: string }
 export struct PHelpline { name: string, number: string, sub: string, kind: string, locked: bool, title: string }
 export struct PPerson { person: string, name: string, app: string, line: string }
@@ -142,6 +143,12 @@ export global ParentStore {
     callback helpline-remove(int);
     callback helpline-add();
     callback reset-doc();
+    in property <[PReviewRow]> review-items;
+    in property <string> review-msg;
+    in property <bool> review-busy;
+    in property <int> review-generation;
+    callback review-load();
+    callback review-decide(string, string, string);
     callback clear-browser();
 
     // The API key

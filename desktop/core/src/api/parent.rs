@@ -17,6 +17,15 @@ pub const ROUTES: &[&str] = &[
     "GET /api/parent/apikey",
     "PUT /api/parent/apikey",
     "DELETE /api/parent/apikey",
+    "GET /api/browser/asks",
+    "POST /api/browser/asks",
+    "POST /api/parent/browser/asks/:id",
+    "DELETE /api/parent/browser/allow",
+    "GET /api/parent/browser/test",
+    "GET /api/parent/browser/bands",
+    "GET /api/parent/photos",
+    "POST /api/parent/photos/:id/decide",
+    "POST /api/parent/photos/test",
     "POST /api/parent/browser/clear",
     "GET /api/parent/connections/catalogue",
     "GET /api/parent/connections/registry",
@@ -696,6 +705,69 @@ pub struct VoiceCheck {
 
 pub fn voice(c: &Client) -> Result<VoiceCheck> {
     c.get("/api/parent/voice")
+}
+
+#[derive(Deserialize)]
+pub struct SiteRequest {
+    pub title: String,
+    pub description: String,
+    pub id: i64,
+    pub host: String,
+    pub reason: String,
+    pub label: String,
+    pub status: String,
+}
+
+#[derive(Deserialize)]
+pub struct AllowedSite {
+    pub until: Option<i64>,
+    pub host: String,
+}
+
+#[derive(Deserialize)]
+pub struct SiteRequests {
+    pub asks: Vec<SiteRequest>,
+    pub allowed: Vec<AllowedSite>,
+}
+
+#[derive(Deserialize)]
+pub struct PhotoRequest {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+}
+
+impl PhotoRequest {
+    pub fn jpeg(&self) -> Option<Vec<u8>> {
+        use base64::Engine;
+        let data = self.image.strip_prefix("data:image/jpeg;base64,")?;
+        base64::engine::general_purpose::STANDARD.decode(data).ok()
+    }
+}
+
+#[derive(Deserialize)]
+pub struct PhotoRequests {
+    pub waiting: Vec<PhotoRequest>,
+}
+
+pub fn site_requests(c: &Client) -> Result<SiteRequests> {
+    c.get("/api/browser/asks")
+}
+
+pub fn photo_requests(c: &Client) -> Result<PhotoRequests> {
+    c.get("/api/parent/photos")
+}
+
+pub fn answer_site(c: &Client, id: &str, choice: &str) -> Result<Value> {
+    c.post(&format!("/api/parent/browser/asks/{}", enc(id)), json!({ "choice": choice }))
+}
+
+pub fn revoke_site(c: &Client, host: &str) -> Result<Value> {
+    c.delete(&format!("/api/parent/browser/allow?host={}", enc(host)))
+}
+
+pub fn answer_photo(c: &Client, id: &str, approve: bool) -> Result<Value> {
+    c.post(&format!("/api/parent/photos/{}/decide", enc(id)), json!({ "approve": approve }))
 }
 
 pub fn browser_clear(c: &Client) -> Result<Value> {
@@ -1510,6 +1582,33 @@ pub fn mb(n: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_uses_the_parent_session_and_preserves_each_decision() {
+        use crate::http::Token;
+        use crate::testing::{Canned, TestServer};
+        use crate::types::AppHint;
+        let server = TestServer::start(vec![
+            Canned::json(200, r#"{"asks":[{"id":2,"status":"open","host":"example.org","label":"Safe list","reason":"school","title":"Example","description":"Page"}],"allowed":[]}"#),
+            Canned::json(200, "{}"),
+            Canned::json(200, "{}"),
+            Canned::json(200, r#"{"waiting":[{"id":"a-b","name":"sample","image":"data:image/jpeg;base64,/9j/2Q=="}]}"#),
+            Canned::json(200, "{}"),
+        ]);
+        let token = Token::default();
+        token.set(Some("test".into()));
+        let client = Client::new(&server.url(), AppHint::Parent, token);
+        let ask = site_requests(&client).unwrap().asks.remove(0);
+        answer_site(&client, &ask.id.to_string(), "week").unwrap();
+        revoke_site(&client, &ask.host).unwrap();
+        let photo = photo_requests(&client).unwrap().waiting.remove(0);
+        assert_eq!(photo.jpeg(), Some(vec![255, 216, 255, 217]));
+        answer_photo(&client, &photo.id, false).unwrap();
+        let requests = server.requests();
+        assert!(requests[1].starts_with("POST /api/parent/browser/asks/2 ") && requests[1].ends_with(r#"{"choice":"week"}"#));
+        assert!(requests[2].starts_with("DELETE /api/parent/browser/allow?host=example.org "));
+        assert!(requests[4].starts_with("POST /api/parent/photos/a-b/decide ") && requests[4].ends_with(r#"{"approve":false}"#));
+    }
 
     const OVERVIEW: &str = r#"{"energy":{"mode":"full","percent":72,"usd":{"week":1.5,"window":0.2,"month":4.25,"deskWeek":0.3,"windowAllowance":1.1,"chatWeekBudget":9.2},"fullBackAt":null,"weekResetsAt":1},
       "desk":{"percent":50,"canWork":true,"usd":{"today":0.1,"week":0.3,"allowanceLeft":2,"dailySlice":0.33}},

@@ -1,6 +1,14 @@
 {
   "about": "The desktop app's parity checklist against the web client (client/src). Each item: the web file(s) it comes from, the desktop area (app/src/features/<area>.rs, ui/screens/), and a status: done, stubbed (navigable screen, says coming soon), todo, or skip (phone-only or web-only, with why). desktop/tools/parity.mjs checks every web screen/component file and every api() route is covered here and in kith-core, and writes docs/desktop-parity.md. Keep it current when the web client changes.",
   "items": [
+    {"id": "parent.requests", "area": "parent", "web": ["client/src/screens/BrowserRules.tsx"], "what": "Review open site requests, answer and revoke allowed sites", "status": "done"},
+    {"id": "parent.bands", "area": "parent", "web": ["client/src/screens/BrowserRules.tsx"], "what": "Age band settings and site rule lookup", "status": "todo"},
+    {"id": "parent.photo-review", "area": "parent", "web": ["client/src/screens/ParentPhotos.tsx"], "what": "Preview and approve or decline a waiting photo", "status": "done"},
+    {"id": "parent.photo-settings", "area": "parent", "web": ["client/src/screens/ParentPhotos.tsx"], "what": "Photo checker status, settings and test", "status": "todo"},
+    {"id": "desk.blocked", "area": "desk", "web": ["client/src/desktop/BlockedPanel.tsx"], "what": "Blocked site explanation and request button", "status": "todo"},
+    {"id": "profile.remarks", "area": "profile", "web": ["client/src/components/RemarkBubble.tsx"], "what": "Creative remarks and status", "status": "todo"},
+    {"id": "my-pip.wardrobe", "area": "my-pip", "web": ["client/src/pip3d/Wardrobe.tsx"], "what": "Wardrobe and outfit schedule", "status": "todo"},
+    {"id": "oc.sort", "area": "oc", "web": ["client/src/screens/oc/Sort.tsx"], "what": "Sort characters", "status": "todo"},
     { "id": "shell.setup", "area": "shell", "web": ["client/src/App.tsx"], "what": "Server address: https anywhere, http only on this Mac or the home network, checked to be a Kith server", "status": "done" },
     { "id": "shell.signin", "area": "shell", "web": ["client/src/App.tsx", "client/src/lib/signin.ts"], "what": "Sign in: provider in the browser, the same 4-digit code, session in the Keychain; dev sign-in with KITH_DEV_LOGIN", "status": "done" },
     { "id": "shell.signin-done", "area": "shell", "web": ["client/src/App.tsx"], "what": "SignInDone, CantReach (home asleep, try again) and Loading screens with the web's words", "status": "done", "note": "CantReach (Try again, and by itself every 15s) and Loading are built; SignInDone is the browser tab the sign-in ends in (the web shows it, not the app)" },

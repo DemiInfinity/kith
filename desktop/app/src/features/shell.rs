@@ -405,6 +405,7 @@ fn forget(ui: &AppWindow, ctx: &Ctx) -> Option<String> {
     ctx.session.set_me(None);
     STATE.with(|st| *st.borrow_mut() = None);
     ui.global::<ShellStore>().set_profile_open(false);
+    crate::features::parent::clear_reviews(ui);
     crate::features::chat::signed_out(ui);
     server
 }

@@ -17,7 +17,7 @@
 
 use crate::runtime::Ctx;
 use crate::{
-    AppWindow, PBeat, PBudgetBox, PCatItem, PCheckItem, PConn, PDiskInfo, PForm, PHelpline, PLangAsk, PLangItem, PPerson, PRegItem, PReportItem, PSkillItem, PSpendItem,
+    AppWindow, PBeat, PBudgetBox, PCatItem, PCheckItem, PConn, PDiskInfo, PForm, PHelpline, PLangAsk, PLangItem, PPerson, PRegItem, PReportItem, PReviewRow, PSkillItem, PSpendItem,
     PSummaryItem, PTestMsg, PTileItem, PToolItem, PToolLogItem, PUpApp, PUpVersion, PVoiceRow, ParentStore, ShellStore,
 };
 use kith_core::api::parent::{self as p, Connection, Settings};
@@ -210,6 +210,9 @@ pub fn may_leave(ui: &AppWindow, _ctx: &Ctx, id: &str) -> bool {
 
 /// A section came into view.
 pub fn shown(ui: &AppWindow, ctx: &Ctx, id: &str) {
+    if id != "parent-settings" {
+        clear_reviews(ui);
+    }
     match id {
         "parent" => {
             load(ctx);
@@ -1056,6 +1059,29 @@ fn wire_form(ui: &AppWindow, ctx: &Ctx) {
         });
     });
     let c = ctx.clone();
+    ps.on_review_load(move || load_reviews(&c));
+    let c = ctx.clone();
+    ps.on_review_decide(move |kind, id, choice| {
+        let Some(ui) = c.ui.upgrade() else { return };
+        let ps = ui.global::<ParentStore>();
+        if ps.get_review_busy() { return; }
+        ps.set_review_busy(true);
+        let generation = ps.get_review_generation();
+        c.api(move |client| match kind.as_str() {
+            "site" => p::answer_site(client, id.as_str(), choice.as_str()),
+            "photo" => p::answer_photo(client, id.as_str(), choice == "yes"),
+            _ => p::revoke_site(client, id.as_str()),
+        }, move |ui, ctx, result| {
+            let ps = ui.global::<ParentStore>();
+            if generation != ps.get_review_generation() { return; }
+            ps.set_review_busy(false);
+            match result {
+                Ok(_) => load_reviews(ctx),
+                Err(err) => ps.set_review_msg(ss(err.message)),
+            }
+        });
+    });
+    let c = ctx.clone();
     ps.on_clear_browser(move || {
         let Some(ui) = c.ui.upgrade() else { return };
         confirm(&ui, "Clear the desk browser’s saved data? Sites will forget their settings, and open tabs close.", |_, ctx| {
@@ -1072,7 +1098,59 @@ fn wire_form(ui: &AppWindow, ctx: &Ctx) {
 
 // ── Settings: the cards that load their own things ────────────────────────────────────────────
 
+pub fn clear_reviews(ui: &AppWindow) {
+    let ps = ui.global::<ParentStore>();
+    ps.set_review_items(model(vec![]));
+    ps.set_review_msg("".into());
+    ps.set_review_busy(false);
+    ps.set_review_generation(ps.get_review_generation().wrapping_add(1));
+}
+
+fn load_reviews(ctx: &Ctx) {
+    let Some(ui) = ctx.ui.upgrade() else { return };
+    let ps = ui.global::<ParentStore>();
+    if ps.get_review_busy() { return; }
+    ps.set_review_busy(true);
+    ps.set_review_msg(ss("Loading requests…"));
+    let generation = ps.get_review_generation();
+    ctx.api(|c| Ok((p::site_requests(c), p::photo_requests(c))), move |ui, _, response| {
+        let ps = ui.global::<ParentStore>();
+        if generation != ps.get_review_generation() { return; }
+        ps.set_review_busy(false);
+        let mut rows = Vec::new();
+        let mut errors = Vec::new();
+        match response {
+            Ok((sites, photos)) => {
+                match sites {
+                    Ok(sites) => {
+                        for ask in sites.asks.into_iter().filter(|a| a.status == "open") {
+                            let detail = [ask.reason, ask.title, ask.description].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
+                            rows.push(PReviewRow { kind: ss("site"), id: ss(ask.id.to_string()), label: ss(format!("{} · {}", ask.host, ask.label)), detail: ss(detail), ..Default::default() });
+                        }
+                        for site in sites.allowed {
+                            rows.push(PReviewRow { kind: ss("allowed"), id: ss(&site.host), label: ss(site.host), detail: ss(site.until.map(|t| format!("Until {}", when(t as f64))).unwrap_or_else(|| "Always allowed".into())), ..Default::default() });
+                        }
+                    }
+                    Err(e) => errors.push(e.message),
+                }
+                match photos {
+                    Ok(photos) => for photo in photos.waiting {
+                        let pic = photo.jpeg().and_then(|b| slint::Image::load_from_data(&b, Some("jpg")).ok());
+                        rows.push(PReviewRow { kind: ss("photo"), id: ss(photo.id), label: ss(photo.name), visible_photo: pic.is_some(), preview: pic.unwrap_or_default(), ..Default::default() });
+                    },
+                    Err(e) => errors.push(e.message),
+                }
+            }
+            Err(e) => errors.push(e.message),
+        }
+        if rows.is_empty() && errors.is_empty() { errors.push("No waiting requests or allowed sites.".into()); }
+        ps.set_review_msg(ss(errors.join(" ")));
+        ps.set_review_items(model(rows));
+    });
+}
+
 fn load_settings_extras(ctx: &Ctx) {
+    load_reviews(ctx);
     ctx.api(p::safeguards, |ui, _, r| {
         if let Ok(sg) = r {
             st(|s| s.built_in = sg.built_in.clone());
