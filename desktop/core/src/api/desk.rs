@@ -12,6 +12,15 @@ use crate::types::{DeskEnergy, DeskStatus, Job, JournalDay};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+#[derive(Deserialize)]
+pub struct AskReply {
+    pub message: String,
+}
+
+pub fn ask_to_visit(client: &Client, url: &str, reason: &str) -> Result<AskReply> {
+    client.post("/api/browser/asks", json!({ "url": url, "reason": reason }))
+}
+
 pub const ROUTES: &[&str] = &[
     "GET /api/desk",
     "GET /api/desk/today",

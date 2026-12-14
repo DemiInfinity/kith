@@ -8,6 +8,7 @@ import { Icon } from "../components/icons.slint";
 import { KButton, ButtonKind } from "../components/button.slint";
 import { MarkdownView, MdRow } from "../components/markdown.slint";
 import { Page, PageHead, Fine, SecIcon } from "../components/kit.slint";
+import { ScrollView } from "std-widgets.slint";
 
 export struct HelpItem { key: string, q: string, a: [MdRow], open: bool }
 export struct HelpTopic { icon: string, title: string, items: [HelpItem] }
@@ -21,6 +22,7 @@ export global HelpCentreStore {
 
 component Question inherits Rectangle {
     in property <HelpItem> it;
+    in property <bool> kid: true;
     VerticalLayout {
         Rectangle { height: 1px; background: Theme.line-soft; }
         q := Rectangle {
@@ -33,7 +35,7 @@ component Question inherits Rectangle {
             HorizontalLayout {
                 padding-top: 12px; padding-bottom: 12px; padding-left: 2px; padding-right: 2px;
                 spacing: 10px;
-                Text { text: root.it.q; font-size: 16px; font-weight: 800; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; accessible-role: none; }
+                Text { text: root.it.q; font-size: root.kid ? 16px : 15px; font-weight: 800; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; accessible-role: none; }
                 VerticalLayout {
                     alignment: center;
                     Icon {
@@ -55,66 +57,82 @@ component Question inherits Rectangle {
     }
 }
 
+// .helpc-search (the child's placeholder, or the grown-up's "Search help")
+component SearchBox inherits Rectangle {
+    in property <bool> kid: true;
+    property <string> hint: kid ? @tr("What do you want to know?") : @tr("Search help");
+    min-height: 48px;
+    border-radius: 16px;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.lilac : Theme.line;
+    HorizontalLayout {
+        padding-left: 14px; padding-right: 14px;
+        spacing: 10px;
+        VerticalLayout { alignment: center; Icon { name: "question"; size: 18px; tint: Theme.lilac; } }
+        Rectangle {
+            horizontal-stretch: 1;
+            input := TextInput {
+                text <=> HelpCentreStore.query;
+                single-line: true;
+                vertical-alignment: center;
+                font-size: root.kid ? 16px : 15px; color: Theme.text;
+                selection-background-color: Theme.plum;
+                accessible-label: @tr("Search help");
+                accessible-placeholder-text: root.hint;
+                edited => { HelpCentreStore.search(self.text); }
+            }
+            if HelpCentreStore.query == "": Text { x: 0; width: parent.width; height: parent.height; text: root.hint; font-size: root.kid ? 16px : 15px; color: Theme.faint; vertical-alignment: center; accessible-role: none; }
+        }
+    }
+}
+
+// .pempty-state
+component NothingHere inherits Rectangle {
+    in property <bool> kid: true;
+    border-radius: 12px; background: Theme.card-2;
+    accessible-role: text;
+    accessible-live-region: polite;
+    HorizontalLayout {
+        padding: 14px; spacing: 10px;
+        VerticalLayout { alignment: center; Icon { name: "question"; size: 22px; tint: Theme.muted; } }
+        Text {
+            text: root.kid ? @tr("Hmm, nothing about that here. Ask in chat, or tap Grown-up?") : @tr("Nothing matches. Try another word, or see docs/ in the project.");
+            font-size: 14px; color: Theme.muted; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center;
+        }
+    }
+}
+
+// .card.helpc-topic
+component TopicCard inherits Rectangle {
+    in property <HelpTopic> tp;
+    in property <bool> kid: true;
+    border-radius: 18px;
+    background: Theme.card;
+    border-width: 1px; border-color: Theme.line;
+    accessible-role: groupbox;
+    accessible-label: root.tp.title;
+    VerticalLayout {
+        padding-left: 20px; padding-right: 20px; padding-top: 18px; padding-bottom: 18px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 10px;
+            padding-bottom: 4px;
+            SecIcon { icon: root.tp.icon; }
+            Text { text: root.tp.title; font-family: Theme.serif; font-size: 20px; font-weight: 600; color: Theme.text; vertical-alignment: center; accessible-role: none; }
+        }
+        for it in root.tp.items: Question { it: it; kid: root.kid; }
+    }
+}
+
 export component HelpCentreScreen inherits Page {
     property <string> n: ShellStore.pip-name;
     PageHead { title: @tr("Help"); sub: @tr("stuck? no worries"); }
     VerticalLayout {
         spacing: 16px;
-        // .helpc-search
-        Rectangle {
-            min-height: 48px;
-            border-radius: 16px;
-            background: Theme.card;
-            border-width: 1px;
-            border-color: input.has-focus ? Theme.lilac : Theme.line;
-            HorizontalLayout {
-                padding-left: 14px; padding-right: 14px;
-                spacing: 10px;
-                VerticalLayout { alignment: center; Icon { name: "question"; size: 18px; tint: Theme.lilac; } }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    input := TextInput {
-                        text <=> HelpCentreStore.query;
-                        single-line: true;
-                        vertical-alignment: center;
-                        font-size: 16px; color: Theme.text;
-                        selection-background-color: Theme.plum;
-                        accessible-label: @tr("Search help");
-                        accessible-placeholder-text: @tr("What do you want to know?");
-                        edited => { HelpCentreStore.search(self.text); }
-                    }
-                    if HelpCentreStore.query == "": Text { x: 0; width: parent.width; height: parent.height; text: @tr("What do you want to know?"); font-size: 16px; color: Theme.faint; vertical-alignment: center; accessible-role: none; }
-                }
-            }
-        }
-        if HelpCentreStore.topics.length == 0: Rectangle {
-            border-radius: 12px; background: Theme.card-2;
-            accessible-role: text;
-            accessible-live-region: polite;
-            HorizontalLayout {
-                padding: 14px; spacing: 10px;
-                VerticalLayout { alignment: center; Icon { name: "question"; size: 22px; tint: Theme.muted; } }
-                Text { text: @tr("Hmm, nothing about that here. Ask in chat, or tap Grown-up?"); font-size: 14px; color: Theme.muted; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
-            }
-        }
-        for tp in HelpCentreStore.topics: Rectangle {
-            border-radius: 18px;
-            background: Theme.card;
-            border-width: 1px; border-color: Theme.line;
-            accessible-role: groupbox;
-            accessible-label: tp.title;
-            VerticalLayout {
-                padding-left: 20px; padding-right: 20px; padding-top: 18px; padding-bottom: 18px;
-                spacing: 6px;
-                HorizontalLayout {
-                    spacing: 10px;
-                    padding-bottom: 4px;
-                    SecIcon { icon: tp.icon; }
-                    Text { text: tp.title; font-family: Theme.serif; font-size: 20px; font-weight: 600; color: Theme.text; vertical-alignment: center; accessible-role: none; }
-                }
-                for it in tp.items: Question { it: it; }
-            }
-        }
+        SearchBox { kid: true; }
+        if HelpCentreStore.topics.length == 0: NothingHere { kid: true; }
+        for tp in HelpCentreStore.topics: TopicCard { tp: tp; }
     }
     Rectangle {
         border-radius: 18px;
@@ -126,6 +144,37 @@ export component HelpCentreScreen inherits Page {
             VerticalLayout { alignment: center; SecIcon { icon: "chat2"; } }
             Fine { text: @tr("Still stuck? Just ask {} in chat, or tap Grown-up?", root.n); vertical-alignment: center; horizontal-stretch: 1; }
             VerticalLayout { alignment: center; KButton { text: @tr("Ask {}", root.n); kind: ButtonKind.secondary; small: true; clicked => { ShellStore.navigate("chat"); } } }
+        }
+    }
+}
+
+/// The grown-up's help centre (the web's ParentHelp, the Help tab under the parent header): the
+/// same search and questions, in a grid of topics (.helpc-topics, columns of at least 340px).
+export component ParentHelp inherits ScrollView {
+    property <bool> two: self.visible-width >= 80px + 340px * 2 + 16px;
+    property <length> colw: (self.visible-width - 80px - 16px) / 2;
+    VerticalLayout {
+        padding: 40px; padding-top: 24px;
+        spacing: 16px;
+        alignment: start;
+        SearchBox { kid: false; }
+        if HelpCentreStore.topics.length == 0: NothingHere { kid: false; }
+        if !root.two: VerticalLayout {
+            spacing: 16px;
+            for tp in HelpCentreStore.topics: TopicCard { tp: tp; kid: false; }
+        }
+        // A grid row by row, each card at the top of its row (align-items: start).
+        if root.two: VerticalLayout {
+            spacing: 16px;
+            for r in Math.ceil(HelpCentreStore.topics.length / 2): HorizontalLayout {
+                spacing: 16px;
+                alignment: stretch;
+                VerticalLayout { width: root.colw; alignment: start; TopicCard { tp: HelpCentreStore.topics[r * 2]; kid: false; } }
+                VerticalLayout {
+                    width: root.colw; alignment: start;
+                    if r * 2 + 1 < HelpCentreStore.topics.length: TopicCard { tp: HelpCentreStore.topics[r * 2 + 1]; kid: false; }
+                }
+            }
         }
     }
 }

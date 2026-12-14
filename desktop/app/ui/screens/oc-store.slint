@@ -3,10 +3,18 @@
 // oc-maker.slint (one character: interview, story, sheet).
 
 export struct OcCard { id: int, name: string, kind: string, icon: string, thumb: image, has-thumb: bool }
-export struct OcWebNode { id: int, x: float, y: float, name: string, icon: string, thumb: image, has-thumb: bool }
-export struct OcWebEdge { x1: float, y1: float, x2: float, y2: float, label: string }
-export struct OcWebLeaf { x1: float, y1: float, x: float, y: float, name: string }
-export struct OcPin { id: int, x: float, y: float, name: string }
+export struct OcWorldCard { id: int, name: string, icon: string, colour: color, premise: string, counts: string, when: string, cover: image, has-cover: bool, archived: bool }
+export struct OcSortItem { id: int, name: string, icon: string, where: string, thumb: image, has-thumb: bool, on: bool }
+export struct OcMember { id: int, name: string, icon: string, home: bool }
+export struct OcChoice { id: int, label: string, on: bool }
+export struct OcTreeNode { id: int, name: string, icon: string, thumb: image, has-thumb: bool, x: float, y: float, r: float, leaf: bool, top: bool }
+export struct OcTreeLabel { x: float, y: float, text: string }
+export struct OcSw { hex: string, colour: color, on: bool }
+export struct OcMapTab { id: int, name: string, on: bool }
+export struct OcTerr { key: string, name: string, colour: color, on: bool }
+export struct OcStyleOpt { key: string, name: string, bg: color, land: color, on: bool }
+export struct OcCheck { key: string, label: string, on: bool }
+export struct OcPinOpt { key: string, name: string, glyph: string, on: bool }
 export struct OcEvent { id: int, when: string, name: string, note: string }
 export struct OcGroup { id: int, name: string }
 export struct OcGalleryItem { id: string, icon: string, title: string, summary: string }
@@ -29,26 +37,117 @@ export global OcStore {
     pure callback credit-kind(string, int) -> string;
     in property <int> rev;
 
-    // ── The characters and their world ──
+    // ── The worlds (Worlds.tsx), Unsorted, and one world (OC.tsx's WorldView) ──
+    /// home, unsorted or world
+    in property <string> where: "home";
+    in-out property <length> scroll-y;
+    in property <[OcWorldCard]> worlds;
+    in property <[OcWorldCard]> old-worlds;
+    in-out property <bool> show-old;
+    in property <int> unsorted-count;
+    in property <string> unsorted-words;
+    in property <string> banner;
+    in property <string> banner-names;
+    in property <bool> can-move-between;
+    in property <bool> home-empty;
+    callback open-world(int);
+    callback open-unsorted();
+    callback go-home();
+    // Sorting characters into worlds (Sort.tsx)
+    in property <bool> sorting;
+    in property <bool> sort-closable;
+    in property <[OcSortItem]> sort-items;
+    in property <bool> sort-all;
+    in property <int> sort-picked;
+    in property <[string]> sort-targets;
+    in-out property <int> sort-index;
+    in property <bool> sort-new;
+    in-out property <string> sort-new-name;
+    in property <bool> sort-busy;
+    in property <string> sort-msg;
+    callback sort-open();
+    callback sort-close();
+    callback sort-toggle(int);
+    callback sort-tick-all();
+    callback sort-target(int);
+    callback sort-go(string);
+    // The world form (WorldForm), new or changing one
+    in property <bool> form-open;
+    in property <bool> form-new;
+    in property <string> form-title;
+    in-out property <string> fm-name;
+    in-out property <string> fm-premise;
+    in-out property <string> fm-icon;
+    in property <string> fm-colour;
+    in property <string> fm-err;
+    in property <[string]> world-icons;
+    in property <[OcSw]> world-colours;
+    callback form-new-world();
+    callback form-edit();
+    callback form-close();
+    callback form-save();
+    callback form-colour(string);
+    // One world
+    in property <string> w-name;
+    in property <string> w-chars-label;
+    in property <string> w-icon;
+    in property <color> w-colour;
+    in property <string> w-premise;
+    in property <string> w-counts;
+    in property <bool> w-archived;
+    in property <image> w-cover;
+    in property <bool> w-has-cover;
+    in property <int> w-maps;
+    in property <bool> w-one;
+    in property <bool> w-loaded;
+    callback w-archive();
+    callback w-story();
+    callback w-scene();
+    in property <[OcChoice]> outside;
+    in property <bool> adding;
+    callback bring-start();
+    callback bring(int);
+    callback bring-done();
+    // Deleting a world (DeleteWorld)
+    in property <bool> del-open;
+    in property <string> del-title;
+    in property <string> del-intro;
+    in property <string> del-keep;
+    in property <string> del-delete;
+    in property <string> del-how;
+    in property <string> del-button;
+    callback del-start();
+    callback del-pick(string);
+    callback del-go();
+    callback del-close();
+
+    // ── The characters shown (a world's, or Unsorted) ──
     in property <[OcCard]> characters;
     in property <bool> chars-loaded;
+    in property <string> new-hint;
+    in property <string> back-label: "My worlds";
     callback open(int);
     callback open-new();
     callback back();
     in-out property <string> world-tab: "web";
-    in property <[OcWebNode]> web-nodes;
-    in property <[OcWebEdge]> web-edges;
-    in property <[OcWebLeaf]> web-leaves;
-    in property <float> web-r: 30;
-    in property <string> web-label;
-    in property <string> web-path;
-    in property <string> leaf-path;
-    in property <[OcPin]> pins;
-    in property <string> map-label;
-    callback map-tap(float, float);
+    // Who knows who (RelationshipWeb: the tree)
+    in property <[OcChoice]> tree-pick;
+    in property <[OcTreeNode]> tree-nodes;
+    in property <[OcTreeLabel]> tree-labels;
+    in property <string> tree-path;
+    in property <string> tree-leaf-path;
+    in property <float> tree-w: 340;
+    in property <float> tree-h: 150;
+    in property <string> tree-label;
+    in property <string> tree-foot;
+    in property <string> tree-root;
+    in property <bool> tree-empty: true;
+    callback tree-pick-root(int);
+    callback tree-open-root();
+    callback tree-node(int, bool);
     in property <[OcEvent]> events;
     in property <[OcGroup]> groups;
-    // The place, event or group being added or changed
+    // The place, event or group being added or changed (EntryEditor)
     in property <bool> editing;
     in property <int> ed-id;
     in property <string> ed-kind;
@@ -56,13 +155,123 @@ export global OcStore {
     in-out property <string> ed-name;
     in-out property <string> ed-note;
     in property <string> ed-err;
+    in property <[string]> ed-places;
+    in property <int> ed-place;
+    in property <[OcChoice]> ed-who;
     callback edit-entry(int);
     callback new-entry(string);
     callback ed-close();
     callback ed-save();
     callback ed-remove();
+    callback ed-pick-place(int);
+    callback ed-toggle-who(int);
     in property <[OcGalleryItem]> gallery;
     callback open-item(string);
+    // A character's worlds (CharacterWorlds), on their Story tab
+    in property <[OcMember]> members;
+    in property <[string]> member-others;
+    in property <[string]> member-others-move;
+    in property <[string]> member-others-copy;
+    in-out property <int> member-pick-add;
+    in-out property <int> member-pick-move;
+    in-out property <int> member-pick-copy;
+    in property <string> member-msg;
+    callback member-act(string, int);
+    callback member-pick(string, int);
+
+    // ── The map editor (MapEditor.tsx) ──
+    in property <[OcMapTab]> m-tabs;
+    in property <bool> m-can-new;
+    in property <bool> m-naming;
+    in-out property <string> m-new-name;
+    callback m-pick(int);
+    callback m-new();
+    callback m-new-go();
+    callback m-new-cancel();
+    in property <image> m-image;
+    in property <string> m-label;
+    callback m-down(length, length, length, length);
+    callback m-move(length, length);
+    callback m-up(length, length);
+    callback m-wheel(length, length, length, length, float);
+    callback m-key(string, bool) -> bool;
+    in property <string> m-tool: "move";
+    callback m-pick-tool(string);
+    in property <bool> m-can-undo;
+    in property <bool> m-can-redo;
+    callback m-undo();
+    callback m-redo();
+    in property <string> m-panel;
+    callback m-toggle-panel(string);
+    in property <bool> m-snap;
+    callback m-set-snap(bool);
+    in property <int> m-draft;
+    callback m-finish();
+    callback m-back-one();
+    in property <string> m-sel;
+    callback m-deselect();
+    in property <bool> m-zoomed;
+    callback m-zoom(float);
+    callback m-zoom-full();
+    in property <bool> m-dirty;
+    in property <bool> m-bad;
+    in property <string> m-status;
+    callback m-save();
+    in property <[OcTerr]> m-terrains;
+    in property <float> m-brush: 2;
+    callback m-set-letter(string);
+    callback m-set-brush(float);
+    in property <bool> m-smooth;
+    callback m-set-smooth(bool);
+    in property <bool> m-painted;
+    callback m-clear-terrain();
+    in property <[OcStyleOpt]> m-styles;
+    callback m-set-style(string);
+    in property <[OcCheck]> m-layers;
+    in property <[OcCheck]> m-decor;
+    callback m-set-check(string, bool);
+    in-out property <string> m-title;
+    in property <string> m-title-ph;
+    callback m-title-edited(string);
+    callback m-title-done();
+    in property <bool> m-scale;
+    in-out property <string> m-scale-text;
+    callback m-scale-edited(string);
+    in-out property <string> m-name;
+    in property <bool> m-can-rename;
+    in property <bool> m-can-delete;
+    callback m-name-edited(string);
+    callback m-rename();
+    callback m-delete();
+    callback m-download(string);
+    in-out property <string> m-sel-name;
+    callback m-sel-name-edited(string);
+    in property <[OcSw]> m-swatches;
+    callback m-pick-colour(string);
+    callback m-remove();
+    in property <string> m-path-kind;
+    in property <string> m-path-style;
+    in property <float> m-width: 2;
+    callback m-set-path-kind(string);
+    callback m-set-path-style(string);
+    callback m-set-width(float);
+    in property <float> m-label-size: 2;
+    callback m-set-label-size(float);
+    in property <string> m-place-name;
+    in property <string> m-place-note;
+    in property <[OcEvent]> m-place-events;
+    in property <[OcChoice]> m-place-chars;
+    in property <[OcPinOpt]> m-pin-icons;
+    in property <[OcSw]> m-pin-colours;
+    in property <int> m-pin-size: 2;
+    in property <[string]> m-map-options;
+    in property <int> m-map-index;
+    callback m-set-pin-icon(string);
+    callback m-set-pin-colour(string);
+    callback m-set-pin-size(int);
+    callback m-set-pin-map(int);
+    callback m-edit-place();
+    in property <string> m-err;
 
     // ── One character ──
     in property <int> open-id;
@@ -158,6 +367,9 @@ export global OcStore {
     in property <string> sh-backstory-credit;
     callback print();
     in property <string> print-msg;
+    // "Print their world’s map (…) too": shown when they have a home world (the web's printExtra).
+    in property <string> print-map-label;
+    in-out property <bool> print-map;
     // Story seeds
     in property <[OcSeed]> seeds;
     in property <bool> seeds-busy;

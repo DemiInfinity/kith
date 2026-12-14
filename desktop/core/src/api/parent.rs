@@ -23,9 +23,6 @@ pub const ROUTES: &[&str] = &[
     "DELETE /api/parent/browser/allow",
     "GET /api/parent/browser/test",
     "GET /api/parent/browser/bands",
-    "GET /api/parent/photos",
-    "POST /api/parent/photos/:id/decide",
-    "POST /api/parent/photos/test",
     "POST /api/parent/browser/clear",
     "GET /api/parent/connections/catalogue",
     "GET /api/parent/connections/registry",
@@ -55,6 +52,10 @@ pub const ROUTES: &[&str] = &[
     "POST /api/parent/updates/:app/current",
     "DELETE /api/parent/updates/:app/:version",
     "GET /api/parent/voice",
+    "GET /api/parent/photos",
+    "POST /api/parent/photos/:id/decide",
+    "POST /api/parent/photos/test",
+    // The read-only line in Settings (the child changes it in her Settings).
 ];
 
 use super::enc;
@@ -148,7 +149,7 @@ pub struct BrowserSettings {
     pub asset_hosts: Vec<String>,
     pub blocked: Vec<String>,
     pub categories: Vec<String>,
-    pub block_lists: Vec<String>,
+    pub extra_lists: Vec<super::browser::ExtraList>,
     /// bing, duckduckgo, wikipedia, brave
     pub search: String,
     pub chat: BrowserChat,
@@ -210,6 +211,7 @@ impl Connection {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    pub age: super::browser::Age,
     pub notify: NotifyS,
     pub voice: VoiceS,
     pub disk: DiskS,
@@ -424,6 +426,8 @@ pub struct ImageSafety {
     pub configured: bool,
     pub name: String,
     pub reason: String,
+    /// Whether each photo waits for the grown-up's OK.
+    pub approval: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -489,13 +493,20 @@ pub fn checks(o: &Overview) -> Vec<(bool, String, String)> {
     };
     let notif = (mac || web > 0, "Notifications to you".to_string(), notif_detail);
     let img = s.image_safety.clone().unwrap_or_default();
+    // The checker is set up on the home server (KITH_IMAGE_SAFETY_*), never from here; the
+    // grown-up's OK is switched in the Photos card. Documents work either way.
     let photos = (
         img.configured,
         "Photos in chat".to_string(),
         if img.configured {
-            format!("On: each photo is checked by {} first", img.name)
+            format!(
+                "On: {}, then Claude’s check{}{}",
+                img.name,
+                if s.api_ready { "" } else { " (needs the API key)" },
+                if img.approval.unwrap_or(false) { ", then your OK" } else { "" }
+            )
         } else {
-            format!("Off (not set up). {cname} can share documents; photos stay off until a child-safety image check is set up on the server (see docs/safety.md).")
+            format!("Off (not set up). {cname} can share documents; photos stay off until the photo checker is set up on the server (see docs/setup.md).")
         },
     );
     vec![thinking, reports, notif, photos]
@@ -730,32 +741,8 @@ pub struct SiteRequests {
     pub allowed: Vec<AllowedSite>,
 }
 
-#[derive(Deserialize)]
-pub struct PhotoRequest {
-    pub id: String,
-    pub name: String,
-    pub image: String,
-}
-
-impl PhotoRequest {
-    pub fn jpeg(&self) -> Option<Vec<u8>> {
-        use base64::Engine;
-        let data = self.image.strip_prefix("data:image/jpeg;base64,")?;
-        base64::engine::general_purpose::STANDARD.decode(data).ok()
-    }
-}
-
-#[derive(Deserialize)]
-pub struct PhotoRequests {
-    pub waiting: Vec<PhotoRequest>,
-}
-
 pub fn site_requests(c: &Client) -> Result<SiteRequests> {
     c.get("/api/browser/asks")
-}
-
-pub fn photo_requests(c: &Client) -> Result<PhotoRequests> {
-    c.get("/api/parent/photos")
 }
 
 pub fn answer_site(c: &Client, id: &str, choice: &str) -> Result<Value> {
@@ -764,10 +751,6 @@ pub fn answer_site(c: &Client, id: &str, choice: &str) -> Result<Value> {
 
 pub fn revoke_site(c: &Client, host: &str) -> Result<Value> {
     c.delete(&format!("/api/parent/browser/allow?host={}", enc(host)))
-}
-
-pub fn answer_photo(c: &Client, id: &str, approve: bool) -> Result<Value> {
-    c.post(&format!("/api/parent/photos/{}/decide", enc(id)), json!({ "approve": approve }))
 }
 
 pub fn browser_clear(c: &Client) -> Result<Value> {
@@ -1579,6 +1562,176 @@ pub fn mb(n: f64) -> String {
     format!("{:.1} MB", n / 1_048_576.0)
 }
 
+// ── Photos (ParentPhotos.tsx; server/src/routes-uploads.ts) ───────────────────────────────────
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PhotoChecker {
+    pub configured: bool,
+    pub name: String,
+    pub reason: String,
+    /// None when the checker has no health check.
+    pub running: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PhotosStatus {
+    pub checker: PhotoChecker,
+    pub claude: bool,
+    pub approval: bool,
+    pub daily_cap: i64,
+    pub today: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WaitingPhoto {
+    pub id: String,
+    pub name: String,
+    pub at: f64,
+    pub expires_at: f64,
+    pub width: f64,
+    pub height: f64,
+    /// `data:image/jpeg;base64,…`, from the server's memory only.
+    pub image: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PhotosView {
+    pub status: PhotosStatus,
+    pub waiting: Vec<WaitingPhoto>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PhotoTest {
+    pub ok: bool,
+    pub outcome: String,
+    pub ms: Option<f64>,
+    pub reason: Option<String>,
+    pub label: Option<String>,
+}
+
+pub fn photos(c: &Client) -> Result<PhotosView> {
+    c.get("/api/parent/photos")
+}
+
+pub fn photo_decide(c: &Client, id: &str, approve: bool) -> Result<Value> {
+    c.post(&format!("/api/parent/photos/{}/decide", enc(id)), serde_json::json!({ "approve": approve }))
+}
+
+pub fn photo_test(c: &Client) -> Result<PhotoTest> {
+    c.post("/api/parent/photos/test", serde_json::json!({}))
+}
+
+/// Saves the photo settings (`{ photos: { approval?, dailyCap? } }`); the server merges them.
+pub fn save_photos(c: &Client, approval: Option<bool>, daily_cap: Option<i64>) -> Result<Value> {
+    let mut m = Map::new();
+    if let Some(a) = approval {
+        m.insert("approval".into(), Value::Bool(a));
+    }
+    if let Some(n) = daily_cap {
+        m.insert("dailyCap".into(), Value::from(n));
+    }
+    c.put("/api/parent/settings", serde_json::json!({ "photos": Value::Object(m) }))
+}
+
+/// The JPEG bytes inside a waiting photo's `data:image/jpeg;base64,` address (nothing else).
+pub fn photo_jpeg(data_url: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let b64 = data_url.strip_prefix("data:image/jpeg;base64,")?;
+    base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()
+}
+
+/// "in 23 hours" / "in 40 minutes" (untilWords).
+pub fn until_words(ts: f64, now: f64) -> String {
+    let mins = ((ts - now) / 60_000.0).round().max(0.0) as i64;
+    if mins >= 90 { format!("in {} hours", (mins as f64 / 60.0).round() as i64) } else { format!("in {mins} minutes") }
+}
+
+/// The three status lines (ok, label, detail), as the web's `lines`.
+pub fn photo_lines(s: &PhotosStatus, companion: &str) -> Vec<(bool, String, String)> {
+    let ch = &s.checker;
+    let checker = if !ch.configured {
+        format!("Off: {}", ch.reason)
+    } else if ch.running == Some(false) {
+        format!("{}: not answering. Photos are refused until it is.", ch.name)
+    } else {
+        format!("{}{}", ch.name, if ch.running == Some(true) { ", running" } else { "" })
+    };
+    vec![
+        (ch.configured && ch.running != Some(false), "Photo checker on your server".into(), checker),
+        (
+            s.claude,
+            "Claude’s own check".into(),
+            if s.claude { "On: it looks at each photo next".into() } else { "Needs the API key: photos aren’t shown to the companion without it".into() },
+        ),
+        (
+            s.approval,
+            "Your OK".into(),
+            if s.approval { format!("On: each photo waits for you before {companion} sees it") } else { format!("Off: photos that pass both checks go straight to {companion}") },
+        ),
+    ]
+}
+
+/// What the test came back with, in the web's words.
+pub fn photo_test_words(t: &PhotoTest) -> String {
+    if t.ok {
+        format!("Working: the sample picture came back clear in {} ms.", t.ms.unwrap_or(0.0) as i64)
+    } else if t.outcome == "match" {
+        let l = t.label.clone().filter(|l| !l.is_empty()).unwrap_or_else(|| "no reason given".into());
+        format!("It flagged the harmless sample ({l}), so it may be too strict.")
+    } else if t.outcome == "off" {
+        "No photo checker is set up yet.".into()
+    } else {
+        format!("It didn’t answer: {}. Photos are refused until it does.", t.reason.clone().unwrap_or_else(|| "unknown".into()))
+    }
+}
+
+/// Whether the daily-cap box holds a new number the server takes (1 to 50).
+pub fn cap_ok(raw: &str, current: i64) -> bool {
+    !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()) && raw.parse::<i64>().is_ok_and(|n| (1..=50).contains(&n) && n != current)
+}
+
+// ── Little comments while she creates (GET /api/pip/remark/status) ────────────────────────────
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RemarkStatus {
+    pub level: String,
+    pub today: i64,
+    pub per_day: i64,
+    pub gap_minutes: Option<i64>,
+}
+
+pub fn remark_status(c: &Client) -> Result<RemarkStatus> {
+    c.get("/api/pip/remark/status")
+}
+
+/// The read-only line in Settings › Quiet hours (RemarkStatusLine): (bold part, the rest).
+pub fn remark_line(r: &RemarkStatus, child: &str, companion: &str) -> (String, String) {
+    let word = match r.level.as_str() {
+        "off" => "Off",
+        "sometimes" => "Now and then",
+        "chatty" => "Chatty",
+        o => o,
+    };
+    let limits = if r.level != "off" {
+        format!(" (at most {} a day, {} minutes apart, never in quiet hours)", r.per_day, r.gap_minutes.map(|g| g.to_string()).unwrap_or_else(|| "null".into()))
+    } else {
+        String::new()
+    };
+    (
+        format!("Little comments while {child} creates:"),
+        format!(
+            "{word} ({child}’s choice) · {} today{limits}. Short, light comments from {companion}’s picture in the OC workshop, Study, Art and Stories. They aren’t saved or reported; only the count is kept.",
+            r.today
+        ),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1601,13 +1754,50 @@ mod tests {
         let ask = site_requests(&client).unwrap().asks.remove(0);
         answer_site(&client, &ask.id.to_string(), "week").unwrap();
         revoke_site(&client, &ask.host).unwrap();
-        let photo = photo_requests(&client).unwrap().waiting.remove(0);
-        assert_eq!(photo.jpeg(), Some(vec![255, 216, 255, 217]));
-        answer_photo(&client, &photo.id, false).unwrap();
+        let photo = photos(&client).unwrap().waiting.remove(0);
+        assert_eq!(photo_jpeg(&photo.image), Some(vec![255, 216, 255, 217]));
+        photo_decide(&client, &photo.id, false).unwrap();
         let requests = server.requests();
         assert!(requests[1].starts_with("POST /api/parent/browser/asks/2 ") && requests[1].ends_with(r#"{"choice":"week"}"#));
         assert!(requests[2].starts_with("DELETE /api/parent/browser/allow?host=example.org "));
         assert!(requests[4].starts_with("POST /api/parent/photos/a-b/decide ") && requests[4].ends_with(r#"{"approve":false}"#));
+    }
+
+    #[test]
+    fn photos_parse_and_words() {
+        let v: PhotosView = serde_json::from_str(r#"{"status":{"checker":{"configured":true,"name":"Local checker","reason":"","running":null},"claude":true,"approval":true,"dailyCap":10,"today":2},
+          "waiting":[{"id":"abc_-1","name":"cat","at":1000,"expiresAt":86401000,"width":4,"height":3,"image":"data:image/jpeg;base64,/9j/"}]}"#).unwrap();
+        assert_eq!(v.status.daily_cap, 10);
+        assert_eq!(photo_jpeg(&v.waiting[0].image), Some(vec![0xff, 0xd8, 0xff]));
+        assert_eq!(photo_jpeg("data:image/png;base64,AAAA"), None);
+        let l = photo_lines(&v.status, "Pip");
+        assert_eq!(l[0], (true, "Photo checker on your server".into(), "Local checker".into()));
+        assert_eq!(l[2].2, "On: each photo waits for you before Pip sees it");
+        let mut s = v.status.clone();
+        s.checker.running = Some(false);
+        assert!(!photo_lines(&s, "Pip")[0].0);
+        s.checker.configured = false;
+        s.checker.reason = "Not set up.".into();
+        assert_eq!(photo_lines(&s, "Pip")[0].2, "Off: Not set up.");
+        assert_eq!(until_words(90.0 * 60_000.0, 0.0), "in 2 hours");
+        assert_eq!(until_words(40.0 * 60_000.0, 0.0), "in 40 minutes");
+        assert!(cap_ok("12", 10) && !cap_ok("10", 10) && !cap_ok("51", 10) && !cap_ok("1.5", 10) && !cap_ok("", 10));
+        let t: PhotoTest = serde_json::from_str(r#"{"ok":true,"outcome":"clear","ms":42}"#).unwrap();
+        assert_eq!(photo_test_words(&t), "Working: the sample picture came back clear in 42 ms.");
+        let t: PhotoTest = serde_json::from_str(r#"{"ok":false,"outcome":"match","ms":3,"label":"","categories":[]}"#).unwrap();
+        assert_eq!(photo_test_words(&t), "It flagged the harmless sample (no reason given), so it may be too strict.");
+        let t: PhotoTest = serde_json::from_str(r#"{"ok":false,"outcome":"off","reason":"x"}"#).unwrap();
+        assert_eq!(photo_test_words(&t), "No photo checker is set up yet.");
+    }
+
+    #[test]
+    fn remark_status_line() {
+        let r: RemarkStatus = serde_json::from_str(r#"{"level":"sometimes","today":1,"perDay":4,"gapMinutes":45}"#).unwrap();
+        let (b, t) = remark_line(&r, "Sam", "Pip");
+        assert_eq!(b, "Little comments while Sam creates:");
+        assert!(t.starts_with("Now and then (Sam’s choice) · 1 today (at most 4 a day, 45 minutes apart, never in quiet hours). Short"));
+        let r: RemarkStatus = serde_json::from_str(r#"{"level":"off","today":0,"perDay":0,"gapMinutes":null}"#).unwrap();
+        assert!(remark_line(&r, "Sam", "Pip").1.starts_with("Off (Sam’s choice) · 0 today. Short"));
     }
 
     const OVERVIEW: &str = r#"{"energy":{"mode":"full","percent":72,"usd":{"week":1.5,"window":0.2,"month":4.25,"deskWeek":0.3,"windowAllowance":1.1,"chatWeekBudget":9.2},"fullBackAt":null,"weekResetsAt":1},

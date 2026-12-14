@@ -3,6 +3,8 @@
 // pictures), Files, one thing Pip made, the to-do list, the journal and "About this computer".
 // Light windows on the desk's own colours. Driven by app/src/features/desk.rs through DeskStore.
 
+import { KButton, ButtonKind } from "../components/button.slint";
+import { LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icon } from "../components/icons.slint";
 import { MarkdownView } from "../components/markdown.slint";
@@ -276,7 +278,7 @@ export component BrowserApp inherits Rectangle {
                     x: parent.width * DeskStore.mine-x - 4px;
                     y: parent.height * DeskStore.mine-y - 3px;
                 }
-                if DeskStore.driving: TouchArea {
+                if DeskStore.driving && DeskStore.blocked-url == "": TouchArea {
                     mouse-cursor: none;
                     pointer-event(e) => {
                         keys.focus();
@@ -292,7 +294,7 @@ export component BrowserApp inherits Rectangle {
                 }
             }
             keys := FocusScope {
-                enabled: DeskStore.driving;
+                enabled: DeskStore.driving && DeskStore.blocked-url == "";
                 key-pressed(e) => {
                     if (DeskStore.key(e.text, e.modifiers.shift, e.modifiers.control || e.modifiers.meta || e.modifiers.alt)) { return accept; }
                     reject
@@ -325,6 +327,31 @@ export component BrowserApp inherits Rectangle {
                 drop-shadow-blur: 20px; drop-shadow-color: #0000004d;
                 accessible-role: text; accessible-label: DeskStore.error; accessible-live-region: assertive;
                 er := HorizontalLayout { x: 12px; width: parent.width - 24px; spacing: 8px; VerticalLayout { alignment: center; Icon { name: "warn"; size: 16px; tint: DK.danger; } } Text { horizontal-stretch: 1; text: DeskStore.error; font-family: Theme.sans; font-size: 13px; font-weight: 700; color: DK.danger; wrap: word-wrap; vertical-alignment: center; accessible-role: none; } }
+            }
+            if DeskStore.blocked-url != "": Rectangle {
+                background: DK.win;
+                ScrollView {
+                    VerticalLayout {
+                        padding: 16px; spacing: 8px; alignment: center;
+                        Text { text: @tr("Blocked site · {}", DeskStore.blocked-host); font-family: Theme.serif; font-size: 18px; color: DK.ink; wrap: word-wrap; }
+                        Text { text: DeskStore.blocked-why; color: DK.ink; wrap: word-wrap; }
+                        if DeskStore.can-ask && !DeskStore.ask-sent: LineEdit {
+                            placeholder-text: DeskStore.reason-required ? @tr("Why would you like to visit?") : @tr("Reason (optional)");
+                            text <=> DeskStore.ask-reason;
+                            enabled: !DeskStore.ask-busy;
+                        }
+                        if DeskStore.ask-message != "": Text { text: DeskStore.ask-message; color: DK.ink; wrap: word-wrap; accessible-live-region: polite; }
+                        HorizontalLayout {
+                            alignment: center; spacing: 8px;
+                            if DeskStore.can-ask && !DeskStore.ask-sent: KButton {
+                                text: @tr("Ask {}", DeskStore.parent-label);
+                                small: true; enabled: !DeskStore.ask-busy;
+                                clicked => { DeskStore.ask-to-visit(); }
+                            }
+                            KButton { text: @tr("Go back"); small: true; kind: ButtonKind.secondary; clicked => { DeskStore.dismiss-block(); } }
+                        }
+                    }
+                }
             }
         }
         // .kb-foot
@@ -503,12 +530,16 @@ export component ItemApp inherits Rectangle {
     in property <DeskWin> w;
     property <string> ask;
     VerticalLayout {
-        if root.w.versions.length > 1: Rectangle {
+        if root.w.versions.length > 1 || root.w.google != "": Rectangle {
             Rectangle { y: parent.height - 1px; height: 1px; background: DK.line; }
             HorizontalLayout {
                 padding-left: 8px; padding-right: 8px; padding-top: 6px; padding-bottom: 6px; spacing: 6px; alignment: start;
-                KSelect { label: @tr("Version"); options: root.w.versions; index: root.w.version-index; picked(i) => { DeskStore.item-version(root.w.id, i); } }
-                KfBtn { text: @tr("Newest"); clicked => { DeskStore.item-newest(root.w.id); } }
+                if root.w.versions.length > 1: KSelect { label: @tr("Version"); options: root.w.versions; index: root.w.version-index; picked(i) => { DeskStore.item-version(root.w.id, i); } }
+                if root.w.versions.length > 1: KfBtn { text: @tr("Newest"); clicked => { DeskStore.item-newest(root.w.id); } }
+                // Desk.tsx's ItemViewer (what the OC gallery opens on the web): the Google Drive copy.
+                if root.w.google == "open": KfBtn { text: @tr("Open in Google ↗"); clicked => { DeskStore.open-link(root.w.google-url); } }
+                if root.w.google == "open" && root.w.sheet-url != "": KfBtn { text: @tr("Sheet ↗"); clicked => { DeskStore.open-link(root.w.sheet-url); } }
+                if root.w.google == "save": KfBtn { text: @tr("Save to Google"); clicked => { DeskStore.item-google(root.w.id); } }
             }
         }
         Rectangle {

@@ -8,6 +8,7 @@ import { Theme } from "../theme.slint";
 import { Icon } from "../components/icons.slint";
 import { KButton, ButtonKind } from "../components/button.slint";
 import { PipOrb } from "../components/pip-orb.slint";
+import { PipHeadphones } from "../components/pip-headphones.slint";
 import { ShellStore } from "../shell-store.slint";
 
 export struct MacVoicePick {
@@ -82,6 +83,8 @@ export component CallPip inherits Rectangle {
     in property <float> mouth;
     in property <string> mood: "happy";
     in property <length> size: 170px;
+    /// Music playing (the listen-along): headphones on the 2D face (the 3D Pip wears its own).
+    in property <bool> music;
     width: size + 48px;
     height: size + 48px;
     // 0 0 0 24px lilac 6%, 0 0 0 10px lilac 12%, 0 30px 70px lilac 40%
@@ -98,6 +101,7 @@ export component CallPip inherits Rectangle {
         mood: root.mood;
         mouth: root.mouth;
     }
+    if root.music: PipHeadphones { x: 24px; y: 24px; size: root.size; }
 }
 
 /// The voice bars: Pip's voice while it talks, hers while she does.
@@ -277,7 +281,7 @@ export component TalkScreen inherits Rectangle {
             padding-top: 6px;
             spacing: 16px;
             alignment: start;
-            HorizontalLayout { alignment: center; CallPip { mouth: TalkStore.mouth; mood: TalkStore.mood; } }
+            HorizontalLayout { alignment: center; CallPip { mouth: TalkStore.mouth; mood: TalkStore.mood; music: TalkStore.music; } }
             HorizontalLayout { alignment: center; Wave { v: TalkStore.phase == "speaking" ? TalkStore.mouth : TalkStore.phase == "listening" ? min(1, TalkStore.level * 8) : 0; } }
             Text {
                 text: TalkStore.status;
@@ -425,6 +429,8 @@ export component MiniCallCard inherits Rectangle {
     in property <bool> ended;
     in property <bool> live;
     in property <bool> in-window;
+    /// Music playing: Pip wears headphones (MiniCallCard's `music`).
+    in property <bool> music;
     in property <string> open-label;
     callback open-call();
     callback mute();
@@ -468,11 +474,12 @@ export component MiniCallCard inherits Rectangle {
             accessible-role: button;
             accessible-label: root.open-label;
             accessible-action-default => { root.open-call(); }
-            PipOrb {
+            orb := PipOrb {
                 size: min(parent.width - 30px, parent.height - 16px, 140px);
                 x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
                 look: root.look; mood: root.mood; mouth: root.mouth;
             }
+            if root.music: PipHeadphones { size: orb.size; x: orb.x; y: orb.y; }
         }
         Text {
             text: root.status;
@@ -527,6 +534,7 @@ export component InAppMiniCall inherits Rectangle {
         muted: TalkStore.muted;
         ended: TalkStore.phase == "ended";
         live: TalkStore.phase == "listening";
+        music: TalkStore.music;
         open-label: @tr("Back to the call with {}", ShellStore.pip-name);
         open-call => { ShellStore.navigate("talk"); }
         mute => { TalkStore.toggle-mute(); }

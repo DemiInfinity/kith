@@ -2,6 +2,7 @@
 
 import { MdRow } from "../components/markdown.slint";
 
+export struct PBrowserRule { key: string, label: string, locked: bool, checked: bool }
 export struct PCheckItem { ok: bool, label: string, detail: string }
 export struct PTileItem { glyph: string, label: string, value: string, cap: string, pct: float, sub: string, sky: bool }
 export struct PReportItem { level: string, words: string, text: string, when: string }
@@ -14,10 +15,12 @@ export struct PLangItem { code: string, name: string, native: string, sub: strin
 export struct PDiskInfo { total: string, cap: string, total-pct: float, over-total: bool, has-desk: bool, desk: string, desk-pct: float, over-desk: bool, line: string, warn: string }
 export struct PBeat { when: string, outcome: string, note: string }
 export struct PBudgetBox { key: string, label: string, raw: string, error: string }
-export struct PReviewRow { id: string, kind: string, label: string, detail: string, preview: image, visible-photo: bool }
+export struct PReviewRow { id: string, kind: string, label: string, detail: string }
 export struct PVoiceRow { label: string, voice: string }
 export struct PHelpline { name: string, number: string, sub: string, kind: string, locked: bool, title: string }
 export struct PPerson { person: string, name: string, app: string, line: string }
+/// A photo waiting for the grown-up's OK (decoded from the server's memory, never fetched).
+export struct PPhotoItem { id: string, name: string, line: string, image: image, has-image: bool, alt: string, ratio: float }
 
 /// The settings form, edited in place (two-way) and read back by Rust.
 export struct PForm {
@@ -29,7 +32,7 @@ export struct PForm {
     quiet-start: string, quiet-end: string, checkins: string, retention: string,
     doc: string, family: string,
     web-enabled: bool, web-mode: string,
-    cat-adult: bool, cat-gambling: bool, cat-dating: bool, cat-social: bool, cat-harm: bool, cat-proxies: bool,
+    band: string, birth-year: int, birth-month: int,
     blocked: string, block-lists: string, sites: string, asset-hosts: string, search: string,
     chat-enabled: bool, chat-engine: string, chat-max: string,
 }
@@ -105,6 +108,27 @@ export global ParentStore {
     callback test-send(string);
     callback test-clear();
 
+    // Photos in chat (ParentPhotos.tsx)
+    in property <bool> photos-loaded;
+    in property <string> photos-today;
+    in property <[PCheckItem]> photo-lines;
+    in property <[PPhotoItem]> photos-waiting;
+    in property <bool> photo-configured;
+    in property <bool> photo-approval;
+    in-out property <string> photo-cap;
+    in property <bool> photo-cap-ok;
+    in property <bool> photo-testing;
+    in property <string> photo-test-msg;
+    in property <string> photo-error;
+    callback photo-decide(string, bool);
+    callback photo-approval-set(bool);
+    callback photo-cap-edited(string);
+    callback photo-cap-save();
+    callback photo-test();
+    // Little comments while she creates (read-only, Settings › Quiet hours)
+    in property <styled-text> remark;
+    in property <string> remark-plain;
+
     // Languages
     in property <bool> langs-loaded;
     in property <[PLangAsk]> lang-asks;
@@ -124,6 +148,16 @@ export global ParentStore {
 
     // ── Settings and connectors (one form, like the web's SettingsForm) ──
     in-out property <PForm> form;
+    in property <[PBrowserRule]> browser-rules;
+    in property <string> band-info;
+    in property <[string]> birth-years;
+    in property <int> first-year;
+    in property <string> site-result;
+    in property <bool> testing-site;
+    callback pick-band();
+    callback toggle-rule(string, bool);
+    callback test-site(string);
+    callback load-bands();
     in property <[PBudgetBox]> budgets;
     in property <[PVoiceRow]> voices;
     in property <[PHelpline]> helplines;

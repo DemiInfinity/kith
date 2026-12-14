@@ -28,6 +28,8 @@ pub mod install;
 pub mod kana;
 pub mod mac;
 pub mod markdown;
+pub mod ocmap;
+pub mod remarks;
 pub mod server;
 pub mod strings;
 pub mod talk;

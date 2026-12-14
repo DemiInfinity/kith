@@ -2,7 +2,7 @@
 //! folded in (client/src/desktop/Desktop.tsx's state), and the words the desktop, its taskbar and
 //! the browser window show for it (Desktop.tsx, BrowserApp.tsx, apps.tsx). Pure, so it's tested here.
 
-use crate::desk_stream::{Cursor, Hello, LinkStatus, Notify, ServerMsg, State, SPECIAL_KEYS};
+use crate::desk_stream::{BlockedPage, Cursor, Hello, LinkStatus, Notify, ServerMsg, State, SPECIAL_KEYS};
 use crate::types::Job;
 
 /// What the app should do after a message.
@@ -29,11 +29,13 @@ pub struct Live {
     /// Up to 30, newest first.
     pub inbox: Vec<Notify>,
     pub error: String,
+    blocked_nav: Option<Box<BlockedPage>>,
+    dismissed: Option<String>,
 }
 
 impl Default for Live {
     fn default() -> Self {
-        Live { status: LinkStatus::Connecting, hello: None, state: None, cursor: None, presence: vec![], jobs: vec![], toasts: vec![], inbox: vec![], error: String::new() }
+        Live { status: LinkStatus::Connecting, hello: None, state: None, cursor: None, presence: vec![], jobs: vec![], toasts: vec![], inbox: vec![], error: String::new(), blocked_nav: None, dismissed: None }
     }
 }
 
@@ -41,7 +43,13 @@ impl Live {
     pub fn apply(&mut self, m: ServerMsg) -> Option<Effect> {
         match m {
             ServerMsg::Hello(h) => self.hello = Some(h),
-            ServerMsg::State(s) => self.state = Some(s),
+            ServerMsg::State(s) => {
+                if self.state.as_ref().and_then(|old| old.blocked.as_ref()) != s.blocked.as_ref() {
+                    self.dismissed = None;
+                    self.blocked_nav = None;
+                }
+                self.state = Some(s);
+            }
             ServerMsg::Cursor(c) => self.cursor = Some(c),
             ServerMsg::Presence { watching } => self.presence = watching,
             ServerMsg::Jobs { jobs } => self.jobs = jobs,
@@ -58,6 +66,11 @@ impl Live {
                 }
                 return Some(Effect::Toast(id));
             }
+            ServerMsg::Error { blocked: Some(page), .. } => {
+                self.blocked_nav = Some(page);
+                self.error.clear();
+                self.dismissed = None;
+            }
             ServerMsg::Error { message, .. } => {
                 self.error = message;
                 return Some(Effect::Error);
@@ -65,6 +78,22 @@ impl Live {
             ServerMsg::Driving { .. } | ServerMsg::Pong { .. } | ServerMsg::Unknown => {}
         }
         None
+    }
+
+    pub fn blocked_page(&self) -> Option<&BlockedPage> {
+        self.blocked_nav.as_deref().or_else(|| self.state.as_ref()?.blocked.as_deref())
+            .filter(|page| self.dismissed.as_ref() != Some(&page.url))
+    }
+
+    pub fn dismiss_block(&mut self) {
+        self.blocked_nav = None;
+        self.dismissed = self.state.as_ref().and_then(|s| s.blocked.as_ref()).map(|page| page.url.clone());
+    }
+
+    pub fn may_ask(&self) -> bool {
+        self.hello.as_ref().is_some_and(|h| h.role == "child") && self.blocked_page().is_some_and(|page| {
+            page.can_ask && !page.locked && !page.ask.as_ref().is_some_and(|a| a.status == "open")
+        })
     }
 
     pub fn drop_toast(&mut self, id: &str) {
@@ -161,6 +190,9 @@ impl Live {
     /// A flag along the bottom of the screen: (icon, words).
     pub fn flag(&self, name: &str) -> Option<(&'static str, String)> {
         let s = self.state.as_ref()?;
+        if s.withheld {
+            return Some(("heart", format!("That page was held back because it wasn’t safe. Grown-up? and chat with {name} are here if you need them.")));
+        }
         if s.robot_check {
             let t = if self.driving() {
                 format!("This site wants a robot check. {name} always stops at these; you can do it yourself.")
@@ -292,6 +324,23 @@ mod tests {
     }
 
     const HELLO: &str = r#"{"t":"hello","v":1,"you":"Sam","role":"child","name":"Pip","view":{"w":1280,"h":720},"limits":{},"canEdit":true,"browsing":{"enabled":true,"mode":"safelist"}}"#;
+
+    #[test]
+    fn blocked_links_and_typed_addresses_follow_the_family_rules() {
+        let page = r#"{"url":"https://example.org","host":"example.org","label":"Social","why":"Family rules","canAsk":true,"locked":false,"reasonRequired":true}"#;
+        let state = format!(r#"{{"t":"state","blocked":{page}}}"#);
+        let nav = format!(r#"{{"t":"error","code":"blocked","blocked":{page}}}"#);
+        let mut child = live(&[HELLO, &state]);
+        assert!(child.may_ask());
+        child.dismiss_block();
+        child.apply(parse_message(&state).unwrap());
+        assert!(child.blocked_page().is_none());
+        child.apply(parse_message(&nav).unwrap());
+        assert!(child.may_ask());
+        assert!(!live(&[&HELLO.replace("child","parent"), &nav]).may_ask());
+        assert!(!live(&[HELLO, &state.replace("false", "true")]).may_ask());
+        assert!(!live(&[HELLO, &state.replace(r#""canAsk":true"#, r#""canAsk":true,"ask":{"status":"open"}"#)]).may_ask());
+    }
 
     #[test]
     fn before_the_desk_answers_it_says_connecting() {

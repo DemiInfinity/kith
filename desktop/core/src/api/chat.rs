@@ -310,6 +310,9 @@ pub enum Uploaded {
     Image {
         id: String,
         name: String,
+        /// A small JPEG (`data:image/jpeg;base64,…`) the server made, for the chip.
+        #[serde(default)]
+        thumb: String,
     },
 }
 
@@ -317,6 +320,19 @@ pub enum Uploaded {
 /// only gets through its child-safety check).
 pub fn upload(c: &Client, bytes: &[u8], name: &str) -> Result<Uploaded> {
     c.json("POST", "/api/uploads", Body::File(bytes, name))
+}
+
+/// The same, with progress: `seen(sent, total)` as the bytes go; returning false stops it.
+pub fn upload_watched(c: &Client, bytes: &[u8], name: &str, seen: &dyn Fn(u64, u64) -> bool) -> Result<Uploaded> {
+    c.json("POST", "/api/uploads", Body::Upload(bytes, name, seen))
+}
+
+/// The JPEG bytes inside the server's thumbnail (`data:image/jpeg;base64,…`).
+pub fn thumb_jpeg(url: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let b64 = url.strip_prefix("data:image/jpeg;base64,")?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    bytes.starts_with(&[0xFF, 0xD8]).then_some(bytes)
 }
 
 #[cfg(test)]

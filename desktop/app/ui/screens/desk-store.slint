@@ -36,6 +36,11 @@ export struct DeskWin {
     versions: [string],
     version-index: int,
     msg: string,
+    /// Opened from the OC workshop's gallery (the web's ItemViewer there): its Google row.
+    /// "" none, "save" (Save to Google), "open" (Open in Google ↗, and Sheet ↗ with `sheet-url`).
+    google: string,
+    google-url: string,
+    sheet-url: string,
 }
 
 /// A desktop icon, a start-menu row or a Files tile.
@@ -134,6 +139,17 @@ export global DeskStore {
     in property <int> quality: 0;
     in property <string> note-bold;
     in property <string> note-text;
+    in property <string> blocked-url;
+    in property <string> blocked-host;
+    in property <string> blocked-why;
+    in property <bool> can-ask;
+    in property <bool> reason-required;
+    in-out property <string> ask-reason;
+    in property <bool> ask-busy;
+    in property <bool> ask-sent;
+    in property <string> ask-message;
+    callback ask-to-visit();
+    callback dismiss-block();
     in property <string> flag-icon;
     in property <string> flag-text;
     in property <string> error;
@@ -178,6 +194,9 @@ export global DeskStore {
     // ── An item ──
     callback item-version(string, int);
     callback item-newest(string);
+    /// Save to Google (the window's id), and opening a Google link in the browser.
+    callback item-google(string);
+    callback open-link(string);
     callback item-ask(string, string);
     callback open-web();
     /// A tap in a structured item: (window id, action).

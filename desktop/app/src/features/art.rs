@@ -145,6 +145,7 @@ pub fn wire(ui: &AppWindow, ctx: &Ctx) {
         };
         c.api(move |cl| api::add_sketch(cl, &s), |ui, ctx, r| match r {
             Ok(_) => {
+                crate::features::remarks::report("art", kith_core::remarks::RemarkEvent::new("art.piece"));
                 let st = ui.global::<ArtStore>();
                 st.set_title("".into());
                 st.set_medium("".into());

@@ -96,10 +96,11 @@ export component SideChatsDock inherits Rectangle {
                 XButton { label: @tr("Close side chats"); glyph-size: 26px; clicked => { ChatStore.show-threads = false; ChatStore.dock-changed(false); } }
             }
             KButton { text: "⊕  " + @tr("New side chat"); label: @tr("New side chat"); small: true; clicked => { ChatStore.new-chat(""); } }
-            if ChatStore.langs.length > 0: HorizontalLayout {
+            // A wrapping row, two to a line (flex: 1 1 40%), the odd one out across the width.
+            if ChatStore.langs.length > 0: langs := FlexboxLayout {
                 spacing: 6px;
-                for l in ChatStore.langs: Chip {
-                    horizontal-stretch: 1;
+                for l[i] in ChatStore.langs: Chip {
+                    width: (i == ChatStore.langs.length - 1 && mod(ChatStore.langs.length, 2) == 1) ? langs.width : (langs.width - 6px) / 2;
                     height-min: 34px;
                     text: l.badge + "  " + @tr("In {}", l.native);
                     label: @tr("New side chat in {}", l.name);
